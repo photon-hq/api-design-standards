@@ -185,7 +185,7 @@ describe("ADS-0003 end-to-end Redocly CLI enforcement", () => {
     ).toEqual([]);
   });
 
-  it("rejects Idempotency-Key on GET, HEAD, OPTIONS, PUT, and DELETE at operation and path level", async () => {
+  it("rejects Idempotency-Key on GET, HEAD, OPTIONS, TRACE, PUT, and DELETE at operation and path level", async () => {
     expect(
       await lintAds0003(
         {
@@ -211,10 +211,6 @@ describe("ADS-0003 end-to-end Redocly CLI enforcement", () => {
         },
       ),
     ).toEqual([
-      {
-        rule: "ads-0003-idempotency-key-method",
-        pointer: "#/components/pathItems/Widgets/put/parameters/0",
-      },
       { rule: "ads-0003-idempotency-key-method", pointer: "#/paths/~1v1~1items/get/parameters/0" },
       { rule: "ads-0003-idempotency-key-method", pointer: "#/paths/~1v1~1items/head/parameters/0" },
       {
@@ -233,10 +229,11 @@ describe("ADS-0003 end-to-end Redocly CLI enforcement", () => {
         rule: "ads-0003-idempotency-key-method",
         pointer: "#/paths/~1v1~1items~1{itemId}/put/parameters/0",
       },
+      { rule: "ads-0003-idempotency-key-method", pointer: "#/paths/~1v1~1widgets" },
     ]);
   });
 
-  it("rejects required Idempotency-Key on POST and PATCH at operation and path level", async () => {
+  it("rejects required Idempotency-Key on POST and PATCH, and any key on TRACE, at operation and path level", async () => {
     expect(
       await lintAds0003(
         {
@@ -264,6 +261,10 @@ describe("ADS-0003 end-to-end Redocly CLI enforcement", () => {
         { parameters: { IdempotencyKey: keyParam("IDEMPOTENCY-KEY", true) } },
       ),
     ).toEqual([
+      {
+        rule: "ads-0003-idempotency-key-method",
+        pointer: "#/paths/~1v1~1orders~1{orderId}/parameters/1",
+      },
       {
         rule: "ads-0003-idempotency-key-optional",
         pointer: "#/paths/~1v1~1carts/parameters/0",
@@ -529,6 +530,196 @@ describe("ADS-0003 end-to-end Redocly CLI enforcement", () => {
       {
         rule: "ads-0003-idempotency-problems",
         pointer: "#/paths/~1v1~1incomplete/patch/responses/422",
+      },
+    ]);
+  });
+
+  it("resolves cross-document parameter schemas and problem codes against their own document", async () => {
+    await writeFile(
+      join(tempDir, "common.yaml"),
+      stringifyYaml({
+        components: {
+          parameters: {
+            GoodKey: {
+              name: "Idempotency-Key",
+              in: "header",
+              schema: { $ref: "#/components/schemas/IdempotencyKey" },
+            },
+            LooseKey: {
+              name: "Idempotency-Key",
+              in: "header",
+              schema: { $ref: "#/components/schemas/LooseKey" },
+            },
+          },
+          schemas: {
+            IdempotencyKey: KEY_SCHEMA,
+            LooseKey: { type: "string" },
+            RemoteProblem: {
+              type: "object",
+              properties: { code: { $ref: "#/components/schemas/RemoteCode" } },
+            },
+            RemoteCode: { type: "string", const: "IDEMPOTENCY_KEY_REQUIRED" },
+          },
+        },
+      }),
+      "utf8",
+    );
+    expect(
+      await lintAds0003(
+        {
+          "/v1/good": {
+            post: op("createGood", [{ $ref: "./common.yaml#/components/parameters/GoodKey" }]),
+          },
+          "/v1/loose": {
+            post: op("createLoose", [{ $ref: "./common.yaml#/components/parameters/LooseKey" }]),
+          },
+          "/v1/remote": {
+            post: {
+              ...op("createRemote"),
+              responses: {
+                "400": problemResponse({ $ref: "./common.yaml#/components/schemas/RemoteProblem" }),
+              },
+            },
+          },
+        },
+        { schemas: { IdempotencyKey: { type: "string" } } },
+        ["ads-0003-idempotency-key-schema", "ads-0003-idempotency-no-required-problem"],
+      ),
+    ).toEqual([
+      {
+        rule: "ads-0003-idempotency-key-schema",
+        pointer: "#/paths/~1v1~1loose/post/parameters/0",
+      },
+      {
+        rule: "ads-0003-idempotency-no-required-problem",
+        pointer: "#/paths/~1v1~1remote/post/responses/400",
+      },
+    ]);
+  });
+
+  it("keeps parameters and headers declared beside a Path Item or Response $ref", async () => {
+    expect(
+      await lintAds0003(
+        {
+          "/v1/siblings": {
+            $ref: "#/components/pathItems/Siblings",
+            parameters: [keyParam("Idempotency-Key", true)],
+          },
+          "/v1/replayed": {
+            get: {
+              ...op("getReplayed"),
+              responses: {
+                "200": {
+                  $ref: "#/components/responses/Plain",
+                  headers: { "Idempotent-Replayed": { schema: { type: "boolean" } } },
+                },
+              },
+            },
+          },
+          "/v1/retry": {
+            post: {
+              ...op("createRetry", [keyParam("Idempotency-Key")]),
+              responses: {
+                "400": problemResponse(schemaRef("IdempotencyKeyInvalidProblem")),
+                "409": {
+                  $ref: "#/components/responses/InProgress",
+                  headers: { "Retry-After": { schema: { type: "integer" } } },
+                },
+                "422": problemResponse(schemaRef("IdempotencyKeyReusedProblem")),
+                "503": problemResponse(problemSchema("IDEMPOTENCY_UNAVAILABLE")),
+              },
+            },
+          },
+        },
+        {
+          schemas: PROBLEM_SCHEMAS,
+          pathItems: { Siblings: { post: op("createSibling") } },
+          responses: {
+            Plain: { description: "OK." },
+            InProgress: problemResponse(schemaRef("IdempotencyRequestInProgressProblem")),
+          },
+        },
+        [
+          ...KEY_PLACEMENT_RULES,
+          "ads-0003-idempotent-replayed-header",
+          "ads-0003-idempotency-problems",
+        ],
+      ),
+    ).toEqual([
+      {
+        rule: "ads-0003-idempotency-key-optional",
+        pointer: "#/paths/~1v1~1siblings/parameters/0",
+      },
+      { rule: "ads-0003-idempotency-problems", pointer: "#/paths/~1v1~1siblings" },
+      { rule: "ads-0003-idempotency-problems", pointer: "#/paths/~1v1~1siblings" },
+      { rule: "ads-0003-idempotency-problems", pointer: "#/paths/~1v1~1siblings" },
+      { rule: "ads-0003-idempotency-problems", pointer: "#/paths/~1v1~1siblings" },
+      {
+        rule: "ads-0003-idempotent-replayed-header",
+        pointer: "#/paths/~1v1~1replayed/get/responses/200/headers/Idempotent-Replayed",
+      },
+    ]);
+  });
+
+  it("finds problem codes behind a $ref, combinators, and cycles in properties.code", async () => {
+    const codeProblem = (code: unknown) => ({ type: "object", properties: { code } });
+    expect(
+      await lintAds0003(
+        {
+          "/v1/ref": {
+            post: {
+              ...op("createRef"),
+              responses: { "400": problemResponse(schemaRef("RefCodeProblem")) },
+            },
+          },
+          "/v1/all-of": {
+            post: {
+              ...op("createAllOf"),
+              responses: { "400": problemResponse(schemaRef("AllOfCodeProblem")) },
+            },
+          },
+          "/v1/cycle": {
+            post: {
+              ...op("createCycle"),
+              responses: { "400": problemResponse(schemaRef("CycleCodeProblem")) },
+            },
+          },
+          "/v1/other": {
+            post: {
+              ...op("createOther"),
+              responses: { "400": problemResponse(codeProblem(schemaRef("OtherCode"))) },
+            },
+          },
+        },
+        {
+          schemas: {
+            RefCodeProblem: codeProblem(schemaRef("RequiredCode")),
+            AllOfCodeProblem: codeProblem({ allOf: [{ oneOf: [schemaRef("RequiredCode")] }] }),
+            CycleCodeProblem: codeProblem(schemaRef("CycleCode")),
+            RequiredCode: { type: "string", enum: ["IDEMPOTENCY_KEY_REQUIRED"] },
+            CycleCode: {
+              anyOf: [
+                schemaRef("CycleCode"),
+                { type: "string", const: "IDEMPOTENCY_KEY_REQUIRED" },
+              ],
+            },
+            OtherCode: { type: "string", const: "VALIDATION_FAILED" },
+          },
+        },
+        ["ads-0003-idempotency-no-required-problem"],
+      ),
+    ).toEqual([
+      {
+        rule: "ads-0003-idempotency-no-required-problem",
+        pointer: "#/paths/~1v1~1all-of/post/responses/400",
+      },
+      {
+        rule: "ads-0003-idempotency-no-required-problem",
+        pointer: "#/paths/~1v1~1cycle/post/responses/400",
+      },
+      {
+        rule: "ads-0003-idempotency-no-required-problem",
+        pointer: "#/paths/~1v1~1ref/post/responses/400",
       },
     ]);
   });

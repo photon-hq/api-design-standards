@@ -15,8 +15,8 @@ import photonAdsPlugin, {
 describe("photon-ads Redocly plugin exports", () => {
   it("exports plugin metadata, catalog helpers, ignore types, and Redocly plugin factory", () => {
     expect(PLUGIN_ID).toBe("photon-ads");
-    expect(ADS_STANDARDS).toHaveLength(6);
-    expect(ADS_RULES).toHaveLength(24);
+    expect(ADS_STANDARDS).toHaveLength(7);
+    expect(ADS_RULES).toHaveLength(31);
 
     expect(getStandardByNumber("0001")?.folder).toBe("0001-resource-identifiers");
     expect(getStandardByNumber("0002")?.folder).toBe("0002-top-level-json-response");

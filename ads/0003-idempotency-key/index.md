@@ -4,13 +4,13 @@ sidebarTitle: "ADS-0003 · Idempotency-Key"
 description: "Where Photon public HTTP APIs accept the Idempotency-Key request header, its format, scope, and retry semantics, and the problem responses it requires."
 ads: "0003"
 status: "Draft"
-updated: "2026-11-25"
+updated: "2026-11-30"
 ---
 
 # ADS-0003: Idempotency-Key
 
 - **Status**: Draft
-- **Updated**: 2026-11-25
+- **Updated**: 2026-11-30
 
 The `Idempotency-Key` request header lets a client retry a non-idempotent request without repeating its side effect. Methods that HTTP already defines as idempotent do not need it, and a key that every request must carry makes plain retries fail. This standard defines which operations may declare `Idempotency-Key`, the key format, how servers scope and deduplicate keyed requests, and the responses clients can rely on. It is part of Photon API Design Standards and uses the keywords **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT**, and **MAY** as described in RFC 2119.
 
@@ -32,13 +32,13 @@ A `POST` operation, or a `PATCH` operation whose effect is not idempotent, **MAY
 
 ### 2. Other methods MUST NOT declare `Idempotency-Key`
 
-`GET`, `HEAD`, `OPTIONS`, `PUT`, and `DELETE` operations **MUST NOT** declare an `Idempotency-Key` header parameter, at the operation level or the path level.
+`GET`, `HEAD`, `OPTIONS`, `TRACE`, `PUT`, and `DELETE` operations **MUST NOT** declare an `Idempotency-Key` header parameter, at the operation level or the path level.
 
 - An operation that needs keyed deduplication to be safe to retry is not idempotent. Model it as a `POST` operation instead.
 
 ### 3. Servers MUST ignore `Idempotency-Key` on other methods
 
-When a `GET`, `HEAD`, `OPTIONS`, `PUT`, or `DELETE` request carries an `Idempotency-Key` header, the server **MUST** ignore the header.
+When a `GET`, `HEAD`, `OPTIONS`, `TRACE`, `PUT`, or `DELETE` request carries an `Idempotency-Key` header, the server **MUST** ignore the header.
 
 - The server **MUST NOT** process the header: no deduplication or replay, no key validation, and no key storage.
 - The server **MUST NOT** reject the request because of the header.
@@ -59,6 +59,7 @@ When a `GET`, `HEAD`, `OPTIONS`, `PUT`, or `DELETE` request carries an `Idempote
 - Servers **SHOULD** store keys hashed or under an HMAC, not in plain text.
 - The request fingerprint **MUST** cover the operation, the path parameters, the query parameters, and the request body (as canonical JSON or raw bytes).
 - When a request reuses a key within the same scope with a different fingerprint, the server **MUST** return `422` `IdempotencyKeyReusedProblem` (code `IDEMPOTENCY_KEY_REUSED`). It **MUST NOT** execute the operation and **MUST NOT** return the earlier result.
+- The server **MUST** compare the fingerprint before it checks for an in-flight request, as in [draft-ietf-httpapi-idempotency-key-header-09, Section 2.4](https://datatracker.ietf.org/doc/html/draft-ietf-httpapi-idempotency-key-header-09#section-2.4). A request with a different fingerprint gets `422` `IDEMPOTENCY_KEY_REUSED` at once, even while the first request is still running. `409` `IDEMPOTENCY_REQUEST_IN_PROGRESS` applies only when the fingerprint matches the running request.
 
 ### 6. Same-key retries and error boundaries
 
@@ -69,11 +70,27 @@ A keyed retry deduplicates the side effect and returns a semantically equivalent
 - An operation that does not declare `Idempotency-Key` **MUST NOT** declare an `Idempotent-Replayed` response header.
 - Errors raised before execution **MUST NOT** be stored as terminal outcomes: authentication and authorization failures, `429` rate limiting, request and header validation failures (including `400` `IDEMPOTENCY_KEY_INVALID`), and the `409`, `422`, and `503` idempotency problems. Transient `5xx` errors **MUST NOT** be stored as terminal outcomes either. Clients **MAY** retry these with the same key.
 
+#### One-time secrets
+
+Some operations mint a secret that the API shows only once, such as an API key, a service key, an OAuth client secret, or a SIP credential (ADS-0002 rule 3).
+
+- Servers **MUST NOT** store a reversible plaintext secret in the idempotency store or in a durable workflow journal.
+- The first execution returns the new plaintext secret, for example in a `201 Created` response.
+- A retry with the same key and a matching fingerprint **MUST NOT** mint a second secret or replace the first. It **MUST** return the created resource with the secret field set to `null`, for example a `200 OK` response with `secret: null`.
+- The operation **MUST** document that a client that lost the first response must rotate or recreate the credential.
+
+The lint rules allow this: no rule requires a retry to return the same status code or a non-null secret.
+
 ### 7. Concurrent requests, store availability, and retention
 
-- While the first request for a key is still running, a concurrent request with the same key **MUST** get `409` `IdempotencyRequestInProgressProblem` (code `IDEMPOTENCY_REQUEST_IN_PROGRESS`) with a `Retry-After` response header in seconds. The server does not store this response, and the client **SHOULD** wait and retry with the same key and request.
+- While the first request for a key is still running, a concurrent request with the same key and a matching fingerprint **MUST** get `409` `IdempotencyRequestInProgressProblem` (code `IDEMPOTENCY_REQUEST_IN_PROGRESS`) with a `Retry-After` response header in seconds. The server does not store this response, and the client **SHOULD** wait and retry with the same key and request.
 - When the idempotency store or coordinator is unavailable, the server **MUST** fail closed with `503` `IdempotencyUnavailableProblem` (code `IDEMPOTENCY_UNAVAILABLE`), and **MUST NOT** run the operation without it.
-- Servers **MUST** keep a completed idempotency record for at least 24 hours from completion. Retries **MUST NOT** extend that expiry, an in-progress claim **MUST NOT** expire while the request is still running, and the API documentation **MUST** publish the retention window.
+- Servers **MUST** keep a completed idempotency record for at least 24 hours from completion. Retries **MUST NOT** extend that expiry, and the API documentation **MUST** publish the retention window.
+- While a worker is still running the request (it is alive or holds an active lease), its in-progress claim **MUST NOT** expire in a way that lets a second execution run at the same time. When the worker crashes or loses its lease before it records the outcome, the server **MUST** recover and bring the keyed operation to a terminal outcome. Retries **MUST NOT** stay in `409` `IDEMPOTENCY_REQUEST_IN_PROGRESS` forever.
+- A crash after the side effect is committed and before the outcome is recorded **MUST NOT** let a retry repeat the side effect. Implementations **MUST** do one of these:
+  - Commit the domain write and the idempotency record in one local database transaction.
+  - Run the operation in a durable workflow engine, such as Restate, that journals completed side-effect steps and resumes without running them again.
+  - Use bounded leases together with deterministic downstream idempotency keys, or reconcile with the downstream state before running the work again.
 
 ### 8. Out of scope
 
@@ -225,7 +242,7 @@ The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS
 
 | Rule ID | Default Severity | What it enforces |
 | --- | --- | --- |
-| `photon-ads/ads-0003-idempotency-key-method` | `error` | Rejects an `Idempotency-Key` header parameter on `GET`, `HEAD`, `OPTIONS`, `PUT`, and `DELETE` operations. |
+| `photon-ads/ads-0003-idempotency-key-method` | `error` | Rejects an `Idempotency-Key` header parameter on `GET`, `HEAD`, `OPTIONS`, `TRACE`, `PUT`, and `DELETE` operations. |
 | `photon-ads/ads-0003-idempotency-key-optional` | `error` | Rejects an `Idempotency-Key` header parameter with `required: true` on `POST` and `PATCH` operations. |
 | `photon-ads/ads-0003-idempotency-key-name` | `error` | Rejects an idempotency key header on `POST` and `PATCH` operations whose name is not spelled exactly `Idempotency-Key`. |
 | `photon-ads/ads-0003-idempotency-key-schema` | `error` | Rejects an `Idempotency-Key` header on `POST` and `PATCH` operations whose schema is not `type: string`, `minLength: 1`, `maxLength: 255`, `pattern: ^[\x21-\x7e]{1,255}$`. |
@@ -237,5 +254,6 @@ Lint cannot tell an idempotent `PATCH` operation from a non-idempotent one, so t
 
 ## Changelog
 
+- **2026-11-30**: Added the fingerprint-before-in-flight precedence, one-time secret, and crash recovery rules, and added `TRACE` to the methods that must not declare `Idempotency-Key`.
 - **2026-11-25**: Added key format, scope, fingerprint, retry, concurrency, availability, and retention rules, with five more lint rules.
 - **2026-11-23**: Drafted as `ADS-0003`.
