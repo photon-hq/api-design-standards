@@ -24,6 +24,7 @@ describe("photon-ads Redocly plugin exports", () => {
     expect(getStandardByNumber("0004")?.folder).toBe("0004-long-running-operations");
     expect(getStandardByNumber("0005")?.folder).toBe("0005-standard-resource-methods");
     expect(getStandardByNumber("0006")?.folder).toBe("0006-list-pagination");
+    expect(getStandardByNumber("0007")?.folder).toBe("0007-resource-representation");
     expect(getStandardByNumber("9999")).toBeUndefined();
 
     expect(getRuleById("photon-ads/ads-0001-resource-primary-id")?.severity).toBe("error");
@@ -38,9 +39,18 @@ describe("photon-ads Redocly plugin exports", () => {
     expect(getRuleById("photon-ads/ads-0005-standard-http-methods")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0005-standard-status-codes")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0005-url-path-naming")?.severity).toBe("error");
+    expect(getRuleById("photon-ads/ads-0005-patch-merge-semantics")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0006-standard-pagination-params")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0006-page-size-bounds")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0006-pagination-response-shape")?.severity).toBe("error");
+    expect(getRuleById("photon-ads/ads-0007-response-representation-consistency")?.severity).toBe(
+      "error",
+    );
+    expect(getRuleById("photon-ads/ads-0007-collection-slice-subset")?.severity).toBe("error");
+    expect(getRuleById("photon-ads/ads-0007-mutation-input-symmetry")?.severity).toBe("error");
+    expect(getRuleById("photon-ads/ads-0007-resource-annotation-valid")?.severity).toBe("error");
+    expect(getRuleById("photon-ads/ads-0007-derived-schema-compatibility")?.severity).toBe("error");
+    expect(getRuleById("photon-ads/ads-0007-no-polymorphic-expand")?.severity).toBe("error");
     expect(getRuleById("photon-ads/does-not-exist")).toBeUndefined();
 
     const recommended = getRecommendedRulesConfig();
@@ -66,9 +76,16 @@ describe("photon-ads Redocly plugin exports", () => {
       "photon-ads/ads-0005-standard-http-methods": "error",
       "photon-ads/ads-0005-standard-status-codes": "error",
       "photon-ads/ads-0005-url-path-naming": "error",
+      "photon-ads/ads-0005-patch-merge-semantics": "error",
       "photon-ads/ads-0006-standard-pagination-params": "error",
       "photon-ads/ads-0006-page-size-bounds": "error",
       "photon-ads/ads-0006-pagination-response-shape": "error",
+      "photon-ads/ads-0007-response-representation-consistency": "error",
+      "photon-ads/ads-0007-collection-slice-subset": "error",
+      "photon-ads/ads-0007-mutation-input-symmetry": "error",
+      "photon-ads/ads-0007-resource-annotation-valid": "error",
+      "photon-ads/ads-0007-derived-schema-compatibility": "error",
+      "photon-ads/ads-0007-no-polymorphic-expand": "error",
     });
 
     const ignoreEntry: AdsIgnoreEntry = {
@@ -108,12 +125,19 @@ describe("photon-ads Redocly plugin exports", () => {
       "ads-0004-operation-resource-shape",
       "ads-0004-operation-status-invariants",
       "ads-0005-addressable-resource-read",
+      "ads-0005-patch-merge-semantics",
       "ads-0005-standard-http-methods",
       "ads-0005-standard-status-codes",
       "ads-0005-url-path-naming",
       "ads-0006-page-size-bounds",
       "ads-0006-pagination-response-shape",
       "ads-0006-standard-pagination-params",
+      "ads-0007-collection-slice-subset",
+      "ads-0007-derived-schema-compatibility",
+      "ads-0007-mutation-input-symmetry",
+      "ads-0007-no-polymorphic-expand",
+      "ads-0007-resource-annotation-valid",
+      "ads-0007-response-representation-consistency",
     ]);
   });
 });
