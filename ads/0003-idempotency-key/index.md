@@ -59,7 +59,7 @@ When a `GET`, `HEAD`, `OPTIONS`, `TRACE`, `PUT`, or `DELETE` request carries an 
 - Servers **SHOULD** store keys hashed or under an HMAC, not in plain text.
 - The request fingerprint **MUST** cover the operation, the path parameters, the query parameters, and the request body (as canonical JSON or raw bytes).
 - When a request reuses a key within the same scope with a different fingerprint, the server **MUST** return `422` `IdempotencyKeyReusedProblem` (code `IDEMPOTENCY_KEY_REUSED`). It **MUST NOT** execute the operation and **MUST NOT** return the earlier result.
-- The server **MUST** compare the fingerprint before it checks for an in-flight request, as in [draft-ietf-httpapi-idempotency-key-header-09, Section 2.4](https://datatracker.ietf.org/doc/html/draft-ietf-httpapi-idempotency-key-header-09#section-2.4). A request with a different fingerprint gets `422` `IDEMPOTENCY_KEY_REUSED` at once, even while the first request is still running. `409` `IDEMPOTENCY_REQUEST_IN_PROGRESS` applies only when the fingerprint matches the running request.
+- The server **MUST** compare the fingerprint before it checks for an in-flight request. This order is an ADS-0003 decision: [draft-ietf-httpapi-idempotency-key-header-09, Section 2.4](https://datatracker.ietf.org/doc/html/draft-ietf-httpapi-idempotency-key-header-09#section-2.4) makes a fingerprint mismatch an error, but does not define the order of the two checks. A request with a different fingerprint gets `422` `IDEMPOTENCY_KEY_REUSED` at once, even while the first request is still running. `409` `IDEMPOTENCY_REQUEST_IN_PROGRESS` applies only when the fingerprint matches the running request.
 
 ### 6. Same-key retries and error boundaries
 
@@ -89,7 +89,7 @@ The lint rules allow this: no rule requires a retry to return the same status co
 - While a worker is still running the request (it is alive or holds an active lease), its in-progress claim **MUST NOT** expire in a way that lets a second execution run at the same time. When the worker crashes or loses its lease before it records the outcome, the server **MUST** recover and bring the keyed operation to a terminal outcome. Retries **MUST NOT** stay in `409` `IDEMPOTENCY_REQUEST_IN_PROGRESS` forever.
 - A crash after the side effect is committed and before the outcome is recorded **MUST NOT** let a retry repeat the side effect. Implementations **MUST** do one of these:
   - Commit the domain write and the idempotency record in one local database transaction.
-  - Run the operation in a durable workflow engine, such as Restate, that journals completed side-effect steps and resumes without running them again.
+  - Run the operation in a durable workflow engine, such as Restate, that journals completed side-effect steps and resumes without running them again. A step that mints a one-time secret **MUST NOT** journal the plaintext secret (see One-time secrets).
   - Use bounded leases together with deterministic downstream idempotency keys, or reconcile with the downstream state before running the work again.
 
 ### 8. Out of scope
