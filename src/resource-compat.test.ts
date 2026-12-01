@@ -9,6 +9,7 @@ import {
   compareFragmentsAgainstTargets,
   extractAddressableCollection,
   extractCollectionInfo,
+  getReturnsCollectionEnvelope,
   isTypeSubset,
   SERVER_MANAGED_CREATE_KEYS,
   SERVER_MANAGED_MUTATION_KEYS,
@@ -730,5 +731,64 @@ describe("shared resource compatibility helpers", () => {
     if (listVariant) {
       expect(extractAddressableCollection(listVariant, resolve)?.itemVariants).toHaveLength(2);
     }
+  });
+
+  it("distinguishes strict collection envelopes from array-bearing singletons and unconstrained schemas", () => {
+    const resolve = makeResolver({});
+    const getWithSchema = (schema: Record<string, unknown>) => ({
+      responses: { "200": { content: { "application/json": { schema } } } },
+    });
+
+    const itemsCollection = getWithSchema({
+      type: "object",
+      required: ["items"],
+      properties: {
+        items: { type: "array", items: { type: "object", properties: { id: { type: "string" } } } },
+        nextPageToken: { type: "string" },
+      },
+    });
+    expect(
+      getReturnsCollectionEnvelope(itemsCollection, makeLocation("#/items"), resolve, {
+        strict: true,
+        statusCodes: ["200"],
+      }),
+    ).toEqual({ hasJsonSchema: true, isCollection: true, isAddressableCollection: true });
+
+    const namedArrayCollection = getWithSchema({
+      type: "object",
+      required: ["webhooks"],
+      properties: {
+        webhooks: { type: "array", items: { type: "string" } },
+      },
+    });
+    expect(
+      getReturnsCollectionEnvelope(namedArrayCollection, makeLocation("#/named"), resolve, {
+        strict: true,
+        statusCodes: ["200"],
+      }),
+    ).toEqual({ hasJsonSchema: true, isCollection: true, isAddressableCollection: false });
+
+    const singletonWithArray = getWithSchema({
+      type: "object",
+      required: ["organizationId", "domains"],
+      properties: {
+        organizationId: { type: "string" },
+        domains: { type: "array", items: { type: "string" } },
+      },
+    });
+    expect(
+      getReturnsCollectionEnvelope(singletonWithArray, makeLocation("#/singleton"), resolve, {
+        strict: true,
+        statusCodes: ["200"],
+      }),
+    ).toEqual({ hasJsonSchema: true, isCollection: false, isAddressableCollection: false });
+
+    const unconstrained = getWithSchema({});
+    expect(
+      getReturnsCollectionEnvelope(unconstrained, makeLocation("#/any"), resolve, {
+        strict: true,
+        statusCodes: ["200"],
+      }),
+    ).toEqual({ hasJsonSchema: true, isCollection: false, isAddressableCollection: false });
   });
 });

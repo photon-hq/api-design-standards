@@ -16,7 +16,7 @@ describe("photon-ads Redocly plugin exports", () => {
   it("exports plugin metadata, catalog helpers, ignore types, and Redocly plugin factory", () => {
     expect(PLUGIN_ID).toBe("photon-ads");
     expect(ADS_STANDARDS).toHaveLength(7);
-    expect(ADS_RULES).toHaveLength(31);
+    expect(ADS_RULES).toHaveLength(32);
 
     expect(getStandardByNumber("0001")?.folder).toBe("0001-resource-identifiers");
     expect(getStandardByNumber("0002")?.folder).toBe("0002-top-level-json-response");
@@ -51,6 +51,7 @@ describe("photon-ads Redocly plugin exports", () => {
     expect(getRuleById("photon-ads/ads-0007-resource-annotation-valid")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0007-derived-schema-compatibility")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0007-no-polymorphic-expand")?.severity).toBe("error");
+    expect(getRuleById("photon-ads/ads-0007-canonical-resource-annotated")?.severity).toBe("error");
     expect(getRuleById("photon-ads/does-not-exist")).toBeUndefined();
 
     const recommended = getRecommendedRulesConfig();
@@ -86,6 +87,7 @@ describe("photon-ads Redocly plugin exports", () => {
       "photon-ads/ads-0007-resource-annotation-valid": "error",
       "photon-ads/ads-0007-derived-schema-compatibility": "error",
       "photon-ads/ads-0007-no-polymorphic-expand": "error",
+      "photon-ads/ads-0007-canonical-resource-annotated": "error",
     });
 
     const ignoreEntry: AdsIgnoreEntry = {
@@ -132,6 +134,7 @@ describe("photon-ads Redocly plugin exports", () => {
       "ads-0006-page-size-bounds",
       "ads-0006-pagination-response-shape",
       "ads-0006-standard-pagination-params",
+      "ads-0007-canonical-resource-annotated",
       "ads-0007-collection-slice-subset",
       "ads-0007-derived-schema-compatibility",
       "ads-0007-mutation-input-symmetry",

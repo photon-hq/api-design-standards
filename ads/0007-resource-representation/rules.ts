@@ -25,12 +25,14 @@ import {
   findDirectChildGets,
   findGetsOnStructuralKey,
   findMatchingHoistedGets,
+  getReturnsCollectionEnvelope,
   type HoistedGetCandidate,
   type IndexedPathEntry,
   isCustomActionSubRoute,
   isParamSegment,
   isSchemaOrVariantIgnored,
   PHOTON_RESOURCE_EXTENSION,
+  PURE_REF_ANNOTATION_KEYS,
   QUERY_OR_ACTION_POST_SEGMENTS,
   SERVER_MANAGED_CREATE_KEYS,
   SERVER_MANAGED_MUTATION_KEYS,
@@ -153,6 +155,13 @@ export const ADS_0007_METADATA: AdsStandardMetadata = {
       severity: "error",
       summary:
         "anyOf and oneOf unions must not combine a string identifier branch with an embedded canonical resource or slice (string | Object expand unions); pair a flat <resource>Id field with the embedded object instead.",
+    },
+    {
+      name: "ads-0007-canonical-resource-annotated",
+      id: `${PLUGIN_ID}/ads-0007-canonical-resource-annotated`,
+      severity: "error",
+      summary:
+        "Addressable single-resource GET 200 and mutable singleton GET 200 JSON responses must reference a named component schema under #/components/schemas/<Name> declaring canonical x-photon-resource: { type } (or a oneOf/anyOf union of such canonical component schemas).",
     },
   ],
 };
@@ -1954,6 +1963,281 @@ export const ads0007DerivedSchemaCompatibility: RedoclyOas3Rule = createRootRule
   { requirePaths: false },
 );
 
+const UNION_ANNOTATION_KEYS = new Set<string>(["discriminator"]);
+
+type ComponentCanonicalStatus =
+  | { readonly kind: "canonical" }
+  | { readonly kind: "missing" }
+  | { readonly kind: "derived"; readonly role: DerivedResourceRole }
+  | { readonly kind: "malformed" };
+
+function classifyComponentCanonicalExtension(targetNode: UnknownRecord): ComponentCanonicalStatus {
+  if (
+    !Object.hasOwn(targetNode, PHOTON_RESOURCE_EXTENSION) ||
+    targetNode[PHOTON_RESOURCE_EXTENSION] === undefined
+  ) {
+    return { kind: "missing" };
+  }
+  const ext = targetNode[PHOTON_RESOURCE_EXTENSION];
+  if (isRecord(ext) && Object.hasOwn(ext, "type")) {
+    return { kind: "canonical" };
+  }
+  if (isRecord(ext) && typeof ext.role === "string" && isValidDerivedResourceRole(ext.role)) {
+    return { kind: "derived", role: ext.role };
+  }
+  return { kind: "malformed" };
+}
+
+function extractDirectLocalRef(
+  schema: unknown,
+  seen: ReadonlySet<unknown> = new Set(),
+): string | null {
+  if (!isRecord(schema) || seen.has(schema)) {
+    return null;
+  }
+  if (typeof schema.$ref === "string") {
+    return LOCAL_COMPONENT_SCHEMA_REF_RE.test(schema.$ref) ? schema.$ref : null;
+  }
+  if (Array.isArray(schema.allOf) && schema.allOf.length === 1) {
+    const nextSeen = new Set(seen);
+    nextSeen.add(schema);
+    return extractDirectLocalRef(schema.allOf[0], nextSeen);
+  }
+  return null;
+}
+
+function resolveComponentRefTarget(
+  schema: unknown,
+  root: UnknownRecord,
+  resolve: ResolverFn,
+  from: string | undefined,
+  rootSource: string | undefined,
+): { readonly ref: ComponentRefIdentity; readonly targetNode: UnknownRecord | undefined } | null {
+  const ref = extractSingleComponentRef(schema, resolve, from);
+  if (!ref) {
+    return null;
+  }
+  const isRootSource = from === undefined || from === rootSource;
+  if (isRootSource) {
+    const directLocalRef = extractDirectLocalRef(schema);
+    if (directLocalRef) {
+      const local = lookupLocalComponentSchema(root, directLocalRef);
+      if (local && Object.hasOwn(local.node, PHOTON_RESOURCE_EXTENSION)) {
+        return { ref, targetNode: local.node };
+      }
+    }
+  }
+  return { ref, targetNode: isRecord(ref.resolvedNode) ? ref.resolvedNode : undefined };
+}
+
+function extractPureUnionBranches(
+  schema: unknown,
+): { readonly keyword: "oneOf" | "anyOf"; readonly branches: readonly unknown[] } | null {
+  if (!isRecord(schema)) {
+    return null;
+  }
+  const hasOneOf = Array.isArray(schema.oneOf);
+  const hasAnyOf = Array.isArray(schema.anyOf);
+  if (hasOneOf === hasAnyOf) {
+    return null;
+  }
+  const keyword = hasOneOf ? "oneOf" : "anyOf";
+  const allowedOnly = Object.keys(schema).every(
+    (key) =>
+      key === keyword ||
+      (key !== "$ref" && PURE_REF_ANNOTATION_KEYS.has(key)) ||
+      UNION_ANNOTATION_KEYS.has(key) ||
+      key.startsWith("x-"),
+  );
+  if (!allowedOnly) {
+    return null;
+  }
+  return { keyword, branches: schema[keyword] as readonly unknown[] };
+}
+
+function collectUnionNonNullBranches(
+  branches: readonly unknown[],
+  resolve: ResolverFn,
+  from: string | undefined,
+  seen: ReadonlySet<unknown> = new Set(),
+): unknown[] {
+  const leaves: unknown[] = [];
+  for (const branch of branches) {
+    if (isRecord(branch) && seen.has(branch)) {
+      continue;
+    }
+    const nested = extractPureUnionBranches(branch);
+    if (nested) {
+      const nextSeen = new Set(seen);
+      nextSeen.add(branch);
+      leaves.push(...collectUnionNonNullBranches(nested.branches, resolve, from, nextSeen));
+      continue;
+    }
+    if (isStrictlyNullConstraint(computeTypeConstraint(branch, resolve, from))) {
+      continue;
+    }
+    leaves.push(branch);
+  }
+  return leaves;
+}
+
+export const ads0007CanonicalResourceAnnotated: RedoclyOas3Rule = createRootRule(
+  ({ root, ctx, ignoreMatcher, reportOnce: report }) => {
+    const { entries } = collectIndexedPaths(root, ctx);
+    const rootSource = ctx.location.source?.absoluteRef;
+
+    const reportComponentStatus = (
+      pathTemplate: string,
+      mediaType: string,
+      reportLoc: RedoclyLocation,
+      refName: string,
+      status: ComponentCanonicalStatus,
+      branchPrefix?: string,
+    ): void => {
+      const subject = branchPrefix
+        ? `${branchPrefix} component schema "${refName}"`
+        : `response component schema "${refName}"`;
+      if (status.kind === "missing") {
+        report(
+          `canonical-missing:${mediaType}:${refName}`,
+          reportLoc,
+          `GET "${pathTemplate}" (200 ${mediaType}) ${subject} must declare canonical "${PHOTON_RESOURCE_EXTENSION}: { type }" (ADS-0007).`,
+        );
+      } else if (status.kind === "derived") {
+        report(
+          `canonical-derived-role:${mediaType}:${refName}`,
+          reportLoc,
+          `GET "${pathTemplate}" (200 ${mediaType}) ${subject} declares derived "${PHOTON_RESOURCE_EXTENSION}.role" "${status.role}" instead of canonical "${PHOTON_RESOURCE_EXTENSION}: { type }" (ADS-0007).`,
+        );
+      }
+    };
+
+    for (const entry of entries) {
+      const { pathTemplate, segments, pathItem } = entry;
+      if (!isRecord(pathItem.get) || segments.length === 0) {
+        continue;
+      }
+      const lastSegment = segments[segments.length - 1] ?? "";
+      const isAddressableItem = isParamSegment(lastSegment);
+      const isMutableSingleton =
+        !isAddressableItem &&
+        !QUERY_OR_ACTION_POST_SEGMENTS.has(lastSegment.toLowerCase()) &&
+        (isRecord(pathItem.patch) || isRecord(pathItem.put) || isRecord(pathItem.delete));
+      if (!isAddressableItem && !isMutableSingleton) {
+        continue;
+      }
+      if (ignoreMatcher.isIgnored({ path: pathTemplate, method: "get" })) {
+        continue;
+      }
+
+      const getLoc = entry.operationLocation("get");
+      const responses = extractOperationJsonResponseSchemas(
+        pathItem.get,
+        getLoc,
+        ctx.resolve,
+        ["200"],
+        { firstMatchingOnly: false },
+      );
+      if (responses.length === 0) {
+        continue;
+      }
+      if (
+        getReturnsCollectionEnvelope(pathItem.get, getLoc, ctx.resolve, {
+          strict: true,
+          statusCodes: ["200"],
+        }).isCollection
+      ) {
+        continue;
+      }
+
+      for (const resp of responses) {
+        const reportLoc = responseReportLocation(entry, "get", resp);
+        const from = resp.schemaLocation.source?.absoluteRef;
+        const topTarget = resolveComponentRefTarget(
+          resp.schema,
+          root,
+          ctx.resolve,
+          from,
+          rootSource,
+        );
+        if (topTarget) {
+          if (
+            ignoreMatcher.isIgnored({
+              path: pathTemplate,
+              method: "get",
+              schema: topTarget.ref.name,
+            })
+          ) {
+            continue;
+          }
+          if (!topTarget.targetNode) {
+            continue;
+          }
+          reportComponentStatus(
+            pathTemplate,
+            resp.mediaType,
+            reportLoc,
+            topTarget.ref.name,
+            classifyComponentCanonicalExtension(topTarget.targetNode),
+          );
+          continue;
+        }
+
+        const union = extractPureUnionBranches(resp.schema);
+        if (union) {
+          const leafBranches = collectUnionNonNullBranches(union.branches, ctx.resolve, from);
+          if (leafBranches.length > 0) {
+            for (const [index, branch] of leafBranches.entries()) {
+              const branchTarget = resolveComponentRefTarget(
+                branch,
+                root,
+                ctx.resolve,
+                from,
+                rootSource,
+              );
+              if (!branchTarget) {
+                report(
+                  `canonical-union-inline:${resp.mediaType}:${union.keyword}:${index}`,
+                  reportLoc,
+                  `GET "${pathTemplate}" (200 ${resp.mediaType}) "${union.keyword}" branch ${index} must reference a named component schema under "#/components/schemas/<Name>" declaring canonical "${PHOTON_RESOURCE_EXTENSION}: { type }" rather than an inline schema (ADS-0007).`,
+                );
+                continue;
+              }
+              if (
+                ignoreMatcher.isIgnored({
+                  path: pathTemplate,
+                  method: "get",
+                  schema: branchTarget.ref.name,
+                })
+              ) {
+                continue;
+              }
+              if (!branchTarget.targetNode) {
+                continue;
+              }
+              reportComponentStatus(
+                pathTemplate,
+                resp.mediaType,
+                reportLoc,
+                branchTarget.ref.name,
+                classifyComponentCanonicalExtension(branchTarget.targetNode),
+                `"${union.keyword}" branch`,
+              );
+            }
+            continue;
+          }
+        }
+
+        report(
+          `canonical-inline:${resp.mediaType}`,
+          reportLoc,
+          `GET "${pathTemplate}" (200 ${resp.mediaType}) response must reference a named component schema under "#/components/schemas/<Name>" declaring canonical "${PHOTON_RESOURCE_EXTENSION}: { type }" rather than an inline schema (ADS-0007).`,
+        );
+      }
+    }
+  },
+);
+
 export const ads0007Rules: Record<string, RedoclyOas3Rule> = {
   "ads-0007-response-representation-consistency": ads0007ResponseRepresentationConsistency,
   "ads-0007-collection-slice-subset": ads0007CollectionSliceSubset,
@@ -1961,4 +2245,5 @@ export const ads0007Rules: Record<string, RedoclyOas3Rule> = {
   "ads-0007-resource-annotation-valid": ads0007ResourceAnnotationValid,
   "ads-0007-derived-schema-compatibility": ads0007DerivedSchemaCompatibility,
   "ads-0007-no-polymorphic-expand": ads0007NoPolymorphicExpand,
+  "ads-0007-canonical-resource-annotated": ads0007CanonicalResourceAnnotated,
 };

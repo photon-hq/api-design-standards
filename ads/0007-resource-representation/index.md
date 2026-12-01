@@ -4,13 +4,13 @@ sidebarTitle: "ADS-0007 · Resource Representation"
 description: "Single canonical resource schemas, per-service Operation resources, cross-method response consistency, strict collection slices, mutation input symmetry, sub-resources, and the x-photon-resource OpenAPI extension across Photon public HTTP APIs."
 ads: "0007"
 status: "Approved"
-updated: "2026-11-28"
+updated: "2026-12-01"
 ---
 
 # ADS-0007: Resource Representation Consistency
 
 - **Status**: Approved
-- **Updated**: 2026-11-28
+- **Updated**: 2026-12-01
 
 When a resource uses one canonical schema across reads, lists, and mutations, callers, generated SDKs, CLIs, dashboards, and automated agents can cache, diff, and update state without endpoint-specific field mappers or per-method type conversions. This standard is part of Photon API Design Standards and uses the keywords **MUST**, **MUST NOT**, **SHOULD**, and **MAY** as described in RFC 2119.
 
@@ -38,9 +38,10 @@ Related concerns are governed by separate standards:
 
 ### 1. Canonical Resource Model
 
-Every addressable resource and singleton **MUST** have a single authoritative **canonical resource schema** (`C`), defined by its single-resource `GET 200` representation.
+Every addressable resource and mutable singleton **MUST** have a single authoritative **canonical resource schema** (`C`), defined by its single-resource `GET 200` representation.
 
-- Whether a resource is retrieved at a direct child path (for example `GET /v1/projects/{projectId}/api-keys/{apiKeyId}`) or at a hoisted canonical path (for example `GET /v1/projects/{projectId}` paired with `GET /v1/organizations/{organizationId}/projects`), that single-resource `GET 200` schema is the source of truth for the resource's field names, types, nullability, and nested structures.
+- Whether a resource is retrieved at a direct child path (for example `GET /v1/projects/{projectId}/api-keys/{apiKeyId}`), at a hoisted canonical path (for example `GET /v1/projects/{projectId}` paired with `GET /v1/organizations/{organizationId}/projects`), or at a mutable singleton path (a static-ending path that also defines `PATCH`, `PUT`, or `DELETE`, such as `GET /v1/projects/{projectId}/agent-profile`), that single-resource `GET 200` schema is the source of truth for the resource's field names, types, nullability, and nested structures.
+- Every addressable single-resource `GET 200` (paths ending in `{<param>}`, including per-service `Operation` resources in §2) and every mutable singleton `GET 200` returning JSON **MUST** reference a named component schema under `#/components/schemas/<Name>` declaring canonical `x-photon-resource: { type: "<domain>.<entity>" }` (or a `oneOf`/`anyOf` union whose non-null branches each reference such a named canonical component schema). See §6 for the extension format and explicit exemptions.
 - Single-resource fields **MUST** appear flat at the root JSON object per `ADS-0002`.
 - Server-managed attributes (such as `id`, `createdAt`, `updatedAt`, and computed status or audit fields) **SHOULD** be annotated with `readOnly: true` on `C` so documentation, SDK generators, and automated validators can distinguish output-only fields from writable attributes.
 - Every other representation of that resource — collection list items, mutation responses, and mutation request bodies — **MUST** derive from `C` rather than inventing parallel field names or incompatible types.
@@ -88,11 +89,15 @@ Request bodies for `PATCH`, `PUT`, and collection `POST` **MUST** stay symmetric
 
 ### 6. The `x-photon-resource` OpenAPI Extension
 
-Schemas **MAY** declare the `x-photon-resource` OpenAPI vendor extension to make canonical ownership and derived schema roles machine-readable for SDK generation, documentation, and strict static checks.
+The `x-photon-resource` OpenAPI vendor extension makes canonical resource ownership and derived schema roles machine-readable for SDK generation, documentation, and strict static checks.
+
+- **Canonical form (`MUST`)**: Every addressable single-resource `GET 200` (paths ending in `{<param>}`, including per-service `Operation` resources in §2) and every mutable singleton `GET 200` (static-ending paths that also define `PATCH`, `PUT`, or `DELETE`, excluding query or utility segments such as `/status`) returning JSON **MUST** reference a named component schema under `#/components/schemas/<Name>` declaring canonical `x-photon-resource: { type: "<domain>.<entity>" }`, or a `oneOf`/`anyOf` union whose non-null branches each reference such a named canonical component schema. Inline anonymous schemas and derived-role schemas (`slice`, `create`, `patch`, `replace`) **MUST NOT** be returned directly as a single-resource `GET 200` schema.
+- **Exemptions**: The canonical annotation requirement does not apply to non-JSON `GET 200` responses (such as binary downloads or PDFs), collection list `GET 200` responses, or read-only static `GET 200` endpoints without `PATCH`, `PUT`, or `DELETE` on the same path (such as aggregate summaries, usage views, counts, health or status checks, or preflight checks).
+- **Derived form (`MAY`)**: Derived `x-photon-resource: { role, canonical }` annotations (`slice`, `create`, `patch`, `replace`) remain optional (**MAY**) and are recommended when declaring explicit roles, `nonResourceInputs`, or embedded resources (§7.2).
 
 #### Canonical form
 
-Attach the canonical form to the authoritative component schema `C`:
+Define the authoritative component schema `C` under `components.schemas` (so derived schemas can reference it via `#/components/schemas/<Name>`) and attach the canonical form:
 
 ```yaml
 x-photon-resource:
@@ -105,7 +110,7 @@ x-photon-resource:
 
 #### Derived form
 
-Attach the derived form to any slice or mutation schema derived from `C`:
+Derived schemas **MAY** attach the derived form to any slice or mutation schema derived from `C`:
 
 ```yaml
 x-photon-resource:
@@ -594,10 +599,10 @@ components:
 
 ## Lint Rules
 
-The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS-0007 using a two-tier model with six deterministic OpenAPI 3 rules. All six rules run at `error` severity in `photon-ads/recommended` and support declarative rule-level `ignore` entries (`path`, optional `method`, and optional `schema`).
+The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS-0007 using a two-tier model with seven deterministic OpenAPI 3 rules. All seven rules run at `error` severity in `photon-ads/recommended` and support declarative rule-level `ignore` entries (`path`, optional `method`, and optional `schema`).
 
 - **Tier 1 (zero-annotation structural rules)**: `photon-ads/ads-0007-response-representation-consistency`, `photon-ads/ads-0007-collection-slice-subset`, and `photon-ads/ads-0007-mutation-input-symmetry` operate automatically on OpenAPI path topology without requiring `x-photon-resource`. Direct child routes (`.../{resourceId}`) and hoisted canonical routes (stripping one or more leading `/<scope>/{<scopeParam>}` pairs after any version prefix and confirming schema overlap) are resolved automatically.
-- **Tier 2 (`x-photon-resource` rules)**: `photon-ads/ads-0007-resource-annotation-valid`, `photon-ads/ads-0007-derived-schema-compatibility`, and `photon-ads/ads-0007-no-polymorphic-expand` validate every `x-photon-resource` annotation, enforce strict role contracts (`slice`, `create`, `patch`, `replace`) against the referenced canonical component schema, and reject `string | Object` expand unions over annotated resources.
+- **Tier 2 (`x-photon-resource` rules)**: `photon-ads/ads-0007-canonical-resource-annotated`, `photon-ads/ads-0007-resource-annotation-valid`, `photon-ads/ads-0007-derived-schema-compatibility`, and `photon-ads/ads-0007-no-polymorphic-expand` require canonical `x-photon-resource: { type }` annotations on addressable single-resource and mutable singleton `GET 200` component schemas, validate every `x-photon-resource` annotation, enforce strict role contracts (`slice`, `create`, `patch`, `replace`) against the referenced canonical component schema, and reject `string | Object` expand unions over annotated resources.
 - **Embedded resources (§7)**: The embedded-resource checks in the Tier 1 and Tier 2 rules recognize an embedded resource only when its target schema declares `x-photon-resource`, so unannotated owned value objects never trigger them.
 
 | Rule ID | Default Severity | What it enforces |
@@ -608,7 +613,9 @@ The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS
 | `photon-ads/ads-0007-resource-annotation-valid` | `error` | Validates every `x-photon-resource` extension: enforces canonical `type` format (`^[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*$`) and document-wide uniqueness, validates derived `role` (`slice`, `create`, `patch`, `replace`) and local `#/components/schemas/<Name>` pointer to an existing canonical schema (no dangling refs, self-refs, or derived chains), and validates `nonResourceInputs` (allowed only on `create`, non-empty unique strings declared on the derived schema and absent from the canonical schema). |
 | `photon-ads/ads-0007-derived-schema-compatibility` | `error` | Enforces strict role compatibility for every derived `x-photon-resource` schema against its canonical schema: property/type subsetting (excluding declared `nonResourceInputs` on `create`), `readOnly`/server-managed field and embedded canonical resource or slice rejection on `create`/`patch`/`replace`, nested-slice canonical-target integrity for embedded resources (§7.2), and RFC 7396 optional-fields plus `additionalProperties: false` (or `unevaluatedProperties: false`) checks on `patch`. |
 | `photon-ads/ads-0007-no-polymorphic-expand` | `error` | Rejects any `anyOf` or `oneOf` that combines a string branch (including a string array) with a branch embedding a schema that declares canonical `x-photon-resource: { type }` or `{ role: "slice" }`, directly or through `$ref`, `allOf`, or array `items` (§7.2). `string | null` and unions with unannotated objects are allowed. |
+| `photon-ads/ads-0007-canonical-resource-annotated` | `error` | Requires every addressable single-resource `GET 200` (paths ending in `{<param>}`, including per-service `Operation` resources) and mutable singleton `GET 200` (static-ending paths that also define `PATCH`, `PUT`, or `DELETE`, excluding query/utility segments) JSON response to reference a named component schema under `#/components/schemas/<Name>` declaring canonical `x-photon-resource: { type }` (or a `oneOf`/`anyOf` union whose non-null branches all reference such canonical component schemas). Exempts non-JSON responses, collection list envelopes, and read-only static `GET 200` endpoints. |
 
 ## Changelog
 
 - **2026-11-28**: Approved and published as `ADS-0007`, defining the canonical resource model, per-service `Operation` canonical resources, cross-method response consistency, collection slices, mutation input symmetry, the `x-photon-resource` OpenAPI extension, and sub-resource rules for owned value objects, embedded resources and nested slices, and URL-nested collection and singleton sub-resources.
+- **2026-12-01**: Required canonical `x-photon-resource: { type }` on named `components.schemas` entries referenced by addressable single-resource `GET 200` (including per-service `Operation` resources) and mutable singleton `GET 200` JSON responses in §1 and §6, while keeping derived `x-photon-resource: { role, canonical }` annotations optional and explicitly exempting non-JSON responses, collection list `GET 200` responses, and read-only static `GET 200` endpoints.

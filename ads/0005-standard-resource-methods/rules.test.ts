@@ -442,6 +442,7 @@ describe("ADS-0005 Redocly CLI end-to-end linting", () => {
       "photon-ads/ads-0006-standard-pagination-params": "off",
       "photon-ads/ads-0006-page-size-bounds": "off",
       "photon-ads/ads-0006-pagination-response-shape": "off",
+      "photon-ads/ads-0007-canonical-resource-annotated": "off",
     });
     const doc = baseOpenApi({
       paths: {
@@ -1800,6 +1801,7 @@ describe("ADS-0005 Redocly CLI end-to-end linting", () => {
       "photon-ads/ads-0006-standard-pagination-params": "off",
       "photon-ads/ads-0006-page-size-bounds": "off",
       "photon-ads/ads-0006-pagination-response-shape": "off",
+      "photon-ads/ads-0007-canonical-resource-annotated": "off",
     });
     const { exitCode, report } = await lintOpenApi(validDoc, ads0005Oas30Config);
     expect(exitCode).toBe(0);
