@@ -128,10 +128,11 @@ describe("docs-reference export", () => {
       expect(first.overview.body).not.toMatch(pattern);
     }
 
-    expect(first.standards).toHaveLength(6);
+    expect(first.standards).toHaveLength(7);
     expect(first.standards.map((standard) => standard.slug)).toEqual([
       "ads-0001",
       "ads-0002",
+      "ads-0003",
       "ads-0004",
       "ads-0005",
       "ads-0006",
@@ -220,7 +221,20 @@ describe("docs-reference export", () => {
     expect(ads0002?.body).not.toContain("nextCursor");
     expect(ads0002?.body).not.toMatch(/^##\s+(?:Deterministic\s+)?Lint\s+Rules\b/im);
 
-    const ads0004 = first.standards[2];
+    const ads0003 = first.standards[2];
+    expect(ads0003?.ads).toBe("0003");
+    expect(ads0003?.folder).toBe("0003-idempotency-key");
+    expect(ads0003?.title).toBe("ADS-0003: Idempotency-Key");
+    expect(ads0003?.status).toBe("Approved");
+    expect(ads0003?.updated).toBe("2026-11-30");
+    expect(ads0003?.rules).toHaveLength(7);
+    expect(ads0003?.rules.every((rule) => rule.severity === "error")).toBe(true);
+    expect(ads0003?.body).toContain("Approved and published as `ADS-0003`.");
+    expect(() =>
+      validateMintlifyMdxSafety("ads/0003-idempotency-key/index.md", ads0003?.body ?? ""),
+    ).not.toThrow();
+
+    const ads0004 = first.standards[3];
     expect(ads0004).toBeDefined();
     expect(ads0004?.ads).toBe("0004");
     expect(ads0004?.slug).toBe("ads-0004");
@@ -266,7 +280,7 @@ describe("docs-reference export", () => {
     expect(ads0004?.body).toContain("Approved and published as `ADS-0004`.");
     expect(ads0004?.body).not.toMatch(/^##\s+(?:Deterministic\s+)?Lint\s+Rules\b/im);
 
-    const ads0005 = first.standards[3];
+    const ads0005 = first.standards[4];
     expect(ads0005).toBeDefined();
     expect(ads0005?.ads).toBe("0005");
     expect(ads0005?.slug).toBe("ads-0005");
@@ -327,7 +341,7 @@ describe("docs-reference export", () => {
     expect(ads0005?.body).not.toContain('"nextPageToken": null');
     expect(ads0005?.body).not.toMatch(/^##\s+(?:Deterministic\s+)?Lint\s+Rules\b/im);
 
-    const ads0006 = first.standards[4];
+    const ads0006 = first.standards[5];
     expect(ads0006).toBeDefined();
     expect(ads0006?.ads).toBe("0006");
     expect(ads0006?.slug).toBe("ads-0006");
@@ -371,7 +385,7 @@ describe("docs-reference export", () => {
       validateMintlifyMdxSafety("ads/0006-list-pagination/index.md", ads0006?.body ?? ""),
     ).not.toThrow();
 
-    const ads0007 = first.standards[5];
+    const ads0007 = first.standards[6];
     expect(ads0007).toBeDefined();
     expect(ads0007?.ads).toBe("0007");
     expect(ads0007?.slug).toBe("ads-0007");
@@ -577,6 +591,7 @@ describe("docs-reference export", () => {
       expect(exported.standards.map((standard) => standard.slug)).toEqual([
         "ads-0001",
         "ads-0002",
+        "ads-0003",
         "ads-0004",
         "ads-0005",
         "ads-0006",
