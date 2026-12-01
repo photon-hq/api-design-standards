@@ -1370,6 +1370,7 @@ function classifyStrictCollectionEnvelopeSchema(
   );
   const nonNull = collected.variants.filter((v) => !isStrictlyNullConstraint(v.typeConstraint));
   if (
+    collected.truncated ||
     nonNull.length === 0 ||
     !nonNull.every((v) => isStrictCollectionEnvelopeVariant(v, resolve, requireCollectionSignal))
   ) {

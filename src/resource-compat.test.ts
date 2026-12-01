@@ -849,5 +849,18 @@ describe("shared resource compatibility helpers", () => {
         resolve,
       ),
     ).toBe(true);
+
+    // Fails closed when variant collection truncates past MAX_OBJECT_VARIANTS (256)
+    const overflowUnion = {
+      anyOf: Array.from({ length: 260 }, (_, idx) => ({
+        type: "object",
+        properties: {
+          [`list${idx}`]: { type: "array", items: { type: "string" } },
+        },
+      })),
+    };
+    expect(
+      isStrictCollectionEnvelopeSchema(overflowUnion, makeLocation("#/truncated-list"), resolve),
+    ).toBe(false);
   });
 });
