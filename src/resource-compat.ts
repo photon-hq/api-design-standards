@@ -1314,6 +1314,7 @@ function isObjectOnlyOrUnconstrainedTypeConstraint(tc: TypeConstraint): boolean 
 function isStrictCollectionEnvelopeVariant(
   variant: FlattenedObjectVariant,
   resolve: ResolverFn,
+  requireCollectionSignal = false,
 ): boolean {
   if (isArrayOnlyTypeConstraint(variant.typeConstraint)) {
     return true;
@@ -1326,24 +1327,41 @@ function isStrictCollectionEnvelopeVariant(
   ) {
     return false;
   }
-  let arrayPropCount = 0;
+  let arrayPropName: string | null = null;
+  let hasMetadataKey = false;
   for (const [propName, prop] of variant.properties.entries()) {
     if (COLLECTION_METADATA_KEYS.has(propName)) {
+      hasMetadataKey = true;
       continue;
     }
     if (!isArrayOnlyTypeConstraint(propertyTypeConstraint(prop, resolve))) {
       return false;
     }
-    arrayPropCount += 1;
+    if (arrayPropName !== null) {
+      return false;
+    }
+    arrayPropName = propName;
   }
-  return arrayPropCount === 1;
+  if (arrayPropName === null) {
+    return false;
+  }
+  if (!requireCollectionSignal) {
+    return true;
+  }
+  return (
+    arrayPropName === "items" ||
+    hasMetadataKey ||
+    extractAddressableCollection(variant, resolve) !== null
+  );
 }
 
 function classifyStrictCollectionEnvelopeSchema(
   schema: unknown,
   schemaLocation: RedoclyLocation,
   resolve: ResolverFn,
+  options?: { readonly requireCollectionSignal?: boolean },
 ): { readonly isCollection: boolean; readonly isAddressableCollection: boolean } {
+  const requireCollectionSignal = options?.requireCollectionSignal ?? false;
   const collected = collectFlattenedObjectVariants(
     schema,
     resolve,
@@ -1353,7 +1371,7 @@ function classifyStrictCollectionEnvelopeSchema(
   const nonNull = collected.variants.filter((v) => !isStrictlyNullConstraint(v.typeConstraint));
   if (
     nonNull.length === 0 ||
-    !nonNull.every((v) => isStrictCollectionEnvelopeVariant(v, resolve))
+    !nonNull.every((v) => isStrictCollectionEnvelopeVariant(v, resolve, requireCollectionSignal))
   ) {
     return { isCollection: false, isAddressableCollection: false };
   }
@@ -1367,8 +1385,10 @@ export function isStrictCollectionEnvelopeSchema(
   schema: unknown,
   schemaLocation: RedoclyLocation,
   resolve: ResolverFn,
+  options?: { readonly requireCollectionSignal?: boolean },
 ): boolean {
-  return classifyStrictCollectionEnvelopeSchema(schema, schemaLocation, resolve).isCollection;
+  return classifyStrictCollectionEnvelopeSchema(schema, schemaLocation, resolve, options)
+    .isCollection;
 }
 
 export function getReturnsCollectionEnvelope(

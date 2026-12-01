@@ -2155,8 +2155,9 @@ export const ads0007CanonicalResourceAnnotated: RedoclyOas3Rule = createRootRule
           continue;
         }
         if (
-          !isPatchOrPutSingleton &&
-          isStrictCollectionEnvelopeSchema(resp.schema, resp.schemaLocation, ctx.resolve)
+          isStrictCollectionEnvelopeSchema(resp.schema, resp.schemaLocation, ctx.resolve, {
+            requireCollectionSignal: isPatchOrPutSingleton,
+          })
         ) {
           continue;
         }

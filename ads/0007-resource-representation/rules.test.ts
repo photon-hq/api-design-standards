@@ -3596,6 +3596,21 @@ describe("ADS-0007 Redocly rules", () => {
             responses: { "204": { description: "No Content" } },
           },
         },
+        "/v1/projects/{projectId}/bulk-webhooks": {
+          parameters: [pathParam("projectId")],
+          get: {
+            operationId: "listBulkWebhooksWithPut",
+            summary: "Explicit collection envelope with bulk-replace PUT remains exempt",
+            responses: {
+              "200": jsonResponse({ $ref: "#/components/schemas/BulkWebhookList" }),
+            },
+          },
+          put: {
+            operationId: "replaceBulkWebhooks",
+            summary: "Bulk replace webhooks",
+            responses: { "204": { description: "No Content" } },
+          },
+        },
       },
       components: {
         schemas: {
@@ -3604,6 +3619,21 @@ describe("ADS-0007 Redocly rules", () => {
             required: ["allowedOrigins"],
             properties: {
               allowedOrigins: { type: "array", items: { type: "string" } },
+            },
+          },
+          BulkWebhookList: {
+            type: "object",
+            required: ["items"],
+            properties: {
+              items: {
+                type: "array",
+                items: {
+                  type: "object",
+                  required: ["id"],
+                  properties: { id: { type: "string" } },
+                },
+              },
+              nextPageToken: { type: "string" },
             },
           },
         },
@@ -3639,5 +3669,6 @@ describe("ADS-0007 Redocly rules", () => {
       ),
     ).toBe(true);
     expect(messages.some((m) => m.includes("/v1/projects/{projectId}/webhooks"))).toBe(false);
+    expect(messages.some((m) => m.includes("/v1/projects/{projectId}/bulk-webhooks"))).toBe(false);
   });
 });
