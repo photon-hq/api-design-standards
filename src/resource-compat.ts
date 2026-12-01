@@ -1296,6 +1296,21 @@ function isArrayOnlyTypeConstraint(tc: TypeConstraint): boolean {
   return true;
 }
 
+function isObjectOnlyOrUnconstrainedTypeConstraint(tc: TypeConstraint): boolean {
+  if (!tc.allowed.has("object")) {
+    return false;
+  }
+  if (tc.allowed.size === ALL_JSON_TYPE_SET.size) {
+    return true;
+  }
+  for (const type of tc.allowed) {
+    if (type !== "object" && type !== "null") {
+      return false;
+    }
+  }
+  return true;
+}
+
 function isStrictCollectionEnvelopeVariant(
   variant: FlattenedObjectVariant,
   resolve: ResolverFn,
@@ -1304,7 +1319,7 @@ function isStrictCollectionEnvelopeVariant(
     return true;
   }
   if (
-    !variant.typeConstraint.allowed.has("object") ||
+    !isObjectOnlyOrUnconstrainedTypeConstraint(variant.typeConstraint) ||
     variant.properties.size === 0 ||
     variant.hasSchemaAdditionalProperties ||
     variant.properties.has("id")

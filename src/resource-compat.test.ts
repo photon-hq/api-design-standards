@@ -817,5 +817,37 @@ describe("shared resource compatibility helpers", () => {
         resolve,
       ),
     ).toBe(false);
+
+    // Rejects mixed explicit type arrays such as ["object", "string"] while keeping
+    // nullable object envelopes and unconstrained property-bearing envelopes.
+    expect(
+      isStrictCollectionEnvelopeSchema(
+        {
+          type: ["object", "string"],
+          properties: { items: { type: "array", items: { type: "string" } } },
+        },
+        makeLocation("#/mixed-object-string"),
+        resolve,
+      ),
+    ).toBe(false);
+    expect(
+      isStrictCollectionEnvelopeSchema(
+        {
+          type: ["object", "null"],
+          properties: { items: { type: "array", items: { type: "string" } } },
+        },
+        makeLocation("#/nullable-object-list"),
+        resolve,
+      ),
+    ).toBe(true);
+    expect(
+      isStrictCollectionEnvelopeSchema(
+        {
+          properties: { items: { type: "array", items: { type: "string" } } },
+        },
+        makeLocation("#/untyped-object-list"),
+        resolve,
+      ),
+    ).toBe(true);
   });
 });

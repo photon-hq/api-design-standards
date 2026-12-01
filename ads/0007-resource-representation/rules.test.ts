@@ -3519,4 +3519,125 @@ describe("ADS-0007 Redocly rules", () => {
       ),
     ).toBe(true);
   });
+
+  it("enforces canonical annotations on PATCH/PUT singletons with a single array property and on mixed object/string envelopes", async () => {
+    const doc = baseOpenApi({
+      paths: {
+        "/v1/projects/{projectId}/settings": {
+          parameters: [pathParam("projectId")],
+          get: {
+            operationId: "getProjectSettings",
+            summary: "Mutable singleton returning a single array property",
+            responses: {
+              "200": jsonResponse({ $ref: "#/components/schemas/ProjectSettings" }),
+            },
+          },
+          patch: {
+            operationId: "patchProjectSettings",
+            summary: "Update project settings",
+            responses: { "204": { description: "No Content" } },
+          },
+        },
+        "/v1/projects/{projectId}/allowlist": {
+          parameters: [pathParam("projectId")],
+          get: {
+            operationId: "getAllowlist",
+            summary: "PUT singleton returning an inline single-array object",
+            responses: {
+              "200": jsonResponse({
+                type: "object",
+                required: ["allowedOrigins"],
+                properties: {
+                  allowedOrigins: { type: "array", items: { type: "string" } },
+                },
+              }),
+            },
+          },
+          put: {
+            operationId: "putAllowlist",
+            summary: "Replace allowlist",
+            responses: { "204": { description: "No Content" } },
+          },
+        },
+        "/v1/mixed/{itemId}": {
+          parameters: [pathParam("itemId")],
+          get: {
+            operationId: "getMixedEnvelope",
+            summary: "Mixed object/string schema must not be skipped as a collection envelope",
+            responses: {
+              "200": jsonResponse({
+                type: ["object", "string"],
+                properties: {
+                  items: { type: "array", items: { type: "string" } },
+                },
+              }),
+            },
+          },
+        },
+        "/v1/projects/{projectId}/webhooks": {
+          parameters: [pathParam("projectId")],
+          get: {
+            operationId: "listWebhooksWithBulkDelete",
+            summary: "Collection with bulk DELETE remains exempt",
+            responses: {
+              "200": jsonResponse({
+                type: "object",
+                required: ["items"],
+                properties: {
+                  items: { type: "array", items: { type: "string" } },
+                  nextPageToken: { type: "string" },
+                },
+              }),
+            },
+          },
+          delete: {
+            operationId: "deleteAllWebhooks",
+            summary: "Bulk delete webhooks",
+            responses: { "204": { description: "No Content" } },
+          },
+        },
+      },
+      components: {
+        schemas: {
+          ProjectSettings: {
+            type: "object",
+            required: ["allowedOrigins"],
+            properties: {
+              allowedOrigins: { type: "array", items: { type: "string" } },
+            },
+          },
+        },
+      },
+    });
+
+    const configPath = await writeRedoclyConfig({
+      "photon-ads/ads-0007-canonical-resource-annotated": "error",
+    });
+
+    const { report } = await lintOpenApi(doc, configPath);
+    const messages = ads0007Problems(report)
+      .filter((p) => p.ruleId === "photon-ads/ads-0007-canonical-resource-annotated")
+      .map((p) => p.message);
+
+    expect(messages).toHaveLength(3);
+    expect(
+      messages.some(
+        (m) =>
+          m.includes('GET "/v1/projects/{projectId}/settings"') && m.includes('"ProjectSettings"'),
+      ),
+    ).toBe(true);
+    expect(
+      messages.some(
+        (m) =>
+          m.includes('GET "/v1/projects/{projectId}/allowlist"') &&
+          m.includes("rather than an inline schema"),
+      ),
+    ).toBe(true);
+    expect(
+      messages.some(
+        (m) => m.includes('GET "/v1/mixed/{itemId}"') && m.includes("rather than an inline schema"),
+      ),
+    ).toBe(true);
+    expect(messages.some((m) => m.includes("/v1/projects/{projectId}/webhooks"))).toBe(false);
+  });
 });

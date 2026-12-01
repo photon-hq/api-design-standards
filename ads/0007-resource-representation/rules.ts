@@ -2119,13 +2119,15 @@ export const ads0007CanonicalResourceAnnotated: RedoclyOas3Rule = createRootRule
       }
       const lastSegment = segments[segments.length - 1] ?? "";
       const isAddressableItem = isParamSegment(lastSegment);
+      const hasPatchOrPut = isRecord(pathItem.patch) || isRecord(pathItem.put);
       const isMutableSingleton =
         !isAddressableItem &&
         !QUERY_OR_ACTION_POST_SEGMENTS.has(lastSegment.toLowerCase()) &&
-        (isRecord(pathItem.patch) || isRecord(pathItem.put) || isRecord(pathItem.delete));
+        (hasPatchOrPut || isRecord(pathItem.delete));
       if (!isAddressableItem && !isMutableSingleton) {
         continue;
       }
+      const isPatchOrPutSingleton = isMutableSingleton && hasPatchOrPut;
       if (ignoreMatcher.isIgnored({ path: pathTemplate, method: "get" })) {
         continue;
       }
@@ -2152,7 +2154,10 @@ export const ads0007CanonicalResourceAnnotated: RedoclyOas3Rule = createRootRule
           );
           continue;
         }
-        if (isStrictCollectionEnvelopeSchema(resp.schema, resp.schemaLocation, ctx.resolve)) {
+        if (
+          !isPatchOrPutSingleton &&
+          isStrictCollectionEnvelopeSchema(resp.schema, resp.schemaLocation, ctx.resolve)
+        ) {
           continue;
         }
         const from = resp.schemaLocation.source?.absoluteRef;
