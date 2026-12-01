@@ -7,9 +7,11 @@ description: Design or review a Photon public HTTP API against the approved Phot
 
 Start with the external caller's task. Identify the affected method and path, the resource the caller can address, and the version of the API that existing clients use.
 
-Use the [standards index](https://github.com/photon-hq/api-design-standards#standards-index) to find the applicable **Approved** ADS. Read their normative sections and exceptions at the revision under review. A checkout of this repository has the same index in its root README. Record the revision. Keep MUST, SHOULD and MAY distinct. Check the consuming repository's pinned plugin version and rule overrides when interpreting CI results.
+Use the [standards index](https://github.com/photon-hq/api-design-standards#standards-index) to find the applicable **Approved** ADS. Read their normative sections and exceptions. Record the standards revision separately from the service revision. A checkout of the standards repository has the same index in its root README. Keep MUST, SHOULD and MAY distinct. Check the consuming repository's pinned plugin version and rule overrides when interpreting CI results.
 
 Find the closest existing public endpoints in the target service. Read their handlers, shared middleware and generated schemas. Cite the method, path and source for any precedent that informs the decision. If precedent and an approved standard disagree, explain the client-visible difference and account for compatibility with existing callers.
+
+For a worked design and a repeatable review exercise, see [Design and review examples](references/examples.md). In a separate service checkout, use that service's artifact and run lint with the approved plugin; the exercise uses the standards repository's public fixture.
 
 ## Design a contract
 
@@ -19,7 +21,7 @@ Find the closest existing public endpoints in the target service. Read their han
 
 ## Review an implementation
 
-1. Pin the proposed revision and enumerate added or changed public operations from the route diff. Obtain the **complete generated OpenAPI document** for that revision from the service's normal build or CI artifact. Check that its paths match the diff. If extraction produces multiple documents, identify the public one and check relevant environment variants. Keep referenced components, shared responses and read counterparts intact.
+1. Pin base and head. Compare public method/path pairs in both revisions and enumerate additions, changes and removals. For a removal or rename, trace the old operation from the base, identify affected callers and check the versioning or migration path. Obtain the **complete generated OpenAPI document** from the service's normal build or CI artifact and reconcile the contract diff with the route diff. If extraction produces multiple documents, identify the public one and check relevant environment variants. Keep referenced components, shared responses and read counterparts intact.
 2. Run the repository's [Redocly configuration](https://github.com/photon-hq/api-design-standards#using-the-redocly-plugin) or the consuming service's equivalent with `photon-ads/recommended`. For example, with the CLI installed in the current workspace:
 
    ```sh
@@ -37,6 +39,11 @@ Choose the rows that apply to the endpoint. Each row describes a case that readi
 | Area | What to trace |
 | --- | --- |
 | Identifiers and representations | Follow list, read and mutation serializers, including nested objects. Is each ID the identity of that object or a foreign reference? Does the response represent the resource implied by the URL? |
+| Response bodies and write schemas | For a single resource, inspect the top-level object and one-time secret fields (ADS-0002). Compare mutation inputs and responses with the canonical GET schema (ADS-0007). Can PATCH accept a server-managed field or change a field's type? Check omitted versus explicit null in a merge patch (ADS-0005). |
 | Idempotency | For eligible writes, trace an absent key, a malformed key, a completed replay, simultaneous matching requests, and reuse with a changed payload or another operation or tenant. Compare response headers and problem codes on each path. Check terminal domain failures, coordinator failure, crash recovery and receipt retention. Look for shared response helpers that advertise replay on reads. |
 | Pagination | Trace how the service normalizes filters, encodes a cursor, binds it to request context, and validates it at both the HTTP boundary and storage lookup. Try a final page, changed page size, changed filters or tenant, and malformed, unknown or oversized tokens. Distinguish invalid parameter syntax from invalid cursor contents using the ADS. |
 | Lifecycle and long-running work | Follow the actual side effect. Check collection creation versus an action on an existing item, read symmetry, and whether asynchronous completion, polling or cancellation is part of the contract. |
+
+For pagination errors, identify which layer rejects the input first. For example, test an empty string separately from a nonempty invalid cursor. Cite the parameter constraint and the ADS invalid-token contract when they lead to different responses.
+
+For a long-running Operation, trace a non-terminal start through polling to completion or failure. Check the poll URL, headers and terminal body against ADS-0004. A later human decision or background side effect alone does not establish that the request starts a pollable Operation.
