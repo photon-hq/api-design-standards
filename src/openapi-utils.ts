@@ -283,6 +283,7 @@ export function extractResponseJsonSchemas(
   responseUsageLocation: RedoclyLocation,
   resolve: ResolverFn,
   statusCode?: string,
+  options?: { readonly includeMissingSchema?: boolean },
 ): ResponseJsonSchemaEntry[] {
   if (!isRecord(rawResponse)) {
     return [];
@@ -291,19 +292,22 @@ export function extractResponseJsonSchemas(
   if (!resolved || !isRecord(resolved.node.content)) {
     return [];
   }
+  const includeMissingSchema = options?.includeMissingSchema ?? false;
   const results: ResponseJsonSchemaEntry[] = [];
   for (const [mediaType, mediaObj] of Object.entries(resolved.node.content)) {
     if (!JSON_MEDIA_TYPE_RE.test(mediaType)) {
       continue;
     }
-    if (!isRecord(mediaObj) || mediaObj.schema === undefined) {
+    const hasSchema = isRecord(mediaObj) && mediaObj.schema !== undefined;
+    if (!hasSchema && !includeMissingSchema) {
       continue;
     }
+    const mediaTypeLocation = resolved.location.child(["content", mediaType]);
     results.push({
       ...(statusCode !== undefined ? { statusCode } : {}),
       mediaType,
-      schema: mediaObj.schema,
-      schemaLocation: resolved.location.child(["content", mediaType, "schema"]),
+      schema: hasSchema ? mediaObj.schema : undefined,
+      schemaLocation: hasSchema ? mediaTypeLocation.child(["schema"]) : mediaTypeLocation,
       responseNode: resolved.node,
       responseLocation: resolved.location,
       responseFromRef: resolved.resolvedFromRef,
@@ -317,7 +321,10 @@ export function extractOperationJsonResponseSchemas(
   operationLocation: RedoclyLocation,
   resolve: ResolverFn,
   statusCodes: readonly string[],
-  options?: { readonly firstMatchingOnly?: boolean },
+  options?: {
+    readonly firstMatchingOnly?: boolean;
+    readonly includeMissingSchema?: boolean;
+  },
 ): ResponseJsonSchemaEntry[] {
   if (!isRecord(operation.responses)) {
     return [];
@@ -366,6 +373,7 @@ export function extractOperationJsonResponseSchemas(
       operationLocation.child(["responses", statusCode]),
       resolve,
       statusCode,
+      options?.includeMissingSchema ? { includeMissingSchema: true } : undefined,
     );
     if (entries.length > 0) {
       results.push(...entries);

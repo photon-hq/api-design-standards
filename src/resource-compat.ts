@@ -1324,6 +1324,38 @@ function isStrictCollectionEnvelopeVariant(
   return arrayPropCount === 1;
 }
 
+function classifyStrictCollectionEnvelopeSchema(
+  schema: unknown,
+  schemaLocation: RedoclyLocation,
+  resolve: ResolverFn,
+): { readonly isCollection: boolean; readonly isAddressableCollection: boolean } {
+  const collected = collectFlattenedObjectVariants(
+    schema,
+    resolve,
+    schemaLocation,
+    COMPAT_VARIANT_OPTIONS,
+  );
+  const nonNull = collected.variants.filter((v) => !isStrictlyNullConstraint(v.typeConstraint));
+  if (
+    nonNull.length === 0 ||
+    !nonNull.every((v) => isStrictCollectionEnvelopeVariant(v, resolve))
+  ) {
+    return { isCollection: false, isAddressableCollection: false };
+  }
+  return {
+    isCollection: true,
+    isAddressableCollection: nonNull.some((v) => extractAddressableCollection(v, resolve) !== null),
+  };
+}
+
+export function isStrictCollectionEnvelopeSchema(
+  schema: unknown,
+  schemaLocation: RedoclyLocation,
+  resolve: ResolverFn,
+): boolean {
+  return classifyStrictCollectionEnvelopeSchema(schema, schemaLocation, resolve).isCollection;
+}
+
 export function getReturnsCollectionEnvelope(
   getOp: unknown,
   getLoc: RedoclyLocation,
@@ -1350,25 +1382,21 @@ export function getReturnsCollectionEnvelope(
   }
   let isCollection = false;
   for (const entry of schemas) {
-    const collected = collectFlattenedObjectVariants(
-      entry.schema,
-      resolve,
-      entry.schemaLocation,
-      strict ? COMPAT_VARIANT_OPTIONS : undefined,
-    );
     if (strict) {
-      const nonNull = collected.variants.filter((v) => !isStrictlyNullConstraint(v.typeConstraint));
-      if (
-        nonNull.length > 0 &&
-        nonNull.every((v) => isStrictCollectionEnvelopeVariant(v, resolve))
-      ) {
-        if (nonNull.some((v) => extractAddressableCollection(v, resolve) !== null)) {
-          return { hasJsonSchema: true, isCollection: true, isAddressableCollection: true };
-        }
+      const classified = classifyStrictCollectionEnvelopeSchema(
+        entry.schema,
+        entry.schemaLocation,
+        resolve,
+      );
+      if (classified.isAddressableCollection) {
+        return { hasJsonSchema: true, isCollection: true, isAddressableCollection: true };
+      }
+      if (classified.isCollection) {
         isCollection = true;
       }
       continue;
     }
+    const collected = collectFlattenedObjectVariants(entry.schema, resolve, entry.schemaLocation);
     for (const variant of collected.variants) {
       if (extractAddressableCollection(variant, resolve) !== null) {
         return { hasJsonSchema: true, isCollection: true, isAddressableCollection: true };

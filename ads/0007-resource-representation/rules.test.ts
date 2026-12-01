@@ -3333,4 +3333,190 @@ describe("ADS-0007 Redocly rules", () => {
     expect(messages).toHaveLength(1);
     expect(messages[0]).toContain('GET "/v1/wrong-method/{itemId}"');
   });
+
+  it("evaluates collection exemptions per JSON media type and rejects JSON 200 entries missing a schema", async () => {
+    const doc = baseOpenApi({
+      paths: {
+        "/v1/projects/{projectId}": {
+          parameters: [pathParam("projectId")],
+          get: {
+            operationId: "getProjectMultiMedia",
+            summary:
+              "Returns unannotated resource on application/json alongside a collection media type",
+            responses: {
+              "200": {
+                description: "OK",
+                content: {
+                  "application/json": {
+                    schema: { $ref: "#/components/schemas/UnannotatedProject" },
+                  },
+                  "application/vnd.example.list+json": {
+                    schema: {
+                      type: "object",
+                      required: ["items"],
+                      properties: {
+                        items: {
+                          type: "array",
+                          items: { $ref: "#/components/schemas/UnannotatedProject" },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        "/v1/example-only/{itemId}": {
+          parameters: [pathParam("itemId")],
+          get: {
+            operationId: "getExampleOnly",
+            summary: "Declares application/json with example but no schema",
+            responses: {
+              "200": {
+                description: "OK",
+                content: {
+                  "application/json": {
+                    example: { id: "item_1" },
+                  },
+                },
+              },
+            },
+          },
+        },
+        "/v1/empty-json/{itemId}": {
+          parameters: [pathParam("itemId")],
+          get: {
+            operationId: "getEmptyJsonMedia",
+            summary: "Declares empty application/json media object",
+            responses: {
+              "200": {
+                description: "OK",
+                content: {
+                  "application/json": {},
+                },
+              },
+            },
+          },
+        },
+        "/v1/null-schema/{itemId}": {
+          parameters: [pathParam("itemId")],
+          get: {
+            operationId: "getNullSchemaMedia",
+            summary: "Declares application/json with null schema",
+            responses: {
+              "200": {
+                description: "OK",
+                content: {
+                  "application/json": { schema: null },
+                },
+              },
+            },
+          },
+        },
+        "/v1/projects/{projectId}/config": {
+          parameters: [pathParam("projectId")],
+          get: {
+            operationId: "getSingletonMissingSchema",
+            summary: "Mutable singleton with JSON media type missing schema",
+            responses: {
+              "200": {
+                description: "OK",
+                content: {
+                  "application/json": {},
+                },
+              },
+            },
+          },
+          patch: {
+            operationId: "patchSingletonConfig",
+            summary: "Patch singleton",
+            responses: { "204": { description: "No Content" } },
+          },
+        },
+        "/v1/non-json-no-schema/{itemId}": {
+          parameters: [pathParam("itemId")],
+          get: {
+            operationId: "getNonJsonNoSchema",
+            summary: "Non-JSON response without schema remains exempt",
+            responses: {
+              "200": {
+                description: "OK",
+                content: {
+                  "text/plain": {},
+                  "application/octet-stream": {},
+                },
+              },
+            },
+          },
+        },
+        "/v1/no-content/{itemId}": {
+          parameters: [pathParam("itemId")],
+          get: {
+            operationId: "getEmpty200",
+            summary: "200 with no content object remains exempt",
+            responses: {
+              "200": { description: "OK" },
+            },
+          },
+        },
+      },
+      components: {
+        schemas: {
+          UnannotatedProject: {
+            type: "object",
+            required: ["id"],
+            properties: { id: { type: "string" } },
+          },
+        },
+      },
+    });
+
+    const configPath = await writeRedoclyConfig({
+      "photon-ads/ads-0007-canonical-resource-annotated": "error",
+    });
+
+    const { report } = await lintOpenApi(doc, configPath);
+    const messages = ads0007Problems(report)
+      .filter((p) => p.ruleId === "photon-ads/ads-0007-canonical-resource-annotated")
+      .map((p) => p.message);
+
+    expect(messages).toHaveLength(5);
+    expect(
+      messages.some(
+        (m) =>
+          m.includes('GET "/v1/projects/{projectId}" (200 application/json)') &&
+          m.includes('"UnannotatedProject"'),
+      ),
+    ).toBe(true);
+    expect(messages.some((m) => m.includes("application/vnd.example.list+json"))).toBe(false);
+    expect(
+      messages.some(
+        (m) =>
+          m.includes('GET "/v1/example-only/{itemId}" (200 application/json)') &&
+          m.includes("must declare a schema"),
+      ),
+    ).toBe(true);
+    expect(
+      messages.some(
+        (m) =>
+          m.includes('GET "/v1/empty-json/{itemId}" (200 application/json)') &&
+          m.includes("must declare a schema"),
+      ),
+    ).toBe(true);
+    expect(
+      messages.some(
+        (m) =>
+          m.includes('GET "/v1/null-schema/{itemId}" (200 application/json)') &&
+          m.includes("must declare a schema"),
+      ),
+    ).toBe(true);
+    expect(
+      messages.some(
+        (m) =>
+          m.includes('GET "/v1/projects/{projectId}/config" (200 application/json)') &&
+          m.includes("must declare a schema"),
+      ),
+    ).toBe(true);
+  });
 });

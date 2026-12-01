@@ -25,12 +25,12 @@ import {
   findDirectChildGets,
   findGetsOnStructuralKey,
   findMatchingHoistedGets,
-  getReturnsCollectionEnvelope,
   type HoistedGetCandidate,
   type IndexedPathEntry,
   isCustomActionSubRoute,
   isParamSegment,
   isSchemaOrVariantIgnored,
+  isStrictCollectionEnvelopeSchema,
   PHOTON_RESOURCE_EXTENSION,
   PURE_REF_ANNOTATION_KEYS,
   QUERY_OR_ACTION_POST_SEGMENTS,
@@ -2136,22 +2136,25 @@ export const ads0007CanonicalResourceAnnotated: RedoclyOas3Rule = createRootRule
         getLoc,
         ctx.resolve,
         ["200"],
-        { firstMatchingOnly: false },
+        { firstMatchingOnly: false, includeMissingSchema: true },
       );
       if (responses.length === 0) {
-        continue;
-      }
-      if (
-        getReturnsCollectionEnvelope(pathItem.get, getLoc, ctx.resolve, {
-          strict: true,
-          statusCodes: ["200"],
-        }).isCollection
-      ) {
         continue;
       }
 
       for (const resp of responses) {
         const reportLoc = responseReportLocation(entry, "get", resp);
+        if (resp.schema === undefined || resp.schema === null) {
+          report(
+            `canonical-missing-schema:${resp.mediaType}`,
+            reportLoc,
+            `GET "${pathTemplate}" (200 ${resp.mediaType}) response must declare a schema referencing a named component under "#/components/schemas/<Name>" with canonical "${PHOTON_RESOURCE_EXTENSION}: { type }" (ADS-0007).`,
+          );
+          continue;
+        }
+        if (isStrictCollectionEnvelopeSchema(resp.schema, resp.schemaLocation, ctx.resolve)) {
+          continue;
+        }
         const from = resp.schemaLocation.source?.absoluteRef;
         const topTarget = resolveComponentRefTarget(
           resp.schema,

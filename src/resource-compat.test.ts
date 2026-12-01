@@ -10,6 +10,7 @@ import {
   extractAddressableCollection,
   extractCollectionInfo,
   getReturnsCollectionEnvelope,
+  isStrictCollectionEnvelopeSchema,
   isTypeSubset,
   SERVER_MANAGED_CREATE_KEYS,
   SERVER_MANAGED_MUTATION_KEYS,
@@ -790,5 +791,31 @@ describe("shared resource compatibility helpers", () => {
         statusCodes: ["200"],
       }),
     ).toEqual({ hasJsonSchema: true, isCollection: false, isAddressableCollection: false });
+
+    expect(
+      isStrictCollectionEnvelopeSchema(
+        {
+          type: "object",
+          required: ["items"],
+          properties: { items: { type: "array", items: { type: "string" } } },
+        },
+        makeLocation("#/per-media-list"),
+        resolve,
+      ),
+    ).toBe(true);
+    expect(
+      isStrictCollectionEnvelopeSchema(
+        {
+          type: "object",
+          required: ["organizationId", "domains"],
+          properties: {
+            organizationId: { type: "string" },
+            domains: { type: "array", items: { type: "string" } },
+          },
+        },
+        makeLocation("#/per-media-singleton"),
+        resolve,
+      ),
+    ).toBe(false);
   });
 });
