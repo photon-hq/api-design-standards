@@ -245,7 +245,7 @@ describe("docs-reference export", () => {
       "Canonical flat Operation schema, status lifecycle invariants, structured nextAction contract, and HTTP polling and cancellation conventions for asynchronous Photon public HTTP APIs.",
     );
     expect(ads0004?.status).toBe("Approved");
-    expect(ads0004?.updated).toBe("2026-11-25");
+    expect(ads0004?.updated).toBe("2026-12-01");
     expect(ads0004?.rules).toEqual([
       {
         id: "photon-ads/ads-0004-operation-resource-shape",

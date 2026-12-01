@@ -4,13 +4,13 @@ sidebarTitle: "ADS-0004 · Long-Running Operations"
 description: "Canonical flat Operation schema, status lifecycle invariants, structured nextAction contract, and HTTP polling and cancellation conventions for asynchronous Photon public HTTP APIs."
 ads: "0004"
 status: "Approved"
-updated: "2026-11-25"
+updated: "2026-12-01"
 ---
 
 # ADS-0004: Long-Running Operations
 
 - **Status**: Approved
-- **Updated**: 2026-11-25
+- **Updated**: 2026-12-01
 
 Consistent asynchronous contracts let callers, generated SDKs, dashboards, CLIs, and AI agents start, poll, resume, and cancel long-running workflows with one shared state machine instead of per-endpoint conventions. This standard is part of Photon API Design Standards and uses the keywords **MUST**, **MUST NOT**, **SHOULD**, and **MAY** as described in RFC 2119.
 
@@ -20,7 +20,7 @@ Not every `202 Accepted` endpoint requires a separate `Operation` resource. Phot
 
 1. **Long-Running Operations**: Multi-step provisioning, billing mutations, external provider handshakes, or batch workflows whose asynchronous execution is tracked independently of a single domain entity. These endpoints **MUST** return `202 Accepted` with a `Location` header pointing to `GET <scope>/operations/{operationId}`, an advisory `Retry-After` header when non-terminal, and a canonical flat `Operation` JSON body.
 2. **Lifecycle-Bearing Resources**: Domain resources whose own canonical representation carries a durable lifecycle state (for example a resource awaiting provisioning, verification, or review). Creating or mutating such a resource **MAY** return `202 Accepted` with a `Location` header pointing to the resource itself rather than introducing a separate `Operation` resource.
-3. **Fire-and-Forget Requests**: Ephemeral or queued signals that have no pollable status resource (for example typing indicators or best-effort queued notifications). These endpoints **MAY** return `202 Accepted` without a `Location` header.
+3. **Fire-and-Forget Requests**: Requests that have no pollable status resource. This covers ephemeral or queued signals (for example typing indicators or best-effort queued notifications) and asynchronous mutations whose outcome, failure included, the service reports only through events delivered by webhook or WebSocket (for example adding a member to a group conversation on an external messaging platform). These endpoints **MAY** return `202 Accepted` without a `Location` header. When callers must be able to read a mutation's progress or outcome over HTTP, the mutation is a Long-Running Operation or a Lifecycle-Bearing Resource instead.
 
 The normative rules below apply to **Long-Running Operations**.
 
@@ -316,6 +316,12 @@ paths:
 }
 ```
 
+**Good** — event-reported mutation returning `202 Accepted` with no `Location` header (`POST /v1/projects/{projectId}/groups/{groupId}/members`). The service reports success or failure as a webhook or WebSocket event, and the group exposes no pending membership state:
+
+```http
+HTTP/1.1 202 Accepted
+```
+
 ## Lint Rules
 
 The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS-0004 with the following deterministic OpenAPI 3 rules. All four rules support declarative rule-level `ignore` entries (`path`, `method`, and `schema` where applicable).
@@ -341,3 +347,4 @@ Lifecycle-bearing resource `202` endpoints and fire-and-forget `202` endpoints t
 ## Changelog
 
 - **2026-11-25**: Approved and published as `ADS-0004`.
+- **2026-12-01**: Clarified that Fire-and-Forget Requests include asynchronous mutations whose outcome is reported only through webhook or WebSocket events, and that mutations whose progress or outcome must be readable over HTTP use a Long-Running Operation or a Lifecycle-Bearing Resource.
