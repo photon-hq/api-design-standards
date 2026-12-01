@@ -113,6 +113,13 @@ Run Redocly against your OpenAPI 3 specification:
 npx redocly lint openapi.yaml --config redocly.yaml
 ```
 
+## Agent skill for API design and review
+
+Use [`photon-api-design`](./skills/photon-api-design/SKILL.md) to design an endpoint or review an API change. Point your agent at that file, or install the `skills/photon-api-design` directory in your agent's skill search path.
+
+- **Design** — “Design the public API for publishing a report. Show the client request, response and retry behavior.”
+- **Review** — “Review the public endpoints in this pull request against the approved ADS and comparable existing APIs. Check the generated OpenAPI and the handlers.”
+
 ## Repository Layout
 
 The external developer documentation overview and each standard live under `ads/`:
