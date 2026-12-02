@@ -393,7 +393,7 @@ describe("docs-reference export", () => {
     expect(ads0007?.title).toBe("ADS-0007: Resource Representation Consistency");
     expect(ads0007?.sidebarTitle).toBe("ADS-0007 · Resource Representation");
     expect(ads0007?.status).toBe("Approved");
-    expect(ads0007?.updated).toBe("2026-11-28");
+    expect(ads0007?.updated).toBe("2026-12-01");
     expect(ads0007?.rules.map((rule) => rule.id)).toEqual([
       "photon-ads/ads-0007-response-representation-consistency",
       "photon-ads/ads-0007-collection-slice-subset",
@@ -401,6 +401,7 @@ describe("docs-reference export", () => {
       "photon-ads/ads-0007-resource-annotation-valid",
       "photon-ads/ads-0007-derived-schema-compatibility",
       "photon-ads/ads-0007-no-polymorphic-expand",
+      "photon-ads/ads-0007-canonical-resource-annotated",
     ]);
     expect(ads0007?.rules.every((rule) => rule.severity === "error")).toBe(true);
     expect(ads0007?.body).not.toMatch(/^---/);

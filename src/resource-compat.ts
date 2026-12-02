@@ -8,6 +8,7 @@ import {
   type ResolvedPathItem,
 } from "./openapi-utils.js";
 import {
+  ALL_JSON_TYPE_SET,
   computeFragmentsTypeConstraint,
   computeTypeConstraint,
   extractComponentSchemaName,
@@ -1283,10 +1284,119 @@ export function operationReturnsAddressableResource(
   return false;
 }
 
+function isArrayOnlyTypeConstraint(tc: TypeConstraint): boolean {
+  if (!tc.allowed.has("array") || tc.allowed.size === ALL_JSON_TYPE_SET.size) {
+    return false;
+  }
+  for (const type of tc.allowed) {
+    if (type !== "array" && type !== "null") {
+      return false;
+    }
+  }
+  return true;
+}
+
+function isObjectOnlyOrUnconstrainedTypeConstraint(tc: TypeConstraint): boolean {
+  if (!tc.allowed.has("object")) {
+    return false;
+  }
+  if (tc.allowed.size === ALL_JSON_TYPE_SET.size) {
+    return true;
+  }
+  for (const type of tc.allowed) {
+    if (type !== "object" && type !== "null") {
+      return false;
+    }
+  }
+  return true;
+}
+
+function isStrictCollectionEnvelopeVariant(
+  variant: FlattenedObjectVariant,
+  resolve: ResolverFn,
+  requireCollectionSignal = false,
+): boolean {
+  if (isArrayOnlyTypeConstraint(variant.typeConstraint)) {
+    return true;
+  }
+  if (
+    !isObjectOnlyOrUnconstrainedTypeConstraint(variant.typeConstraint) ||
+    variant.properties.size === 0 ||
+    variant.hasSchemaAdditionalProperties ||
+    variant.properties.has("id")
+  ) {
+    return false;
+  }
+  let arrayPropName: string | null = null;
+  let hasMetadataKey = false;
+  for (const [propName, prop] of variant.properties.entries()) {
+    if (COLLECTION_METADATA_KEYS.has(propName)) {
+      hasMetadataKey = true;
+      continue;
+    }
+    if (!isArrayOnlyTypeConstraint(propertyTypeConstraint(prop, resolve))) {
+      return false;
+    }
+    if (arrayPropName !== null) {
+      return false;
+    }
+    arrayPropName = propName;
+  }
+  if (arrayPropName === null) {
+    return false;
+  }
+  if (!requireCollectionSignal) {
+    return true;
+  }
+  return (
+    arrayPropName === "items" ||
+    hasMetadataKey ||
+    extractAddressableCollection(variant, resolve) !== null
+  );
+}
+
+function classifyStrictCollectionEnvelopeSchema(
+  schema: unknown,
+  schemaLocation: RedoclyLocation,
+  resolve: ResolverFn,
+  options?: { readonly requireCollectionSignal?: boolean },
+): { readonly isCollection: boolean; readonly isAddressableCollection: boolean } {
+  const requireCollectionSignal = options?.requireCollectionSignal ?? false;
+  const collected = collectFlattenedObjectVariants(
+    schema,
+    resolve,
+    schemaLocation,
+    COMPAT_VARIANT_OPTIONS,
+  );
+  const nonNull = collected.variants.filter((v) => !isStrictlyNullConstraint(v.typeConstraint));
+  if (
+    collected.truncated ||
+    nonNull.length === 0 ||
+    !nonNull.every((v) => isStrictCollectionEnvelopeVariant(v, resolve, requireCollectionSignal))
+  ) {
+    return { isCollection: false, isAddressableCollection: false };
+  }
+  return {
+    isCollection: true,
+    isAddressableCollection: nonNull.some((v) => extractAddressableCollection(v, resolve) !== null),
+  };
+}
+
+export function isStrictCollectionEnvelopeSchema(
+  schema: unknown,
+  schemaLocation: RedoclyLocation,
+  resolve: ResolverFn,
+  options?: { readonly requireCollectionSignal?: boolean },
+): boolean {
+  return classifyStrictCollectionEnvelopeSchema(schema, schemaLocation, resolve, options)
+    .isCollection;
+}
+
 export function getReturnsCollectionEnvelope(
   getOp: unknown,
   getLoc: RedoclyLocation,
   resolve: ResolverFn,
+  options?: { readonly strict?: boolean; readonly statusCodes?: readonly string[] },
 ): {
   readonly hasJsonSchema: boolean;
   readonly isCollection: boolean;
@@ -1295,12 +1405,33 @@ export function getReturnsCollectionEnvelope(
   if (!isRecord(getOp)) {
     return { hasJsonSchema: false, isCollection: false, isAddressableCollection: false };
   }
-  const schemas = extractOperationJsonResponseSchemas(getOp, getLoc, resolve, ["200", "2XX"]);
+  const strict = options?.strict ?? false;
+  const schemas = extractOperationJsonResponseSchemas(
+    getOp,
+    getLoc,
+    resolve,
+    options?.statusCodes ?? ["200", "2XX"],
+    ...(strict ? [{ firstMatchingOnly: false }] : []),
+  );
   if (schemas.length === 0) {
     return { hasJsonSchema: false, isCollection: false, isAddressableCollection: false };
   }
   let isCollection = false;
   for (const entry of schemas) {
+    if (strict) {
+      const classified = classifyStrictCollectionEnvelopeSchema(
+        entry.schema,
+        entry.schemaLocation,
+        resolve,
+      );
+      if (classified.isAddressableCollection) {
+        return { hasJsonSchema: true, isCollection: true, isAddressableCollection: true };
+      }
+      if (classified.isCollection) {
+        isCollection = true;
+      }
+      continue;
+    }
     const collected = collectFlattenedObjectVariants(entry.schema, resolve, entry.schemaLocation);
     for (const variant of collected.variants) {
       if (extractAddressableCollection(variant, resolve) !== null) {

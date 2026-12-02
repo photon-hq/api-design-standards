@@ -522,15 +522,7 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                required:
-                  - eventType
-                  - description
-                properties:
-                  eventType:
-                    type: string
-                  description:
-                    type: string
+                $ref: "#/components/schemas/EventType"
         "404":
           description: Event type not found.
           content:
@@ -811,6 +803,18 @@ components:
           type:
             - string
             - "null"
+    EventType:
+      x-photon-resource:
+        type: events.event-type
+      type: object
+      required:
+        - eventType
+        - description
+      properties:
+        eventType:
+          type: string
+        description:
+          type: string
     ProjectUsage:
       type: object
       required:

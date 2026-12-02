@@ -178,7 +178,7 @@ afterAll(async () => {
 });
 
 describe("ADS-0007 unit helpers", () => {
-  it("exports metadata for all six error-level ADS-0007 rules", () => {
+  it("exports metadata for all seven error-level ADS-0007 rules", () => {
     expect(ADS_0007_METADATA.ads).toBe("0007");
     expect(ADS_0007_METADATA.slug).toBe("ads-0007");
     expect(ADS_0007_METADATA.folder).toBe("0007-resource-representation");
@@ -189,6 +189,7 @@ describe("ADS-0007 unit helpers", () => {
       "photon-ads/ads-0007-resource-annotation-valid",
       "photon-ads/ads-0007-derived-schema-compatibility",
       "photon-ads/ads-0007-no-polymorphic-expand",
+      "photon-ads/ads-0007-canonical-resource-annotated",
     ]);
     expect(ADS_0007_METADATA.rules.every((r) => r.severity === "error")).toBe(true);
   });
@@ -1968,6 +1969,7 @@ describe("ADS-0007 Redocly rules", () => {
       components: {
         schemas: {
           ProjectSubscription: {
+            "x-photon-resource": { type: "projects.subscription" },
             type: "object",
             required: ["planId", "autoRenew"],
             properties: {
@@ -2453,5 +2455,1220 @@ describe("ADS-0007 Redocly rules", () => {
         (m) => m.includes('"/v1/accounts/{accountId}/subscriptions"') && m.includes(wrongTarget),
       ),
     ).toBe(true);
+  });
+
+  it("enforces ads-0007-canonical-resource-annotated for valid canonical resources, singletons, operations, and exemptions", async () => {
+    const doc = baseOpenApi({
+      paths: {
+        // 1. Addressable single resource with canonical component $ref
+        "/v1/projects/{projectId}": {
+          parameters: [pathParam("projectId")],
+          get: {
+            operationId: "getProject",
+            summary: "Get project",
+            responses: {
+              "200": jsonResponse({ $ref: "#/components/schemas/Project" }),
+              "404": { description: "Not found" },
+            },
+          },
+        },
+        // 2. Mutable singletons with PATCH, PUT, DELETE (including array-bearing singleton)
+        "/v1/projects/{projectId}/agent-profile": {
+          parameters: [pathParam("projectId")],
+          get: {
+            operationId: "getAgentProfile",
+            summary: "Get agent profile",
+            responses: {
+              "200": jsonResponse({ $ref: "#/components/schemas/AgentProfile" }),
+              "404": { description: "Not found" },
+            },
+          },
+          patch: {
+            operationId: "patchAgentProfile",
+            summary: "Patch agent profile",
+            requestBody: jsonRequestBody({
+              type: "object",
+              additionalProperties: false,
+              properties: { displayName: { type: "string" } },
+            }),
+            responses: {
+              "200": jsonResponse({ $ref: "#/components/schemas/AgentProfile" }),
+            },
+          },
+        },
+        "/v1/projects/{projectId}/settings": {
+          parameters: [pathParam("projectId")],
+          get: {
+            operationId: "getProjectSettings",
+            summary: "Get project settings",
+            responses: {
+              "200": jsonResponse({ $ref: "#/components/schemas/ProjectSettings" }),
+            },
+          },
+          put: {
+            operationId: "putProjectSettings",
+            summary: "Replace project settings",
+            requestBody: jsonRequestBody({
+              type: "object",
+              required: ["allowedOrigins"],
+              properties: { allowedOrigins: { type: "array", items: { type: "string" } } },
+            }),
+            responses: {
+              "200": jsonResponse({ $ref: "#/components/schemas/ProjectSettings" }),
+            },
+          },
+        },
+        "/v1/projects/{projectId}/connection": {
+          parameters: [pathParam("projectId")],
+          get: {
+            operationId: "getProjectConnection",
+            summary: "Get project connection",
+            responses: {
+              "200": jsonResponse({ $ref: "#/components/schemas/ProjectConnection" }),
+            },
+          },
+          delete: {
+            operationId: "deleteProjectConnection",
+            summary: "Delete project connection",
+            responses: { "204": { description: "Deleted" } },
+          },
+        },
+        // 3. Per-service Operation canonical resource (oneOf component with x-photon-resource)
+        "/v1/projects/{projectId}/billing/operations/{operationId}": {
+          parameters: [pathParam("projectId"), pathParam("operationId")],
+          get: {
+            operationId: "getBillingOperation",
+            summary: "Get billing operation",
+            responses: {
+              "200": jsonResponse({ $ref: "#/components/schemas/BillingOperation" }),
+              "404": { description: "Not found" },
+            },
+          },
+        },
+        // 4. Polymorphic oneOf / anyOf union of canonical component $refs
+        "/v1/pets/{petId}": {
+          parameters: [pathParam("petId")],
+          get: {
+            operationId: "getPet",
+            summary: "Get pet",
+            responses: {
+              "200": jsonResponse({
+                oneOf: [{ $ref: "#/components/schemas/Cat" }, { $ref: "#/components/schemas/Dog" }],
+                discriminator: { propertyName: "kind" },
+              }),
+            },
+          },
+        },
+        "/v1/animals/{animalId}": {
+          parameters: [pathParam("animalId")],
+          get: {
+            operationId: "getAnimal",
+            summary: "Get animal",
+            responses: {
+              "200": jsonResponse({
+                anyOf: [{ $ref: "#/components/schemas/Cat" }, { $ref: "#/components/schemas/Dog" }],
+              }),
+            },
+          },
+        },
+        // 4b. Single-element allOf wrapper and OAS 3.1 component $ref with x-photon-resource sibling
+        "/v1/wrapped/{wrappedId}": {
+          parameters: [pathParam("wrappedId")],
+          get: {
+            operationId: "getWrapped",
+            summary: "Single-element allOf $ref wrapper",
+            responses: {
+              "200": jsonResponse({
+                allOf: [{ $ref: "#/components/schemas/Project" }],
+              }),
+            },
+          },
+        },
+        "/v1/aliases/{aliasId}": {
+          parameters: [pathParam("aliasId")],
+          get: {
+            operationId: "getAlias",
+            summary: "Local component schema with $ref and x-photon-resource sibling",
+            responses: {
+              "200": jsonResponse({ $ref: "#/components/schemas/ProjectAlias" }),
+            },
+          },
+        },
+        // 5. Exemptions: collections (standard items & named array, even with DELETE), non-JSON, read-only static, utility segment
+        "/v1/projects": {
+          get: {
+            operationId: "listProjects",
+            summary: "List projects",
+            responses: {
+              "200": jsonResponse({ $ref: "#/components/schemas/ProjectList" }),
+            },
+          },
+          delete: {
+            operationId: "purgeProjects",
+            summary: "Purge projects",
+            responses: { "204": { description: "Purged" } },
+          },
+        },
+        "/v1/projects/{projectId}/webhooks": {
+          parameters: [pathParam("projectId")],
+          get: {
+            operationId: "listWebhooks",
+            summary: "List webhooks",
+            responses: {
+              "200": jsonResponse({ $ref: "#/components/schemas/NamedWebhookList" }),
+            },
+          },
+          delete: {
+            operationId: "clearWebhooks",
+            summary: "Clear webhooks",
+            responses: { "204": { description: "Cleared" } },
+          },
+        },
+        "/v1/projects/{projectId}/exports/{exportId}": {
+          parameters: [pathParam("projectId"), pathParam("exportId")],
+          get: {
+            operationId: "downloadExport",
+            summary: "Download binary export",
+            responses: {
+              "200": {
+                description: "PDF binary",
+                content: {
+                  "application/pdf": { schema: { type: "string", format: "binary" } },
+                },
+              },
+            },
+          },
+        },
+        "/v1/projects/{projectId}/usage": {
+          parameters: [pathParam("projectId")],
+          get: {
+            operationId: "getProjectUsage",
+            summary: "Read-only usage summary",
+            responses: {
+              "200": jsonResponse({ $ref: "#/components/schemas/UnannotatedUsage" }),
+            },
+          },
+        },
+        "/v1/projects/{projectId}/count": {
+          parameters: [pathParam("projectId")],
+          get: {
+            operationId: "getProjectCount",
+            summary: "Read-only count",
+            responses: {
+              "200": jsonResponse({
+                type: "object",
+                required: ["count"],
+                properties: { count: { type: "integer" } },
+              }),
+            },
+          },
+        },
+        "/v1/projects/{projectId}/status": {
+          parameters: [pathParam("projectId")],
+          get: {
+            operationId: "getProjectStatus",
+            summary: "Utility status segment",
+            responses: {
+              "200": jsonResponse({ $ref: "#/components/schemas/UnannotatedUsage" }),
+            },
+          },
+          patch: {
+            operationId: "patchProjectStatus",
+            summary: "Patch utility status segment",
+            requestBody: jsonRequestBody({
+              type: "object",
+              additionalProperties: false,
+              properties: { totalCents: { type: "integer" } },
+            }),
+            responses: {
+              "200": jsonResponse({ $ref: "#/components/schemas/UnannotatedUsage" }),
+            },
+          },
+        },
+      },
+      components: {
+        schemas: {
+          ProjectBase: {
+            type: "object",
+            required: ["id", "name"],
+            properties: { id: { type: "string", readOnly: true }, name: { type: "string" } },
+          },
+          ProjectAlias: {
+            $ref: "#/components/schemas/ProjectBase",
+            "x-photon-resource": { type: "projects.alias" },
+          },
+          Project: {
+            "x-photon-resource": { type: "projects.project" },
+            type: "object",
+            required: ["id", "name"],
+            properties: { id: { type: "string", readOnly: true }, name: { type: "string" } },
+          },
+          AgentProfile: {
+            "x-photon-resource": { type: "projects.agent-profile" },
+            type: "object",
+            required: ["projectId", "displayName"],
+            properties: {
+              projectId: { type: "string", readOnly: true },
+              displayName: { type: "string" },
+            },
+          },
+          ProjectSettings: {
+            "x-photon-resource": { type: "projects.settings" },
+            type: "object",
+            required: ["projectId", "allowedOrigins"],
+            properties: {
+              projectId: { type: "string", readOnly: true },
+              allowedOrigins: { type: "array", items: { type: "string" } },
+            },
+          },
+          ProjectConnection: {
+            "x-photon-resource": { type: "projects.connection" },
+            type: "object",
+            required: ["provider"],
+            properties: { provider: { type: "string" } },
+          },
+          BillingOperation: {
+            "x-photon-resource": { type: "billing.operation" },
+            oneOf: [
+              {
+                type: "object",
+                required: [
+                  "id",
+                  "type",
+                  "status",
+                  "createdAt",
+                  "updatedAt",
+                  "completedAt",
+                  "response",
+                  "error",
+                ],
+                properties: {
+                  id: { type: "string", readOnly: true },
+                  type: { type: "string", const: "billing.checkout" },
+                  status: { type: "string", const: "pending" },
+                  createdAt: { type: "string", format: "date-time" },
+                  updatedAt: { type: "string", format: "date-time" },
+                  completedAt: { type: "null" },
+                  response: { type: "null" },
+                  error: { type: "null" },
+                },
+              },
+              {
+                type: "object",
+                required: [
+                  "id",
+                  "type",
+                  "status",
+                  "createdAt",
+                  "updatedAt",
+                  "completedAt",
+                  "response",
+                  "error",
+                ],
+                properties: {
+                  id: { type: "string", readOnly: true },
+                  type: { type: "string", const: "billing.checkout" },
+                  status: { type: "string", const: "succeeded" },
+                  createdAt: { type: "string", format: "date-time" },
+                  updatedAt: { type: "string", format: "date-time" },
+                  completedAt: { type: "string", format: "date-time" },
+                  response: { type: "object", properties: { invoiceId: { type: "string" } } },
+                  error: { type: "null" },
+                },
+              },
+            ],
+          },
+          Cat: {
+            "x-photon-resource": { type: "pets.cat" },
+            type: "object",
+            required: ["id", "kind"],
+            properties: { id: { type: "string" }, kind: { type: "string", const: "cat" } },
+          },
+          Dog: {
+            "x-photon-resource": { type: "pets.dog" },
+            type: "object",
+            required: ["id", "kind"],
+            properties: { id: { type: "string" }, kind: { type: "string", const: "dog" } },
+          },
+          ProjectList: {
+            type: "object",
+            required: ["items"],
+            properties: {
+              items: { type: "array", items: { $ref: "#/components/schemas/Project" } },
+              nextPageToken: { type: "string", minLength: 1 },
+            },
+          },
+          NamedWebhookList: {
+            type: "object",
+            required: ["webhooks"],
+            properties: {
+              webhooks: {
+                type: "array",
+                items: { type: "object", properties: { url: { type: "string" } } },
+              },
+            },
+          },
+          UnannotatedUsage: {
+            type: "object",
+            required: ["totalCents"],
+            properties: { totalCents: { type: "integer" } },
+          },
+        },
+      },
+    });
+
+    const { report } = await lintOpenApi(doc);
+    const canonicalErrors = ads0007Problems(report).filter(
+      (p) => p.ruleId === "photon-ads/ads-0007-canonical-resource-annotated",
+    );
+    expect(canonicalErrors).toEqual([]);
+  });
+
+  it("rejects unannotated components, inline schemas, derived roles, and partial unions in ads-0007-canonical-resource-annotated", async () => {
+    const doc = baseOpenApi({
+      paths: {
+        // 1. Unannotated component on param-ending GET 200
+        "/v1/projects/{projectId}": {
+          parameters: [pathParam("projectId")],
+          get: {
+            operationId: "getUnannotatedProject",
+            summary: "Unannotated item",
+            responses: {
+              "200": jsonResponse({ $ref: "#/components/schemas/UnannotatedProject" }),
+            },
+          },
+        },
+        // 2. Unannotated components on mutable singletons (PATCH, PUT, DELETE, including array-bearing singleton without id)
+        "/v1/organizations/{organizationId}/sso": {
+          parameters: [pathParam("organizationId")],
+          get: {
+            operationId: "getSso",
+            summary: "Unannotated mutable singleton with array field",
+            responses: {
+              "200": jsonResponse({ $ref: "#/components/schemas/UnannotatedSso" }),
+            },
+          },
+          patch: {
+            operationId: "patchSso",
+            summary: "Patch SSO",
+            requestBody: jsonRequestBody({
+              type: "object",
+              additionalProperties: false,
+              properties: { enforced: { type: "boolean" } },
+            }),
+            responses: {
+              "200": jsonResponse({ $ref: "#/components/schemas/UnannotatedSso" }),
+            },
+          },
+        },
+        "/v1/projects/{projectId}/profile-sharing": {
+          parameters: [pathParam("projectId")],
+          get: {
+            operationId: "getProfileSharing",
+            summary: "Unannotated PUT mutable singleton",
+            responses: {
+              "200": jsonResponse({ $ref: "#/components/schemas/UnannotatedProject" }),
+            },
+          },
+          put: {
+            operationId: "putProfileSharing",
+            summary: "Put profile sharing",
+            requestBody: jsonRequestBody({
+              type: "object",
+              properties: { enabled: { type: "boolean" } },
+            }),
+            responses: {
+              "200": jsonResponse({ $ref: "#/components/schemas/UnannotatedProject" }),
+            },
+          },
+        },
+        "/v1/projects/{projectId}/connection": {
+          parameters: [pathParam("projectId")],
+          get: {
+            operationId: "getUnannotatedConnection",
+            summary: "Unannotated DELETE mutable singleton",
+            responses: {
+              "200": jsonResponse({ $ref: "#/components/schemas/UnannotatedProject" }),
+            },
+          },
+          delete: {
+            operationId: "deleteUnannotatedConnection",
+            summary: "Delete connection",
+            responses: { "204": { description: "Deleted" } },
+          },
+        },
+        // 2b. $ref with constraining sibling and $ref carrying x-photon-resource on usage site instead of target component
+        "/v1/constrained-ref/{itemId}": {
+          parameters: [pathParam("itemId")],
+          get: {
+            operationId: "getConstrainedRef",
+            summary: "$ref with constraining sibling",
+            responses: {
+              "200": jsonResponse({
+                $ref: "#/components/schemas/CanonicalItem",
+                properties: { extra: { type: "string" } },
+              }),
+            },
+          },
+        },
+        "/v1/sibling-ext/{itemId}": {
+          parameters: [pathParam("itemId")],
+          get: {
+            operationId: "getSiblingExtRef",
+            summary: "x-photon-resource placed on $ref instead of target component",
+            responses: {
+              "200": jsonResponse({
+                $ref: "#/components/schemas/UnannotatedProject",
+                "x-photon-resource": { type: "projects.misplaced" },
+              }),
+            },
+          },
+        },
+        // 3. Inline anonymous object WITHOUT x-photon-resource
+        "/v1/events/{eventType}": {
+          parameters: [pathParam("eventType")],
+          get: {
+            operationId: "getInlineEvent",
+            summary: "Inline object",
+            responses: {
+              "200": jsonResponse({
+                type: "object",
+                required: ["eventType"],
+                properties: { eventType: { type: "string" } },
+              }),
+            },
+          },
+        },
+        // 4. Inline anonymous object WITH inline x-photon-resource (still rejected)
+        "/v1/badges/{badgeId}": {
+          parameters: [pathParam("badgeId")],
+          get: {
+            operationId: "getInlineAnnotatedBadge",
+            summary: "Inline object with inline x-photon-resource",
+            responses: {
+              "200": jsonResponse({
+                "x-photon-resource": { type: "badges.badge" },
+                type: "object",
+                required: ["id"],
+                properties: { id: { type: "string" } },
+              }),
+            },
+          },
+        },
+        // 5. Derived roles returned on single-resource GET 200 (slice, create, patch, replace)
+        "/v1/slices/{sliceId}": {
+          parameters: [pathParam("sliceId")],
+          get: {
+            operationId: "getSlice",
+            summary: "Returns slice role",
+            responses: { "200": jsonResponse({ $ref: "#/components/schemas/CanonicalSlice" }) },
+          },
+        },
+        "/v1/creates/{createId}": {
+          parameters: [pathParam("createId")],
+          get: {
+            operationId: "getCreate",
+            summary: "Returns create role",
+            responses: { "200": jsonResponse({ $ref: "#/components/schemas/CanonicalCreate" }) },
+          },
+        },
+        "/v1/patches/{patchId}": {
+          parameters: [pathParam("patchId")],
+          get: {
+            operationId: "getPatch",
+            summary: "Returns patch role",
+            responses: { "200": jsonResponse({ $ref: "#/components/schemas/CanonicalPatch" }) },
+          },
+        },
+        "/v1/replaces/{replaceId}": {
+          parameters: [pathParam("replaceId")],
+          get: {
+            operationId: "getReplace",
+            summary: "Returns replace role",
+            responses: { "200": jsonResponse({ $ref: "#/components/schemas/CanonicalReplace" }) },
+          },
+        },
+        // 6. Polymorphic union with one unannotated component and one inline branch
+        "/v1/pets/{petId}": {
+          parameters: [pathParam("petId")],
+          get: {
+            operationId: "getBadPetUnion",
+            summary: "Union with unannotated component and inline object",
+            responses: {
+              "200": jsonResponse({
+                oneOf: [
+                  { $ref: "#/components/schemas/CanonicalItem" },
+                  { $ref: "#/components/schemas/UnannotatedProject" },
+                  { type: "object", properties: { id: { type: "string" } } },
+                ],
+              }),
+            },
+          },
+        },
+        // 7. Response $ref and PathItem $ref report at root-document usage locations
+        "/v1/items/{itemId}": {
+          parameters: [pathParam("itemId")],
+          get: {
+            operationId: "getItemViaRespRef",
+            summary: "Response $ref",
+            responses: {
+              "200": { $ref: "#/components/responses/UnannotatedItemResponse" },
+            },
+          },
+        },
+        "/v1/widgets/{widgetId}": {
+          $ref: "#/components/pathItems/WidgetPathItem",
+        },
+        // 8. Malformed x-photon-resource.type and mixed type+role: NO duplicate error from canonical rule
+        "/v1/bad-formats/{badFormatId}": {
+          parameters: [pathParam("badFormatId")],
+          get: {
+            operationId: "getBadFormat",
+            summary: "Invalid canonical type format",
+            responses: { "200": jsonResponse({ $ref: "#/components/schemas/BadFormatType" }) },
+          },
+        },
+        "/v1/mixed-forms/{mixedFormId}": {
+          parameters: [pathParam("mixedFormId")],
+          get: {
+            operationId: "getMixedForm",
+            summary: "Mixed type and role",
+            responses: { "200": jsonResponse({ $ref: "#/components/schemas/MixedTypeRole" }) },
+          },
+        },
+      },
+      components: {
+        pathItems: {
+          WidgetPathItem: {
+            parameters: [pathParam("widgetId")],
+            get: {
+              operationId: "getWidgetViaPathRef",
+              summary: "Widget via pathItem $ref",
+              responses: {
+                "200": jsonResponse({ $ref: "#/components/schemas/UnannotatedProject" }),
+              },
+            },
+          },
+        },
+        responses: {
+          UnannotatedItemResponse: jsonResponse({
+            $ref: "#/components/schemas/UnannotatedProject",
+          }),
+        },
+        schemas: {
+          CanonicalItem: {
+            "x-photon-resource": { type: "items.item" },
+            type: "object",
+            required: ["id", "name"],
+            properties: {
+              id: { type: "string", readOnly: true },
+              name: { type: "string" },
+            },
+          },
+          CanonicalSlice: {
+            "x-photon-resource": { role: "slice", canonical: "#/components/schemas/CanonicalItem" },
+            type: "object",
+            required: ["id"],
+            properties: { id: { type: "string", readOnly: true } },
+          },
+          CanonicalCreate: {
+            "x-photon-resource": {
+              role: "create",
+              canonical: "#/components/schemas/CanonicalItem",
+            },
+            type: "object",
+            required: ["name"],
+            properties: { name: { type: "string" } },
+          },
+          CanonicalPatch: {
+            "x-photon-resource": { role: "patch", canonical: "#/components/schemas/CanonicalItem" },
+            type: "object",
+            additionalProperties: false,
+            properties: { name: { type: "string" } },
+          },
+          CanonicalReplace: {
+            "x-photon-resource": {
+              role: "replace",
+              canonical: "#/components/schemas/CanonicalItem",
+            },
+            type: "object",
+            required: ["name"],
+            properties: { name: { type: "string" } },
+          },
+          UnannotatedProject: {
+            type: "object",
+            required: ["id"],
+            properties: { id: { type: "string" } },
+          },
+          UnannotatedSso: {
+            type: "object",
+            required: ["organizationId", "enforced", "domains"],
+            properties: {
+              organizationId: { type: "string" },
+              enforced: { type: "boolean" },
+              domains: { type: "array", items: { type: "string" } },
+            },
+          },
+          BadFormatType: {
+            "x-photon-resource": { type: "Invalid_Format" },
+            type: "object",
+            required: ["id"],
+            properties: { id: { type: "string" } },
+          },
+          MixedTypeRole: {
+            "x-photon-resource": {
+              type: "items.mixed",
+              role: "slice",
+              canonical: "#/components/schemas/CanonicalItem",
+            },
+            type: "object",
+            required: ["id"],
+            properties: { id: { type: "string" } },
+          },
+        },
+      },
+    });
+
+    const { report } = await lintOpenApi(doc);
+    const canonicalProblems = ads0007Problems(report).filter(
+      (p) => p.ruleId === "photon-ads/ads-0007-canonical-resource-annotated",
+    );
+    const annotationProblems = ads0007Problems(report).filter(
+      (p) => p.ruleId === "photon-ads/ads-0007-resource-annotation-valid",
+    );
+    const messages = canonicalProblems.map((p) => p.message);
+
+    // Expect missing-annotation errors on param item, mutable singleton (with array), response $ref, pathItem $ref
+    expect(
+      messages.some(
+        (m) => m.includes('GET "/v1/projects/{projectId}"') && m.includes('"UnannotatedProject"'),
+      ),
+    ).toBe(true);
+    expect(
+      messages.some(
+        (m) =>
+          m.includes('GET "/v1/organizations/{organizationId}/sso"') &&
+          m.includes('"UnannotatedSso"'),
+      ),
+    ).toBe(true);
+    expect(
+      messages.some(
+        (m) =>
+          m.includes('GET "/v1/projects/{projectId}/profile-sharing"') &&
+          m.includes('"UnannotatedProject"'),
+      ),
+    ).toBe(true);
+    expect(
+      messages.some(
+        (m) =>
+          m.includes('GET "/v1/projects/{projectId}/connection"') &&
+          m.includes('"UnannotatedProject"'),
+      ),
+    ).toBe(true);
+    expect(
+      messages.some(
+        (m) =>
+          m.includes('GET "/v1/constrained-ref/{itemId}"') && m.includes("rather than an inline"),
+      ),
+    ).toBe(true);
+    expect(
+      messages.some(
+        (m) => m.includes('GET "/v1/sibling-ext/{itemId}"') && m.includes('"UnannotatedProject"'),
+      ),
+    ).toBe(true);
+
+    // Inline anonymous schemas (both without and with inline x-photon-resource)
+    expect(
+      messages.some(
+        (m) => m.includes('GET "/v1/events/{eventType}"') && m.includes("rather than an inline"),
+      ),
+    ).toBe(true);
+    expect(
+      messages.some(
+        (m) => m.includes('GET "/v1/badges/{badgeId}"') && m.includes("rather than an inline"),
+      ),
+    ).toBe(true);
+
+    // Derived roles rejected
+    for (const [path, role] of [
+      ["/v1/slices/{sliceId}", "slice"],
+      ["/v1/creates/{createId}", "create"],
+      ["/v1/patches/{patchId}", "patch"],
+      ["/v1/replaces/{replaceId}", "replace"],
+    ] as const) {
+      expect(
+        messages.some((m) => m.includes(`GET "${path}"`) && m.includes(`role" "${role}"`)),
+        `expected derived role "${role}" error on ${path}`,
+      ).toBe(true);
+    }
+
+    // Union branch errors
+    expect(
+      messages.some(
+        (m) =>
+          m.includes('GET "/v1/pets/{petId}"') &&
+          m.includes('"oneOf" branch component schema "UnannotatedProject"'),
+      ),
+    ).toBe(true);
+    expect(
+      messages.some(
+        (m) =>
+          m.includes('GET "/v1/pets/{petId}"') &&
+          m.includes('"oneOf" branch 2') &&
+          m.includes("rather than an inline"),
+      ),
+    ).toBe(true);
+
+    // Response $ref and PathItem $ref report at root-document usage locations
+    const respRefProblem = canonicalProblems.find((p) =>
+      p.message.includes('GET "/v1/items/{itemId}"'),
+    );
+    expect(respRefProblem?.location?.[0]?.pointer).toBe("#/paths/~1v1~1items~1{itemId}/get");
+    const pathRefProblem = canonicalProblems.find((p) =>
+      p.message.includes('GET "/v1/widgets/{widgetId}"'),
+    );
+    expect(pathRefProblem?.location?.[0]?.pointer).toBe("#/paths/~1v1~1widgets~1{widgetId}");
+
+    // No duplicate diagnostics when x-photon-resource.type has invalid format or combines with role
+    expect(messages.some((m) => m.includes("/v1/bad-formats/{badFormatId}"))).toBe(false);
+    expect(messages.some((m) => m.includes("/v1/mixed-forms/{mixedFormId}"))).toBe(false);
+    expect(
+      annotationProblems.some((p) => p.message.includes('Component schema "BadFormatType"')),
+    ).toBe(true);
+    expect(
+      annotationProblems.some((p) => p.message.includes('Component schema "MixedTypeRole"')),
+    ).toBe(true);
+  });
+
+  it("honors path, path+method, and schema ignore waivers on ads-0007-canonical-resource-annotated", async () => {
+    const doc = baseOpenApi({
+      paths: {
+        "/v1/waived-path/{itemId}": {
+          parameters: [pathParam("itemId")],
+          get: {
+            operationId: "getWaivedPath",
+            summary: "Waived by path",
+            responses: { "200": jsonResponse({ $ref: "#/components/schemas/PlainItem" }) },
+          },
+        },
+        "/v1/waived-method/{itemId}": {
+          parameters: [pathParam("itemId")],
+          get: {
+            operationId: "getWaivedMethod",
+            summary: "Waived by path + get",
+            responses: { "200": jsonResponse({ $ref: "#/components/schemas/PlainItem" }) },
+          },
+        },
+        "/v1/wrong-method/{itemId}": {
+          parameters: [pathParam("itemId")],
+          get: {
+            operationId: "getWrongMethodWaiver",
+            summary: "Only patch is waived, not get",
+            responses: { "200": jsonResponse({ $ref: "#/components/schemas/PlainItem" }) },
+          },
+        },
+        "/v1/waived-schema/{itemId}": {
+          parameters: [pathParam("itemId")],
+          get: {
+            operationId: "getWaivedSchema",
+            summary: "Waived by schema",
+            responses: { "200": jsonResponse({ $ref: "#/components/schemas/LegacySchema" }) },
+          },
+        },
+        "/v1/waived-union/{petId}": {
+          parameters: [pathParam("petId")],
+          get: {
+            operationId: "getWaivedUnionBranch",
+            summary: "Union branch waived by schema",
+            responses: {
+              "200": jsonResponse({
+                oneOf: [
+                  { $ref: "#/components/schemas/AnnotatedPet" },
+                  { $ref: "#/components/schemas/LegacySchema" },
+                ],
+              }),
+            },
+          },
+        },
+      },
+      components: {
+        schemas: {
+          PlainItem: {
+            type: "object",
+            required: ["id"],
+            properties: { id: { type: "string" } },
+          },
+          LegacySchema: {
+            type: "object",
+            required: ["id"],
+            properties: { id: { type: "string" } },
+          },
+          AnnotatedPet: {
+            "x-photon-resource": { type: "pets.pet" },
+            type: "object",
+            required: ["id"],
+            properties: { id: { type: "string" } },
+          },
+        },
+      },
+    });
+
+    const configPath = await writeRedoclyConfig({
+      "photon-ads/ads-0007-canonical-resource-annotated": {
+        severity: "error",
+        ignore: [
+          { path: "/v1/waived-path/{itemId}", reason: "Path waiver" },
+          { path: "/v1/waived-method/{itemId}", method: "get", reason: "Path+method waiver" },
+          { path: "/v1/wrong-method/{itemId}", method: "patch", reason: "Wrong method waiver" },
+          { schema: "LegacySchema", reason: "Schema waiver" },
+        ],
+      },
+    });
+
+    const { report } = await lintOpenApi(doc, configPath);
+    const messages = ads0007Problems(report)
+      .filter((p) => p.ruleId === "photon-ads/ads-0007-canonical-resource-annotated")
+      .map((p) => p.message);
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain('GET "/v1/wrong-method/{itemId}"');
+  });
+
+  it("evaluates collection exemptions per JSON media type and rejects JSON 200 entries missing a schema", async () => {
+    const doc = baseOpenApi({
+      paths: {
+        "/v1/projects/{projectId}": {
+          parameters: [pathParam("projectId")],
+          get: {
+            operationId: "getProjectMultiMedia",
+            summary:
+              "Returns unannotated resource on application/json alongside a collection media type",
+            responses: {
+              "200": {
+                description: "OK",
+                content: {
+                  "application/json": {
+                    schema: { $ref: "#/components/schemas/UnannotatedProject" },
+                  },
+                  "application/vnd.example.list+json": {
+                    schema: {
+                      type: "object",
+                      required: ["items"],
+                      properties: {
+                        items: {
+                          type: "array",
+                          items: { $ref: "#/components/schemas/UnannotatedProject" },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        "/v1/example-only/{itemId}": {
+          parameters: [pathParam("itemId")],
+          get: {
+            operationId: "getExampleOnly",
+            summary: "Declares application/json with example but no schema",
+            responses: {
+              "200": {
+                description: "OK",
+                content: {
+                  "application/json": {
+                    example: { id: "item_1" },
+                  },
+                },
+              },
+            },
+          },
+        },
+        "/v1/empty-json/{itemId}": {
+          parameters: [pathParam("itemId")],
+          get: {
+            operationId: "getEmptyJsonMedia",
+            summary: "Declares empty application/json media object",
+            responses: {
+              "200": {
+                description: "OK",
+                content: {
+                  "application/json": {},
+                },
+              },
+            },
+          },
+        },
+        "/v1/null-schema/{itemId}": {
+          parameters: [pathParam("itemId")],
+          get: {
+            operationId: "getNullSchemaMedia",
+            summary: "Declares application/json with null schema",
+            responses: {
+              "200": {
+                description: "OK",
+                content: {
+                  "application/json": { schema: null },
+                },
+              },
+            },
+          },
+        },
+        "/v1/projects/{projectId}/config": {
+          parameters: [pathParam("projectId")],
+          get: {
+            operationId: "getSingletonMissingSchema",
+            summary: "Mutable singleton with JSON media type missing schema",
+            responses: {
+              "200": {
+                description: "OK",
+                content: {
+                  "application/json": {},
+                },
+              },
+            },
+          },
+          patch: {
+            operationId: "patchSingletonConfig",
+            summary: "Patch singleton",
+            responses: { "204": { description: "No Content" } },
+          },
+        },
+        "/v1/non-json-no-schema/{itemId}": {
+          parameters: [pathParam("itemId")],
+          get: {
+            operationId: "getNonJsonNoSchema",
+            summary: "Non-JSON response without schema remains exempt",
+            responses: {
+              "200": {
+                description: "OK",
+                content: {
+                  "text/plain": {},
+                  "application/octet-stream": {},
+                },
+              },
+            },
+          },
+        },
+        "/v1/no-content/{itemId}": {
+          parameters: [pathParam("itemId")],
+          get: {
+            operationId: "getEmpty200",
+            summary: "200 with no content object remains exempt",
+            responses: {
+              "200": { description: "OK" },
+            },
+          },
+        },
+      },
+      components: {
+        schemas: {
+          UnannotatedProject: {
+            type: "object",
+            required: ["id"],
+            properties: { id: { type: "string" } },
+          },
+        },
+      },
+    });
+
+    const configPath = await writeRedoclyConfig({
+      "photon-ads/ads-0007-canonical-resource-annotated": "error",
+    });
+
+    const { report } = await lintOpenApi(doc, configPath);
+    const messages = ads0007Problems(report)
+      .filter((p) => p.ruleId === "photon-ads/ads-0007-canonical-resource-annotated")
+      .map((p) => p.message);
+
+    expect(messages).toHaveLength(5);
+    expect(
+      messages.some(
+        (m) =>
+          m.includes('GET "/v1/projects/{projectId}" (200 application/json)') &&
+          m.includes('"UnannotatedProject"'),
+      ),
+    ).toBe(true);
+    expect(messages.some((m) => m.includes("application/vnd.example.list+json"))).toBe(false);
+    expect(
+      messages.some(
+        (m) =>
+          m.includes('GET "/v1/example-only/{itemId}" (200 application/json)') &&
+          m.includes("must declare a schema"),
+      ),
+    ).toBe(true);
+    expect(
+      messages.some(
+        (m) =>
+          m.includes('GET "/v1/empty-json/{itemId}" (200 application/json)') &&
+          m.includes("must declare a schema"),
+      ),
+    ).toBe(true);
+    expect(
+      messages.some(
+        (m) =>
+          m.includes('GET "/v1/null-schema/{itemId}" (200 application/json)') &&
+          m.includes("must declare a schema"),
+      ),
+    ).toBe(true);
+    expect(
+      messages.some(
+        (m) =>
+          m.includes('GET "/v1/projects/{projectId}/config" (200 application/json)') &&
+          m.includes("must declare a schema"),
+      ),
+    ).toBe(true);
+  });
+
+  it("enforces canonical annotations on PATCH/PUT singletons with a single array property and on mixed object/string envelopes", async () => {
+    const doc = baseOpenApi({
+      paths: {
+        "/v1/projects/{projectId}/settings": {
+          parameters: [pathParam("projectId")],
+          get: {
+            operationId: "getProjectSettings",
+            summary: "Mutable singleton returning a single array property",
+            responses: {
+              "200": jsonResponse({ $ref: "#/components/schemas/ProjectSettings" }),
+            },
+          },
+          patch: {
+            operationId: "patchProjectSettings",
+            summary: "Update project settings",
+            responses: { "204": { description: "No Content" } },
+          },
+        },
+        "/v1/projects/{projectId}/allowlist": {
+          parameters: [pathParam("projectId")],
+          get: {
+            operationId: "getAllowlist",
+            summary: "PUT singleton returning an inline single-array object",
+            responses: {
+              "200": jsonResponse({
+                type: "object",
+                required: ["allowedOrigins"],
+                properties: {
+                  allowedOrigins: { type: "array", items: { type: "string" } },
+                },
+              }),
+            },
+          },
+          put: {
+            operationId: "putAllowlist",
+            summary: "Replace allowlist",
+            responses: { "204": { description: "No Content" } },
+          },
+        },
+        "/v1/mixed/{itemId}": {
+          parameters: [pathParam("itemId")],
+          get: {
+            operationId: "getMixedEnvelope",
+            summary: "Mixed object/string schema must not be skipped as a collection envelope",
+            responses: {
+              "200": jsonResponse({
+                type: ["object", "string"],
+                properties: {
+                  items: { type: "array", items: { type: "string" } },
+                },
+              }),
+            },
+          },
+        },
+        "/v1/projects/{projectId}/webhooks": {
+          parameters: [pathParam("projectId")],
+          get: {
+            operationId: "listWebhooksWithBulkDelete",
+            summary: "Collection with bulk DELETE remains exempt",
+            responses: {
+              "200": jsonResponse({
+                type: "object",
+                required: ["items"],
+                properties: {
+                  items: { type: "array", items: { type: "string" } },
+                  nextPageToken: { type: "string" },
+                },
+              }),
+            },
+          },
+          delete: {
+            operationId: "deleteAllWebhooks",
+            summary: "Bulk delete webhooks",
+            responses: { "204": { description: "No Content" } },
+          },
+        },
+        "/v1/projects/{projectId}/bulk-webhooks": {
+          parameters: [pathParam("projectId")],
+          get: {
+            operationId: "listBulkWebhooksWithPut",
+            summary: "Explicit collection envelope with bulk-replace PUT remains exempt",
+            responses: {
+              "200": jsonResponse({ $ref: "#/components/schemas/BulkWebhookList" }),
+            },
+          },
+          put: {
+            operationId: "replaceBulkWebhooks",
+            summary: "Bulk replace webhooks",
+            responses: { "204": { description: "No Content" } },
+          },
+        },
+      },
+      components: {
+        schemas: {
+          ProjectSettings: {
+            type: "object",
+            required: ["allowedOrigins"],
+            properties: {
+              allowedOrigins: { type: "array", items: { type: "string" } },
+            },
+          },
+          BulkWebhookList: {
+            type: "object",
+            required: ["items"],
+            properties: {
+              items: {
+                type: "array",
+                items: {
+                  type: "object",
+                  required: ["id"],
+                  properties: { id: { type: "string" } },
+                },
+              },
+              nextPageToken: { type: "string" },
+            },
+          },
+        },
+      },
+    });
+
+    const configPath = await writeRedoclyConfig({
+      "photon-ads/ads-0007-canonical-resource-annotated": "error",
+    });
+
+    const { report } = await lintOpenApi(doc, configPath);
+    const messages = ads0007Problems(report)
+      .filter((p) => p.ruleId === "photon-ads/ads-0007-canonical-resource-annotated")
+      .map((p) => p.message);
+
+    expect(messages).toHaveLength(3);
+    expect(
+      messages.some(
+        (m) =>
+          m.includes('GET "/v1/projects/{projectId}/settings"') && m.includes('"ProjectSettings"'),
+      ),
+    ).toBe(true);
+    expect(
+      messages.some(
+        (m) =>
+          m.includes('GET "/v1/projects/{projectId}/allowlist"') &&
+          m.includes("rather than an inline schema"),
+      ),
+    ).toBe(true);
+    expect(
+      messages.some(
+        (m) => m.includes('GET "/v1/mixed/{itemId}"') && m.includes("rather than an inline schema"),
+      ),
+    ).toBe(true);
+    expect(messages.some((m) => m.includes("/v1/projects/{projectId}/webhooks"))).toBe(false);
+    expect(messages.some((m) => m.includes("/v1/projects/{projectId}/bulk-webhooks"))).toBe(false);
   });
 });

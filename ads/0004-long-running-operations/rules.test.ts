@@ -295,7 +295,10 @@ function canonicalValidOperationComponents(): Record<string, unknown> {
         cancellable: { type: "boolean" },
       },
     }),
-    PlanChangeOperation: canonicalValidOperationUnion(),
+    PlanChangeOperation: {
+      "x-photon-resource": { type: "projects.operation" },
+      ...canonicalValidOperationUnion(),
+    },
   };
 }
 
@@ -639,6 +642,7 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
             },
           },
           DeletionOperation: {
+            "x-photon-resource": { type: "organizations.operation" },
             allOf: [
               { $ref: "#/components/schemas/DeletionOperationBase" },
               {
@@ -697,61 +701,7 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
                 description: "Operation",
                 content: {
                   "application/json": {
-                    schema: {
-                      oneOf: [
-                        {
-                          type: "object",
-                          required: [
-                            "id",
-                            "type",
-                            "status",
-                            "createdAt",
-                            "updatedAt",
-                            "completedAt",
-                            "response",
-                            "error",
-                          ],
-                          properties: {
-                            id: { type: "string" },
-                            type: { type: "string", enum: ["domain.verify"] },
-                            status: { type: "string", enum: ["pending"] },
-                            createdAt: { type: "string", format: "date-time" },
-                            updatedAt: { type: "string", format: "date-time" },
-                            completedAt: {
-                              type: "string",
-                              format: "date-time",
-                              nullable: true,
-                              enum: [null],
-                            },
-                            response: { type: "object", nullable: true, enum: [null] },
-                            error: { type: "object", nullable: true, enum: [null] },
-                          },
-                        },
-                        {
-                          type: "object",
-                          required: [
-                            "id",
-                            "type",
-                            "status",
-                            "createdAt",
-                            "updatedAt",
-                            "completedAt",
-                            "response",
-                            "error",
-                          ],
-                          properties: {
-                            id: { type: "string" },
-                            type: { type: "string", enum: ["domain.verify"] },
-                            status: { type: "string", enum: ["failed"] },
-                            createdAt: { type: "string", format: "date-time" },
-                            updatedAt: { type: "string", format: "date-time" },
-                            completedAt: { type: "string", format: "date-time" },
-                            response: { type: "object", nullable: true, enum: [null] },
-                            error: { $ref: "#/components/schemas/ProblemDetails" },
-                          },
-                        },
-                      ],
-                    },
+                    schema: { $ref: "#/components/schemas/Oas30Operation" },
                   },
                 },
               },
@@ -762,6 +712,62 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
       },
       components: {
         schemas: {
+          Oas30Operation: {
+            "x-photon-resource": { type: "domains.operation" },
+            oneOf: [
+              {
+                type: "object",
+                required: [
+                  "id",
+                  "type",
+                  "status",
+                  "createdAt",
+                  "updatedAt",
+                  "completedAt",
+                  "response",
+                  "error",
+                ],
+                properties: {
+                  id: { type: "string" },
+                  type: { type: "string", enum: ["domain.verify"] },
+                  status: { type: "string", enum: ["pending"] },
+                  createdAt: { type: "string", format: "date-time" },
+                  updatedAt: { type: "string", format: "date-time" },
+                  completedAt: {
+                    type: "string",
+                    format: "date-time",
+                    nullable: true,
+                    enum: [null],
+                  },
+                  response: { type: "object", nullable: true, enum: [null] },
+                  error: { type: "object", nullable: true, enum: [null] },
+                },
+              },
+              {
+                type: "object",
+                required: [
+                  "id",
+                  "type",
+                  "status",
+                  "createdAt",
+                  "updatedAt",
+                  "completedAt",
+                  "response",
+                  "error",
+                ],
+                properties: {
+                  id: { type: "string" },
+                  type: { type: "string", enum: ["domain.verify"] },
+                  status: { type: "string", enum: ["failed"] },
+                  createdAt: { type: "string", format: "date-time" },
+                  updatedAt: { type: "string", format: "date-time" },
+                  completedAt: { type: "string", format: "date-time" },
+                  response: { type: "object", nullable: true, enum: [null] },
+                  error: { $ref: "#/components/schemas/ProblemDetails" },
+                },
+              },
+            ],
+          },
           ProblemDetails: problemDetailsSchema(),
         },
       },
@@ -1863,33 +1869,7 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
                 description: "Operation",
                 content: {
                   "application/json": {
-                    schema: {
-                      oneOf: [
-                        canonicalOperationBranch("requires_action", {
-                          completedAt: { type: "null" },
-                          response: { type: "null" },
-                          error: { type: "null" },
-                          extraRequired: ["nextAction"],
-                          nextAction: {
-                            type: "object",
-                            required: ["type", "tree"],
-                            properties: {
-                              type: { type: "string", const: "verify_tree" },
-                              tree: { $ref: "#/components/schemas/RecursiveNode" },
-                            },
-                          },
-                          extraProperties: {
-                            metadata: { $ref: "#/components/schemas/RecursiveNode" },
-                          },
-                        }),
-                        canonicalOperationBranch("succeeded", {
-                          completedAt: { type: "string", format: "date-time" },
-                          response: { $ref: "#/components/schemas/RecursiveNode" },
-                          error: { type: "null" },
-                          nextAction: { type: "null" },
-                        }),
-                      ],
-                    },
+                    schema: { $ref: "#/components/schemas/CyclicOperation" },
                   },
                 },
               },
@@ -1900,6 +1880,34 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
       },
       components: {
         schemas: {
+          CyclicOperation: {
+            "x-photon-resource": { type: "projects.operation" },
+            oneOf: [
+              canonicalOperationBranch("requires_action", {
+                completedAt: { type: "null" },
+                response: { type: "null" },
+                error: { type: "null" },
+                extraRequired: ["nextAction"],
+                nextAction: {
+                  type: "object",
+                  required: ["type", "tree"],
+                  properties: {
+                    type: { type: "string", const: "verify_tree" },
+                    tree: { $ref: "#/components/schemas/RecursiveNode" },
+                  },
+                },
+                extraProperties: {
+                  metadata: { $ref: "#/components/schemas/RecursiveNode" },
+                },
+              }),
+              canonicalOperationBranch("succeeded", {
+                completedAt: { type: "string", format: "date-time" },
+                response: { $ref: "#/components/schemas/RecursiveNode" },
+                error: { type: "null" },
+                nextAction: { type: "null" },
+              }),
+            ],
+          },
           RecursiveNode: {
             type: "object",
             required: ["label"],
