@@ -2470,7 +2470,7 @@ export const ads0004AcceptedLocation: RedoclyOas3Rule = createRootRule(
           pathEntry.isOperationFromRef(method)
             ? pathEntry.pathUsageLocation.key()
             : usageLocation.key(),
-          `${method.toUpperCase()} "${pathTemplate}" 202 Accepted response must declare a "Location" header pointing to the Operation or to the resource whose state shows the outcome. Record a Fire-and-Forget Request as an ignore entry whose reason says how the caller learns the outcome (ADS-0004).`,
+          `${method.toUpperCase()} "${pathTemplate}" 202 Accepted response must declare a "Location" header pointing to the Operation or to the resource whose state shows the outcome. Record a Fire-and-Forget Request as an ignore entry whose reason says how the caller learns the outcome, or that it has no outcome to report (ADS-0004).`,
         );
       }
     }

@@ -27,7 +27,7 @@ Not every `202 Accepted` endpoint requires a separate `Operation` resource. Phot
 2. **Lifecycle-Bearing Resources**: Domain resources whose own canonical representation carries a durable lifecycle state (for example a resource awaiting provisioning, verification, or review). Creating or mutating such a resource **MAY** return `202 Accepted` with a `Location` header pointing to the resource itself rather than introducing a separate `Operation` resource.
 3. **Fire-and-Forget Requests**: Requests that have no pollable status resource. This covers ephemeral or queued signals (for example typing indicators or best-effort queued notifications) and asynchronous mutations whose outcome, failure included, the service reports only through events delivered by webhook or WebSocket (for example adding a member to a group conversation on an external messaging platform). These endpoints **MAY** return `202 Accepted` without a `Location` header. When callers must be able to read a mutation's progress or outcome over HTTP, the mutation is a Long-Running Operation or a Lifecycle-Bearing Resource instead.
 
-Every `202 Accepted` response **MUST** declare a `Location` header, except the response of a Fire-and-Forget Request. `Location` points to the `Operation` (pattern 1) or to the resource whose state shows the outcome (pattern 2), so a caller always knows where to check progress. A Fire-and-Forget Request that omits `Location` **MUST** be recorded as an exception in the API's lint configuration, with a reason that says how the caller learns the outcome (for example, "outcome is reported only by the `message.read` event"), so that every exception is reviewed.
+Every `202 Accepted` response **MUST** declare a `Location` header, except the response of a Fire-and-Forget Request. `Location` points to the `Operation` (pattern 1) or to the resource whose state shows the outcome (pattern 2), so a caller always knows where to check progress. A Fire-and-Forget Request that omits `Location` **MUST** be recorded as an exception in the API's lint configuration, with a reason that says how the caller learns the outcome (for example, "outcome is reported only by the `message.read` event") or that the request has no outcome to report, so that every exception is reviewed.
 
 The normative rules below apply to **Long-Running Operations**.
 
@@ -352,7 +352,7 @@ The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS
 | `photon-ads/ads-0004-accepted-location` | `error` | Requires every other operation `202 Accepted` response to declare a `Location` response header (case-insensitive), whatever its body. Follows `$ref` responses and path items. Accepts `path` and `method` `ignore` entries, one for each Fire-and-Forget Request. |
 | `photon-ads/ads-0004-operation-cancel-method` | `error` | Forbids `DELETE` on `.../operations/{operationId}` and `.../operations/{operationId}/cancel`, and requires `POST .../operations/{operationId}/cancel` to declare a `200` JSON response. |
 
-Record each Fire-and-Forget Request as an `ignore` entry on `photon-ads/ads-0004-accepted-location`, with a `reason` that says how the caller learns the outcome.
+Record each Fire-and-Forget Request as an `ignore` entry on `photon-ads/ads-0004-accepted-location`, with a `reason` that says how the caller learns the outcome, or that the request has no outcome to report.
 
 **Good**: `ignore` entries in `redocly.yaml` for the two Fire-and-Forget Requests in the Examples:
 
