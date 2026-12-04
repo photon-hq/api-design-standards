@@ -92,7 +92,7 @@ x-photon-behavior:
 - A `PUT`, `PATCH`, or `DELETE` operation that changes something **SHOULD** set `destructive: true`, because it can overwrite or remove existing state.
 - A `PUT` or `DELETE` operation **SHOULD** set `idempotent: true`, because RFC 9110 defines these methods as idempotent.
 
-The lint reports the last two items as warnings, for the code owners to review. An operation that only adds, such as a `PATCH` that only appends to a list, or a `DELETE` that changes no stored state, such as one that stops a typing indicator, records why in an `ignore` entry.
+The lint reports the last two items as warnings, for the code owners to review. An operation that only adds something the caller can remove through the API, such as a `PATCH` that only appends an item the caller can delete, or a `DELETE` that changes no stored state, such as one that stops a typing indicator, records why in an `ignore` entry.
 
 ### 5. `x-photon-mcp` only says whether the MCP server offers the operation
 

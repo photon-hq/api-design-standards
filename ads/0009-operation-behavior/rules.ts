@@ -249,7 +249,7 @@ export const ads0009BehaviorReview = operationRule((entry, ctx) => {
       ctx,
       entry,
       at(entry, BEHAVIOR_EXTENSION, "destructive"),
-      `sets "destructive: false", but a ${method} can overwrite existing values. Set "destructive: true", or add an ignore entry whose reason says why the operation only adds`,
+      `sets "destructive: false", but a ${method} can overwrite existing values. Set "destructive: true", or add an ignore entry whose reason says why the operation only adds what the caller can remove`,
     );
   }
   if ((entry.method === "put" || entry.method === "delete") && marks.idempotent === false) {

@@ -431,7 +431,7 @@ describe("ADS-0009 end-to-end Redocly CLI enforcement", () => {
       ],
     ]);
     expect(problems.map((problem) => problem.message)).toContain(
-      'PATCH "/v1/items/{itemId}" sets "destructive: false", but a PATCH can overwrite existing values. Set "destructive: true", or add an ignore entry whose reason says why the operation only adds (ADS-0009).',
+      'PATCH "/v1/items/{itemId}" sets "destructive: false", but a PATCH can overwrite existing values. Set "destructive: true", or add an ignore entry whose reason says why the operation only adds what the caller can remove (ADS-0009).',
     );
     expect(problems.map((problem) => problem.message)).toContain(
       'DELETE "/v1/items/{itemId}" sets "destructive: false", but a DELETE removes existing state. Set "destructive: true", or add an ignore entry whose reason says why the operation changes no stored state (ADS-0009).',
