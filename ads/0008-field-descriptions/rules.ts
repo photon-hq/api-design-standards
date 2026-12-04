@@ -1,0 +1,213 @@
+import { extractPointerContext, HTTP_METHODS } from "../../src/ignore.js";
+import {
+  createRootRule,
+  extractRequestBodyMediaSchemas,
+  iterateRootPathItems,
+  type ResolvedOperationParameter,
+  resolveOperationParameters,
+} from "../../src/openapi-utils.js";
+import {
+  getRefIntermediateHops,
+  isRecord,
+  isTrackedPropertyReadOnly,
+  locationKey,
+  type ResolverFn,
+  safeResolveRecord,
+  someSchemaBranch,
+  type TrackedProperty,
+} from "../../src/schema-utils.js";
+import {
+  collectFlattenedObjectVariants,
+  type FlattenedObjectVariant,
+  schemaNodeIdentity,
+} from "../../src/schema-variants.js";
+import type { AdsRuleMetadata, AdsStandardMetadata, RedoclyOas3Rule } from "../../src/types.js";
+import { PLUGIN_ID } from "../0001-resource-identifiers/rules.js";
+
+const errorRule = (name: string, summary: string): AdsRuleMetadata => ({
+  name,
+  id: `${PLUGIN_ID}/${name}`,
+  severity: "error",
+  summary,
+});
+
+export const ADS_0008_METADATA: AdsStandardMetadata = {
+  ads: "0008",
+  slug: "ads-0008",
+  folder: "0008-field-descriptions",
+  rules: [
+    errorRule(
+      "ads-0008-parameter-description",
+      "Every path, query, header, and cookie parameter must have a non-empty `description` on the Parameter Object or next to its `$ref`.",
+    ),
+    errorRule(
+      "ads-0008-request-body-property-description",
+      "Every top-level request body property that is not `readOnly` must have a non-empty `description` on the property, next to its `$ref`, or on the schema it references.",
+    ),
+  ],
+};
+
+export function hasText(value: unknown): boolean {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+export function hasParameterDescription(
+  rawParam: unknown,
+  resolve: ResolverFn,
+  from?: string,
+): boolean {
+  if (!isRecord(rawParam)) {
+    return false;
+  }
+  if (hasText(rawParam.description)) {
+    return true;
+  }
+  const resolved = safeResolveRecord(resolve, rawParam, from);
+  if (!resolved?.node) {
+    return false;
+  }
+  return (
+    hasText(resolved.node.description) ||
+    getRefIntermediateHops(rawParam, resolved).some((hop) => hasText(hop.node.description))
+  );
+}
+
+export function hasSchemaDescription(schema: unknown, resolve: ResolverFn, from?: string): boolean {
+  return someSchemaBranch(
+    schema,
+    resolve,
+    from,
+    (node, resolved) =>
+      hasText(node.description) ||
+      (resolved !== null &&
+        getRefIntermediateHops(node, resolved).some((hop) => hasText(hop.node.description))),
+    { combinators: ["allOf"] },
+  );
+}
+
+function describeParameter(
+  param: ResolvedOperationParameter,
+  pathTemplate: string,
+  method: string,
+): string {
+  const subject = `${param.in} parameter "${param.name}"`;
+  const fix =
+    'Add a non-empty "description" that says what the value means to the caller (ADS-0008).';
+  if (param.resolvedFromRef) {
+    return `Referenced ${subject} has no description. Add a non-empty "description" to the Parameter Object, or next to each "$ref" that uses it (ADS-0008).`;
+  }
+  if (param.source === "path") {
+    return `Path-level ${subject} on "${pathTemplate}" has no description. ${fix}`;
+  }
+  return `${method.toUpperCase()} "${pathTemplate}" ${subject} has no description. ${fix}`;
+}
+
+const parameterDescriptionRule: RedoclyOas3Rule = createRootRule(
+  ({ root, ctx, ignoreMatcher, reportOnce }) => {
+    for (const entry of iterateRootPathItems(root, ctx)) {
+      for (const method of HTTP_METHODS) {
+        if (
+          !isRecord(entry.pathItem?.[method]) ||
+          ignoreMatcher.isIgnored({ path: entry.pathTemplate, method })
+        ) {
+          continue;
+        }
+        for (const param of resolveOperationParameters(entry, method, ctx.resolve)) {
+          if (
+            hasParameterDescription(
+              param.rawNode,
+              ctx.resolve,
+              param.usageLocation.source?.absoluteRef,
+            )
+          ) {
+            continue;
+          }
+          reportOnce(
+            `${param.in}:${param.name}`,
+            param.resolvedFromRef ? param.resolvedLocation : param.usageLocation,
+            describeParameter(param, entry.pathTemplate, method),
+          );
+        }
+      }
+    }
+  },
+);
+
+const declarationSignature = (variant: FlattenedObjectVariant): string =>
+  JSON.stringify(
+    [...variant.properties.values()].map((prop) => [
+      prop.name,
+      prop.fragments.map((frag) =>
+        frag.location ? locationKey(frag.location) : schemaNodeIdentity(frag.node),
+      ),
+    ]),
+  );
+
+function isUndescribedRequestField(prop: TrackedProperty, resolve: ResolverFn): boolean {
+  if (prop.fragments.some((frag) => frag.node === false)) {
+    return false;
+  }
+  if (isTrackedPropertyReadOnly(prop, resolve)) {
+    return false;
+  }
+  return !prop.fragments.some((frag) => hasSchemaDescription(frag.node, resolve, frag.from));
+}
+
+const requestBodyPropertyDescriptionRule: RedoclyOas3Rule = createRootRule(
+  ({ root, ctx, ignoreMatcher, reportOnce }) => {
+    for (const entry of iterateRootPathItems(root, ctx)) {
+      const { pathTemplate } = entry;
+      for (const method of HTTP_METHODS) {
+        const operation = entry.pathItem?.[method];
+        if (!isRecord(operation) || ignoreMatcher.isIgnored({ path: pathTemplate, method })) {
+          continue;
+        }
+        const mediaEntries = extractRequestBodyMediaSchemas(
+          operation,
+          entry.operationLocation(method),
+          ctx.resolve,
+        );
+        for (const media of mediaEntries) {
+          if (media.schema === undefined) {
+            continue;
+          }
+          const { variants } = collectFlattenedObjectVariants(
+            media.schema,
+            ctx.resolve,
+            media.schemaLocation,
+            { variantSignature: declarationSignature },
+          );
+          for (const variant of variants) {
+            for (const prop of variant.properties.values()) {
+              if (!isUndescribedRequestField(prop, ctx.resolve)) {
+                continue;
+              }
+              const location = prop.location?.key() ?? media.schemaLocation;
+              const schema = extractPointerContext(location.pointer).schema;
+              if (
+                schema !== undefined &&
+                ignoreMatcher.isIgnored({ path: pathTemplate, method, schema })
+              ) {
+                continue;
+              }
+              const subject =
+                schema === undefined
+                  ? `${method.toUpperCase()} "${pathTemplate}" request body field "${prop.name}" (${media.mediaType})`
+                  : `Request body field "${prop.name}" in schema "${schema}"`;
+              reportOnce(
+                "request-body-property",
+                location,
+                `${subject} has no description. Add a non-empty "description" to the property, next to its "$ref", or on the schema it references (ADS-0008).`,
+              );
+            }
+          }
+        }
+      }
+    }
+  },
+);
+
+export const ads0008Rules: Record<string, RedoclyOas3Rule> = {
+  "ads-0008-parameter-description": parameterDescriptionRule,
+  "ads-0008-request-body-property-description": requestBodyPropertyDescriptionRule,
+};

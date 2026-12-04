@@ -604,6 +604,71 @@ describe("docs-reference export", () => {
     }
   });
 
+  it("keeps Draft ADS-0008 out of the export and exports it cleanly when promoted to Approved", async () => {
+    const current = await buildDocsReference(REPO_ROOT);
+    expect(current.standards.map((standard) => standard.ads)).not.toContain("0008");
+
+    const fixtureRoot = await createTempRepoFixture();
+    process.env.GITHUB_SHA = "e".repeat(40);
+    try {
+      const ads0008Path = resolve(fixtureRoot, "ads/0008-field-descriptions/index.md");
+      const draftContent = await readFile(ads0008Path, "utf8");
+      expect(draftContent).toContain('status: "Draft"');
+      await writeFile(
+        ads0008Path,
+        draftContent
+          .replace('status: "Draft"', 'status: "Approved"')
+          .replace("- **Status**: Draft", "- **Status**: Approved"),
+        "utf8",
+      );
+
+      const exported = await buildDocsReference(fixtureRoot);
+      expect(exported.standards.map((standard) => standard.slug)).toEqual([
+        "ads-0001",
+        "ads-0002",
+        "ads-0003",
+        "ads-0004",
+        "ads-0005",
+        "ads-0006",
+        "ads-0007",
+        "ads-0008",
+      ]);
+
+      const ads0008 = exported.standards[7];
+      expect(ads0008).toBeDefined();
+      expect(ads0008?.ads).toBe("0008");
+      expect(ads0008?.folder).toBe("0008-field-descriptions");
+      expect(ads0008?.title).toBe("ADS-0008: Parameter and Request Field Descriptions");
+      expect(ads0008?.sidebarTitle).toBe("ADS-0008 · Field Descriptions");
+      expect(ads0008?.description).toBe(
+        "Every parameter and request-body field of a Photon public HTTP API has a description that tells a caller what the value means.",
+      );
+      expect(ads0008?.status).toBe("Approved");
+      expect(ads0008?.updated).toBe("2026-12-04");
+      expect(ads0008?.rules.map((rule) => [rule.id, rule.severity])).toEqual([
+        ["photon-ads/ads-0008-parameter-description", "error"],
+        ["photon-ads/ads-0008-request-body-property-description", "error"],
+      ]);
+      expect(ads0008?.body).not.toMatch(/^---/);
+      expect(ads0008?.body).not.toMatch(/^#\s+/);
+      expect(ads0008?.body).toContain("## References");
+      expect(ads0008?.body).toContain("## Normative Rules");
+      expect(ads0008?.body).toContain("## Examples");
+      expect(ads0008?.body).toContain("## Changelog");
+      expect(ads0008?.body).toContain("Drafted as `ADS-0008`.");
+      expect(ads0008?.body).not.toMatch(/^##\s+(?:Deterministic\s+)?Lint\s+Rules\b/im);
+      expect(() =>
+        validateMintlifyMdxSafety("ads/0008-field-descriptions/index.md", ads0008?.body ?? ""),
+      ).not.toThrow();
+      for (const pattern of FORBIDDEN_DOCS_PATTERNS) {
+        expect(ads0008?.description).not.toMatch(pattern);
+        expect(ads0008?.body).not.toMatch(pattern);
+      }
+    } finally {
+      await rm(fixtureRoot, { recursive: true, force: true });
+    }
+  });
+
   it("rejects export when no Approved standard exists", async () => {
     const fixtureRoot = await createTempRepoFixture();
     process.env.GITHUB_SHA = "b".repeat(40);

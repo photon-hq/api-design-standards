@@ -449,7 +449,13 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
       paths: {
         "/v1/projects/{projectId}/plan-changes": {
           parameters: [
-            { name: "projectId", in: "path", required: true, schema: { type: "string" } },
+            {
+              name: "projectId",
+              in: "path",
+              required: true,
+              description: "Project identifier.",
+              schema: { type: "string" },
+            },
           ],
           post: {
             operationId: "startPlanChange",
@@ -494,8 +500,20 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
         },
         "/v1/projects/{projectId}/operations/{operationId}": {
           parameters: [
-            { name: "projectId", in: "path", required: true, schema: { type: "string" } },
-            { name: "operationId", in: "path", required: true, schema: { type: "string" } },
+            {
+              name: "projectId",
+              in: "path",
+              required: true,
+              description: "Project identifier.",
+              schema: { type: "string" },
+            },
+            {
+              name: "operationId",
+              in: "path",
+              required: true,
+              description: "Operation identifier.",
+              schema: { type: "string" },
+            },
           ],
           get: {
             operationId: "getOperation",
@@ -515,8 +533,20 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
         },
         "/v1/projects/{projectId}/operations/{operationId}/cancel": {
           parameters: [
-            { name: "projectId", in: "path", required: true, schema: { type: "string" } },
-            { name: "operationId", in: "path", required: true, schema: { type: "string" } },
+            {
+              name: "projectId",
+              in: "path",
+              required: true,
+              description: "Project identifier.",
+              schema: { type: "string" },
+            },
+            {
+              name: "operationId",
+              in: "path",
+              required: true,
+              description: "Operation identifier.",
+              schema: { type: "string" },
+            },
           ],
           post: {
             operationId: "cancelOperation",
@@ -536,7 +566,13 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
         },
         "/v1/organizations/{organizationId}/exports": {
           parameters: [
-            { name: "organizationId", in: "path", required: true, schema: { type: "string" } },
+            {
+              name: "organizationId",
+              in: "path",
+              required: true,
+              description: "Organization identifier.",
+              schema: { type: "string" },
+            },
           ],
           post: {
             operationId: "startMinimalSubsetOp",
@@ -551,8 +587,20 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
         },
         "/v1/organizations/{organizationId}/deletions/operations/{operationId}": {
           parameters: [
-            { name: "organizationId", in: "path", required: true, schema: { type: "string" } },
-            { name: "operationId", in: "path", required: true, schema: { type: "string" } },
+            {
+              name: "organizationId",
+              in: "path",
+              required: true,
+              description: "Organization identifier.",
+              schema: { type: "string" },
+            },
+            {
+              name: "operationId",
+              in: "path",
+              required: true,
+              description: "Operation identifier.",
+              schema: { type: "string" },
+            },
           ],
           get: {
             operationId: "getDeletionOperation",
@@ -690,8 +738,20 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
       paths: {
         "/v1/projects/{projectId}/operations/{operationId}": {
           parameters: [
-            { name: "projectId", in: "path", required: true, schema: { type: "string" } },
-            { name: "operationId", in: "path", required: true, schema: { type: "string" } },
+            {
+              name: "projectId",
+              in: "path",
+              required: true,
+              description: "Project identifier.",
+              schema: { type: "string" },
+            },
+            {
+              name: "operationId",
+              in: "path",
+              required: true,
+              description: "Operation identifier.",
+              schema: { type: "string" },
+            },
           ],
           get: {
             operationId: "getOas30Operation",
@@ -783,7 +843,13 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
       paths: {
         "/v1/organizations/{organizationId}/projects": {
           parameters: [
-            { name: "organizationId", in: "path", required: true, schema: { type: "string" } },
+            {
+              name: "organizationId",
+              in: "path",
+              required: true,
+              description: "Organization identifier.",
+              schema: { type: "string" },
+            },
           ],
           post: {
             operationId: "createProject",
@@ -806,7 +872,13 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
         },
         "/v1/projects/{projectId}/domains": {
           parameters: [
-            { name: "projectId", in: "path", required: true, schema: { type: "string" } },
+            {
+              name: "projectId",
+              in: "path",
+              required: true,
+              description: "Project identifier.",
+              schema: { type: "string" },
+            },
           ],
           post: {
             operationId: "createDomain",
@@ -826,7 +898,13 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
         },
         "/v1/projects/{projectId}/messages": {
           parameters: [
-            { name: "projectId", in: "path", required: true, schema: { type: "string" } },
+            {
+              name: "projectId",
+              in: "path",
+              required: true,
+              description: "Project identifier.",
+              schema: { type: "string" },
+            },
           ],
           post: {
             operationId: "sendMessage",
@@ -856,7 +934,13 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
         },
         "/v1/projects/{projectId}/typing": {
           parameters: [
-            { name: "projectId", in: "path", required: true, schema: { type: "string" } },
+            {
+              name: "projectId",
+              in: "path",
+              required: true,
+              description: "Project identifier.",
+              schema: { type: "string" },
+            },
           ],
           post: {
             operationId: "sendTypingIndicator",
@@ -882,7 +966,13 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
         },
         "/v1/projects/{projectId}/exports": {
           parameters: [
-            { name: "projectId", in: "path", required: true, schema: { type: "string" } },
+            {
+              name: "projectId",
+              in: "path",
+              required: true,
+              description: "Project identifier.",
+              schema: { type: "string" },
+            },
           ],
           post: {
             operationId: "createCompositeExport",
@@ -1858,8 +1948,20 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
       paths: {
         "/v1/projects/{projectId}/operations/{operationId}": {
           parameters: [
-            { name: "projectId", in: "path", required: true, schema: { type: "string" } },
-            { name: "operationId", in: "path", required: true, schema: { type: "string" } },
+            {
+              name: "projectId",
+              in: "path",
+              required: true,
+              description: "Project identifier.",
+              schema: { type: "string" },
+            },
+            {
+              name: "operationId",
+              in: "path",
+              required: true,
+              description: "Operation identifier.",
+              schema: { type: "string" },
+            },
           ],
           get: {
             operationId: "getCyclicOperation",
@@ -1930,6 +2032,7 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
       name,
       in: "path",
       required: true,
+      description: `Identifier ${name}`,
       schema: { type: "string" },
     });
     const doc = baseOpenApi({
