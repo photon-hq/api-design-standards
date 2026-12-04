@@ -551,6 +551,14 @@ describe("ADS-0010 end-to-end Redocly CLI enforcement", () => {
           ],
         }),
         OpenReason: { type: "string", minLength: 1 },
+        OneOfEmptyReasonProblem: withReason({
+          type: "string",
+          oneOf: [{ type: "string", maxLength: 0 }, { type: "string" }],
+        }),
+        AnyOfEmptyReasonProblem: withReason({
+          type: "string",
+          anyOf: [{ type: "string", maxLength: 0 }, { type: "string" }],
+        }),
       },
     };
     const names = Object.keys(components.schemas).filter((name) => name.endsWith("Problem"));
@@ -564,6 +572,12 @@ describe("ADS-0010 end-to-end Redocly CLI enforcement", () => {
     const findings = await lintAds0010(paths, components);
     const pointerOf = (name: string) => `#/components/schemas/${name}/properties/reason`;
     expect(findings).toEqual([
+      {
+        rule: "ads-0010-reason-shape",
+        pointer: pointerOf("AnyOfEmptyReasonProblem"),
+        message:
+          'Problem schema "AnyOfEmptyReasonProblem" declares "reason" as a string without an "enum" and without "minLength: 1". Set "minLength: 1" (ADS-0010).',
+      },
       {
         rule: "ads-0010-reason-shape",
         pointer: pointerOf("OpenBadConstReasonProblem"),

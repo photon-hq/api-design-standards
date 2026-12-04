@@ -288,7 +288,8 @@ function reasonAllowsEmptyString(prop: TrackedProperty, resolve: ResolverFn): bo
       isAbsorbing: (value) => !value,
       local: localAllowsEmptyString,
       combineAllOf: (a, b) => a && b,
-      combineUnion: (values) => values.some(Boolean),
+      combineUnion: (values, unionKey) =>
+        unionKey === "oneOf" ? values.filter(Boolean).length === 1 : values.some(Boolean),
     }),
   );
 }
