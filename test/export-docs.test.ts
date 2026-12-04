@@ -129,6 +129,8 @@ describe("docs-reference export", () => {
     }
 
     expect(first.standards).toHaveLength(7);
+    expect(ADS_STANDARDS.map((standard) => standard.ads)).toContain("0011");
+    expect(first.standards.map((standard) => standard.ads)).not.toContain("0011");
     expect(first.standards.map((standard) => standard.slug)).toEqual([
       "ads-0001",
       "ads-0002",
