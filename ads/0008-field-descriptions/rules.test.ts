@@ -252,6 +252,9 @@ describe("ADS-0008 unit helpers", () => {
       ),
     ).toBe(true);
     expect(hasSchemaDescription(schemaRef("Region"), resolve, undefined, false)).toBe(true);
+    const codeWithAllOf = { ...schemaRef("Code"), allOf: [{ description: "Short code." }] };
+    expect(hasSchemaDescription(codeWithAllOf, resolve)).toBe(true);
+    expect(hasSchemaDescription(codeWithAllOf, resolve, undefined, false)).toBe(false);
     expect(hasSchemaDescription({ allOf: [schemaRef("Region")] }, resolve)).toBe(true);
     expect(hasSchemaDescription(schemaRef("Wrapped"), resolve)).toBe(true);
     expect(hasSchemaDescription({ oneOf: [schemaRef("Region"), { type: "null" }] }, resolve)).toBe(

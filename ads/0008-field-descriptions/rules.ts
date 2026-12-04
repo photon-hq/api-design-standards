@@ -163,7 +163,7 @@ export function hasSchemaDescription(
           ))
       );
     },
-    { combinators: ["allOf"] },
+    { combinators: ["allOf"], refSiblings },
   );
 }
 

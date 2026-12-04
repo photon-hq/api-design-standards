@@ -515,10 +515,12 @@ export function someSchemaBranch(
   options?: {
     readonly combinators?: readonly ("allOf" | "oneOf" | "anyOf")[];
     readonly requireRecordRefTarget?: boolean;
+    readonly refSiblings?: boolean;
   },
 ): boolean {
   const combinators = options?.combinators ?? (["allOf", "oneOf", "anyOf"] as const);
   const requireRecordRefTarget = options?.requireRecordRefTarget ?? false;
+  const refSiblings = options?.refSiblings ?? true;
   const seen = new Set<unknown>();
 
   const visit = (node: unknown, currentFrom: string | undefined): boolean => {
@@ -538,6 +540,10 @@ export function someSchemaBranch(
       if (visit(resolved.node, resolved.location?.source?.absoluteRef)) {
         return true;
       }
+    }
+
+    if (!refSiblings && typeof node.$ref === "string") {
+      return false;
     }
 
     for (const key of combinators) {
