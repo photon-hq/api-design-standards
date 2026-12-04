@@ -16,7 +16,7 @@ describe("photon-ads Redocly plugin exports", () => {
   it("exports plugin metadata, catalog helpers, ignore types, and Redocly plugin factory", () => {
     expect(PLUGIN_ID).toBe("photon-ads");
     expect(ADS_STANDARDS).toHaveLength(7);
-    expect(ADS_RULES).toHaveLength(32);
+    expect(ADS_RULES).toHaveLength(33);
 
     expect(getStandardByNumber("0001")?.folder).toBe("0001-resource-identifiers");
     expect(getStandardByNumber("0002")?.folder).toBe("0002-top-level-json-response");
@@ -31,6 +31,7 @@ describe("photon-ads Redocly plugin exports", () => {
     expect(getRuleById("photon-ads/ads-0002-top-level-json-object")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0002-no-single-resource-wrapper")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0002-flat-creation-secret")?.severity).toBe("error");
+    expect(getRuleById("photon-ads/ads-0003-create-idempotency-key")?.severity).toBe("warn");
     expect(getRuleById("photon-ads/ads-0004-operation-resource-shape")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0004-operation-status-invariants")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0004-accepted-operation-headers")?.severity).toBe("error");
@@ -69,6 +70,7 @@ describe("photon-ads Redocly plugin exports", () => {
       "photon-ads/ads-0003-idempotency-no-required-problem": "error",
       "photon-ads/ads-0003-idempotent-replayed-header": "error",
       "photon-ads/ads-0003-idempotency-problems": "error",
+      "photon-ads/ads-0003-create-idempotency-key": "warn",
       "photon-ads/ads-0004-operation-resource-shape": "error",
       "photon-ads/ads-0004-operation-status-invariants": "error",
       "photon-ads/ads-0004-accepted-operation-headers": "error",
@@ -115,6 +117,7 @@ describe("photon-ads Redocly plugin exports", () => {
       "ads-0002-flat-creation-secret",
       "ads-0002-no-single-resource-wrapper",
       "ads-0002-top-level-json-object",
+      "ads-0003-create-idempotency-key",
       "ads-0003-idempotency-key-method",
       "ads-0003-idempotency-key-name",
       "ads-0003-idempotency-key-optional",
