@@ -41,7 +41,7 @@ export const ADS_0009_METADATA: AdsStandardMetadata = {
     rule(
       "ads-0009-behavior-review",
       "warn",
-      "Flags a `DELETE` that is not `destructive: true`, and a `PUT` or `DELETE` that is not `idempotent: true`, for the code owners to review.",
+      "Flags a `PUT`, `PATCH`, or `DELETE` that is not `destructive: true`, and a `PUT` or `DELETE` that is not `idempotent: true`, for the code owners to review.",
     ),
   ],
 };
@@ -237,7 +237,19 @@ export const ads0009BehaviorReview = operationRule((entry, ctx) => {
       ctx,
       entry,
       at(entry, BEHAVIOR_EXTENSION, "destructive"),
-      'sets "destructive: false". A DELETE is destructive unless the API can restore what it deleted. Set "destructive: true", or add an ignore entry whose reason names the operation that restores it',
+      'sets "destructive: false", but a DELETE removes existing state. Set "destructive: true", or add an ignore entry whose reason says why the operation only adds',
+    );
+  }
+  if (
+    (entry.method === "put" || entry.method === "patch") &&
+    marks.readOnly === false &&
+    marks.destructive === false
+  ) {
+    report(
+      ctx,
+      entry,
+      at(entry, BEHAVIOR_EXTENSION, "destructive"),
+      `sets "destructive: false", but a ${method} can overwrite existing values. Set "destructive: true", or add an ignore entry whose reason says why the operation only adds`,
     );
   }
   if ((entry.method === "put" || entry.method === "delete") && marks.idempotent === false) {

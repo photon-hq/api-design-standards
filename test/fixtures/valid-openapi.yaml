@@ -108,7 +108,7 @@ paths:
       description: Partially updates an existing project and returns the updated representation.
       x-photon-behavior:
         readOnly: false
-        destructive: false
+        destructive: true
         idempotent: false
         openWorld: false
       requestBody:
@@ -388,7 +388,7 @@ paths:
       description: Partially updates a webhook endpoint and returns the updated resource.
       x-photon-behavior:
         readOnly: false
-        destructive: false
+        destructive: true
         idempotent: false
         openWorld: false
       requestBody:
@@ -459,7 +459,7 @@ paths:
       description: Partially updates the singleton agent profile for a project.
       x-photon-behavior:
         readOnly: false
-        destructive: false
+        destructive: true
         idempotent: false
         openWorld: false
       requestBody:

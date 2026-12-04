@@ -17,7 +17,7 @@ Clients read the behavior marks of an operation to decide how careful to be. A C
 ## References
 
 - [Model Context Protocol specification (2026-07-28), `ToolAnnotations`](https://modelcontextprotocol.io/specification/2026-07-28/schema#toolannotations) defines the tool annotations `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint`. Their defaults are `false`, `true`, `false`, and `true`. `destructiveHint` and `idempotentHint` are meaningful only when `readOnlyHint` is `false`. `destructiveHint: true` means that the tool "may perform destructive updates to its environment", and `false` means that it "performs only additive updates".
-- [OpenAI: Define tools](https://developers.openai.com/plugins/plan/tools) sets `destructiveHint` to `true` when a tool "can cause irreversible or difficult to reverse outcomes". OpenAI's [ChatGPT app submission checks](https://github.com/openai/plugins/blob/main/plugins/openai-developers/skills/chatgpt-app-submission/SKILL.md) set it to `true` when a tool can "send irreversible messages or transactions".
+- [OpenAI: Define tools](https://developers.openai.com/plugins/plan/tools) sets `destructiveHint` to `true` when a tool "can cause irreversible or difficult to reverse outcomes". OpenAI's [ChatGPT app submission checks](https://github.com/openai/plugins/blob/main/plugins/openai-developers/skills/chatgpt-app-submission/SKILL.md) set it to `true` when a tool "can delete, overwrite, send irreversible messages or transactions, revoke access, or perform destructive admin actions".
 - [Anthropic: Connector review criteria](https://claude.com/docs/connectors/building/review-criteria) asks for `destructiveHint: true` on tools that modify or delete data, and says that Claude can use the hints to decide when to ask the user for confirmation.
 - [RFC 9110, Section 9.2.1: Safe Methods](https://www.rfc-editor.org/rfc/rfc9110#section-9.2.1) defines `GET`, `HEAD`, `OPTIONS`, and `TRACE` as safe: the client does not request, and does not expect, any state change on the server.
 - [RFC 9110, Section 9.2.2: Idempotent Methods](https://www.rfc-editor.org/rfc/rfc9110#section-9.2.2) defines `PUT`, `DELETE`, and the safe methods as idempotent. A client should not retry a request with a non-idempotent method automatically unless it knows that the request is idempotent.
@@ -43,7 +43,7 @@ Each mark maps one to one to the MCP tool annotation with the same meaning.
 | Mark | MCP tool annotation | When `true` |
 | --- | --- | --- |
 | `readOnly` | `readOnlyHint` | The operation changes nothing. |
-| `destructive` | `destructiveHint` | The operation can have an effect that the caller cannot undo through the API. |
+| `destructive` | `destructiveHint` | The operation can do more than add: it can overwrite or remove existing state, or have an effect that the caller cannot undo. |
 | `idempotent` | `idempotentHint` | A repeated call with the same arguments has no further effect. |
 | `openWorld` | `openWorldHint` | The operation reaches a person or a system outside Photon. |
 
@@ -54,10 +54,10 @@ Each mark maps one to one to the MCP tool annotation with the same meaning.
 
 #### `destructive`
 
-- `destructive: true` means that the operation can have an effect that the caller cannot undo through the API. Examples are deleting data, releasing a phone number, revoking a key, sending a message, and charging a payment method.
-- `destructive: false` means that the operation only adds or updates, and the caller can undo the change through the API.
-- An operation that sends a message, an email, or a one-time code to a person is destructive, because nothing can recall a delivered message. An operation that moves money or changes what a customer pays is destructive for the same reason.
-- The MCP specification contrasts destructive updates with additive ones. A sent message or a payment adds a record, but its effect cannot be undone, so it is destructive. The connector reviews of OpenAI and Anthropic also treat sending a message as destructive, and Anthropic says that Claude can use the annotation to decide when to ask the user for confirmation.
+- `destructive: true` means that the operation can do more than add. It can overwrite or remove existing state, or have an effect that the caller cannot undo through the API. Examples are updating or deleting a resource, releasing a phone number, revoking a key, sending a message, and charging a payment method.
+- `destructive: false` means that the operation only adds, such as creating a resource, and the caller can remove what it added through the API.
+- An update is destructive even when the caller can set the old values again, because it overwrites them. A deletion is destructive even when the API can restore what it deleted. This follows the MCP specification, where `destructiveHint: false` means that the tool "performs only additive updates", and OpenAI's app submission checks, which mark a tool that can delete or overwrite as destructive.
+- An operation that sends a message, an email, or a one-time code to a person is destructive, because nothing can recall a delivered message. An operation that moves money or changes what a customer pays is destructive for the same reason. A sent message or a payment adds a record, but its effect cannot be undone. The connector reviews of OpenAI and Anthropic also treat sending a message as destructive, and Anthropic says that Claude can use the annotation to decide when to ask the user for confirmation.
 - An operation that changes the plan of a project is destructive. A downgrade permanently releases the lines and email domains above the allowance of the new plan, and a later upgrade does not restore them.
 - `destructive` is meaningful only when `readOnly` is `false`. A read-only operation **MUST** set `destructive: false`.
 
@@ -89,10 +89,10 @@ x-photon-behavior:
 - An operation with `readOnly: true` **MUST NOT** set `destructive: true`.
 - A `POST` or `PATCH` operation that changes something (`readOnly: false`) and sets `idempotent: true` **MUST** declare the `Idempotency-Key` header (ADS-0003). Otherwise the service **MUST** record why the effect is idempotent, as a lint `ignore` entry with a reason. An example is a merge `PATCH` that only sets fields to the given values.
 - A read-only `POST`, such as a search or a preview, is idempotent without a key.
-- A `DELETE` operation **SHOULD** set `destructive: true`, unless the API can restore what it deleted.
+- A `PUT`, `PATCH`, or `DELETE` operation that changes something **SHOULD** set `destructive: true`, because it can overwrite or remove existing state.
 - A `PUT` or `DELETE` operation **SHOULD** set `idempotent: true`, because RFC 9110 defines these methods as idempotent.
 
-The lint reports the last two items as warnings, for the code owners to review.
+The lint reports the last two items as warnings, for the code owners to review. An operation that only adds, such as a `PATCH` that only appends to a list, records why in an `ignore` entry.
 
 ### 5. `x-photon-mcp` only says whether the MCP server offers the operation
 
@@ -225,7 +225,7 @@ The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS
 | `photon-ads/ads-0009-behavior-declared` | `error` | Rejects an operation without `x-photon-behavior`, a value that is not an object, a missing mark, a mark that is not a boolean, and any key other than `readOnly`, `destructive`, `idempotent`, and `openWorld`. |
 | `photon-ads/ads-0009-mcp-extension` | `error` | Rejects an `x-photon-mcp` that is not an object, has no boolean `enabled`, carries a behavior mark (`readOnly` or `readOnlyHint`, and so on), or has any other key. |
 | `photon-ads/ads-0009-behavior-method` | `error` | Rejects a `GET` or `HEAD` with `readOnly: false` or `idempotent: false`, `readOnly: true` together with `destructive: true`, and a `POST` or `PATCH` with `readOnly: false` and `idempotent: true` that declares no `Idempotency-Key` header. |
-| `photon-ads/ads-0009-behavior-review` | `warn` | Warns on a `DELETE` with `destructive: false`, and on a `PUT` or `DELETE` with `idempotent: false`. |
+| `photon-ads/ads-0009-behavior-review` | `warn` | Warns on a `PUT`, `PATCH`, or `DELETE` with `destructive: false` (a `PUT` or `PATCH` only when it sets `readOnly: false`), and on a `PUT` or `DELETE` with `idempotent: false`. |
 
 To record why a `PATCH` without `Idempotency-Key` is idempotent, add an `ignore` entry with a reason:
 

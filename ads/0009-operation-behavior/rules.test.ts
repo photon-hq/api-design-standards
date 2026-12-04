@@ -120,7 +120,8 @@ function behavior(
 const READ = behavior(true, false, true, false);
 const ADD = behavior(false, false, false, false);
 const REMOVE = behavior(false, true, true, false);
-const REPLACE = behavior(false, false, true, false);
+const REPLACE = behavior(false, true, true, false);
+const UPDATE = behavior(false, true, false, false);
 const KEYED_SEND = behavior(false, true, true, true);
 
 function op(operationId: string, marks?: unknown, extra: Record<string, unknown> = {}) {
@@ -207,7 +208,7 @@ describe("ADS-0009 end-to-end Redocly CLI enforcement", () => {
           { name: "webhookId", in: "path", required: true, schema: { type: "string" } },
         ],
         put: op("replaceWebhook", REPLACE),
-        patch: op("updateWebhook", ADD),
+        patch: op("updateWebhook", UPDATE),
         delete: op("deleteWebhook", REMOVE),
       },
       "/v1/projects/{projectId}/messages": {
@@ -282,7 +283,7 @@ describe("ADS-0009 end-to-end Redocly CLI enforcement", () => {
         get: op("listItems", READ, { "x-photon-mcp": true }),
         post: op("createItem", ADD, { "x-photon-mcp": {} }),
         put: op("replaceItems", REPLACE, { "x-photon-mcp": { enabled: "yes" } }),
-        patch: op("updateItems", ADD, {
+        patch: op("updateItems", UPDATE, {
           "x-photon-mcp": { enabled: true, readOnly: false, idempotentHint: true, tools: [] },
         }),
         delete: op("deleteItems", REMOVE, { "x-photon-mcp": { enabled: false } }),
@@ -393,11 +394,12 @@ describe("ADS-0009 end-to-end Redocly CLI enforcement", () => {
     ]);
   });
 
-  it("warns on a DELETE that is not destructive and a PUT or DELETE that is not idempotent", async () => {
+  it("warns on a PUT, PATCH, or DELETE that is not destructive and a PUT or DELETE that is not idempotent", async () => {
     const problems = await lintAds0009({
       "/v1/items/{itemId}": {
         parameters: [{ name: "itemId", in: "path", required: true, schema: { type: "string" } }],
         put: op("replaceItem", behavior(false, true, false, false)),
+        patch: op("updateItem", behavior(false, false, false, false)),
         delete: op("deleteItem", behavior(false, false, false, false)),
       },
       "/v1/items/{itemId}/draft": {
@@ -420,9 +422,17 @@ describe("ADS-0009 end-to-end Redocly CLI enforcement", () => {
       [
         "ads-0009-behavior-review",
         "warn",
+        "#/paths/~1v1~1items~1{itemId}/patch/x-photon-behavior/destructive",
+      ],
+      [
+        "ads-0009-behavior-review",
+        "warn",
         "#/paths/~1v1~1items~1{itemId}/put/x-photon-behavior/idempotent",
       ],
     ]);
+    expect(problems.map((problem) => problem.message)).toContain(
+      'PATCH "/v1/items/{itemId}" sets "destructive: false", but a PATCH can overwrite existing values. Set "destructive: true", or add an ignore entry whose reason says why the operation only adds (ADS-0009).',
+    );
     expect(problems.map((problem) => problem.message)).toContain(
       'PUT "/v1/items/{itemId}" sets "idempotent: false", but RFC 9110 defines PUT as idempotent. Set "idempotent: true", or add an ignore entry whose reason says why repeating it has a further effect (ADS-0009).',
     );
@@ -504,7 +514,7 @@ describe("ADS-0009 end-to-end Redocly CLI enforcement", () => {
           {
             path: "/v1/items/{itemId}",
             method: "delete",
-            reason: "Soft delete; the restore operation brings the item back",
+            reason: "Stops a typing indicator; no stored state changes",
           },
         ],
       },
@@ -534,6 +544,10 @@ describe("ADS-0009 end-to-end Redocly CLI enforcement", () => {
       [
         "ads-0009-behavior-method",
         "#/paths/~1v1~1items~1{itemId}/post/x-photon-behavior/idempotent",
+      ],
+      [
+        "ads-0009-behavior-review",
+        "#/paths/~1v1~1items~1{itemId}/put/x-photon-behavior/destructive",
       ],
       [
         "ads-0009-behavior-review",
