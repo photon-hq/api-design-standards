@@ -352,7 +352,7 @@ The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS
 | `photon-ads/ads-0004-accepted-location` | `error` | Requires every other operation `202 Accepted` response to declare a `Location` response header (case-insensitive), whatever its body. Follows `$ref` responses and path items. Accepts `path` and `method` `ignore` entries, one for each Fire-and-Forget Request. |
 | `photon-ads/ads-0004-operation-cancel-method` | `error` | Forbids `DELETE` on `.../operations/{operationId}` and `.../operations/{operationId}/cancel`, and requires `POST .../operations/{operationId}/cancel` to declare a `200` JSON response. |
 
-Record each Fire-and-Forget Request as an `ignore` entry on `photon-ads/ads-0004-accepted-location`, with a `reason` that says how the caller learns the outcome, or that the request has no outcome to report.
+Record each Fire-and-Forget Request as an `ignore` entry on `photon-ads/ads-0004-accepted-location`, with a `reason` that says how the caller learns the outcome, or that the request has no outcome to report. A `202` response that matches the Operation signals above is an Operation, not a Fire-and-Forget Request: the Operation rules check it, and an `ignore` entry on `photon-ads/ads-0004-accepted-location` does not apply to it.
 
 **Good**: `ignore` entries in `redocly.yaml` for the two Fire-and-Forget Requests in the Examples:
 
