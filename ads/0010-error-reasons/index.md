@@ -223,7 +223,7 @@ The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) checks ADS-0
 | Rule ID | Default Severity | What it enforces |
 | --- | --- | --- |
 | `photon-ads/ads-0010-problem-reason` | `warn` | When a problem's `code` is a `const` or single-value `enum` listed in the rule's `codes` option, requires a top-level `reason` property that is listed in `required`. The `codes` option is empty by default, so the rule reports nothing until a service sets it. |
-| `photon-ads/ads-0010-reason-shape` | `warn` | For a problem that declares a top-level `reason`, requires `reason` in `required`, a non-nullable string, `enum` and `const` values that match `^[a-z][a-z0-9_]*$` with at most 63 characters, `minLength: 1` when the string has no `enum`, and a `code` property on the problem. A `reason` without an `enum` passes only when every `anyOf` and `oneOf` branch, directly or through `allOf`, declares a `minLength` of at least 1, a non-empty `const`, or an `enum` without an empty string. `pattern` and `format` do not count. |
+| `photon-ads/ads-0010-reason-shape` | `warn` | For a problem that declares a top-level `reason`, requires `reason` in `required`, a non-nullable string, `enum` and `const` values that match `^[a-z][a-z0-9_]*$` with at most 63 characters, `minLength: 1` when the string has no `enum`, and a `code` property on the problem. A `reason` without an `enum` passes only when every `anyOf` and `oneOf` branch, directly or through `allOf` or `$ref`, declares a `minLength` of at least 1, a non-empty `const`, or an `enum` without an empty string. `pattern` and `format` do not count. |
 
 Set the list of codes that cover several fixes (rule 5) with the `codes` option:
 
