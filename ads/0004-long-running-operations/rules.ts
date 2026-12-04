@@ -1,8 +1,9 @@
-import { HTTP_METHODS, type RuleIgnoreMatcher } from "../../src/ignore.js";
+import { createRuleIgnoreMatcher, HTTP_METHODS, type RuleIgnoreMatcher } from "../../src/ignore.js";
 import {
   createRootRule,
   extractOperationJsonResponseSchemas,
   extractResponseJsonSchemas,
+  hasHeaderCaseInsensitive,
   iterateRootPathItems,
   reportOnce,
 } from "../../src/openapi-utils.js";
@@ -25,6 +26,7 @@ import {
   MAX_OBJECT_VARIANTS,
   propertyTypeConstraint,
   type ResolverFn,
+  resolveRecordWithLocation,
   type SchemaFragment,
   safeResolveSchema,
   selectPropertyReportLocation,
@@ -73,6 +75,13 @@ export const ADS_0004_METADATA: AdsStandardMetadata = {
       severity: "error",
       summary:
         "Every 202 Accepted response returning an Operation resource must declare a Location response header pointing to the poll URL.",
+    },
+    {
+      name: "ads-0004-accepted-location",
+      id: `${PLUGIN_ID}/ads-0004-accepted-location`,
+      severity: "error",
+      summary:
+        "Every other 202 Accepted response must declare a Location response header pointing to the Operation or to the resource whose state shows the outcome, unless an ignore entry records it as a Fire-and-Forget Request.",
     },
     {
       name: "ads-0004-operation-cancel-method",
@@ -2423,6 +2432,51 @@ export const ads0004AcceptedOperationHeaders: RedoclyOas3Rule = createRootRule(
   },
 );
 
+export const ads0004AcceptedLocation: RedoclyOas3Rule = createRootRule(
+  ({ root, ctx, ignoreMatcher, reportOnce: report }) => {
+    const operationAccepted = new Set(
+      collectOperationResponses(root, ctx, createRuleIgnoreMatcher())
+        .filter((entry) => entry.kind === "accepted")
+        .map((entry) => `${entry.method} ${entry.pathTemplate}`),
+    );
+
+    for (const pathEntry of iterateRootPathItems(root, ctx)) {
+      const { pathTemplate, pathItem } = pathEntry;
+      if (!pathItem) {
+        continue;
+      }
+      for (const method of HTTP_METHODS) {
+        const operation = pathItem[method];
+        if (
+          !isRecord(operation) ||
+          !isRecord(operation.responses) ||
+          operationAccepted.has(`${method} ${pathTemplate}`) ||
+          ignoreMatcher.isIgnored({ path: pathTemplate, method })
+        ) {
+          continue;
+        }
+        const rawResponse = operation.responses["202"];
+        const usageLocation = pathEntry.operationLocation(method).child(["responses", "202"]);
+        const resolved = resolveRecordWithLocation(ctx.resolve, rawResponse, usageLocation);
+        if (
+          !resolved ||
+          hasHeaderCaseInsensitive(resolved.node.headers, "location") ||
+          (isRecord(rawResponse) && hasHeaderCaseInsensitive(rawResponse.headers, "location"))
+        ) {
+          continue;
+        }
+        report(
+          `accepted-location:${pathTemplate}:${method}`,
+          pathEntry.isOperationFromRef(method)
+            ? pathEntry.pathUsageLocation.key()
+            : usageLocation.key(),
+          `${method.toUpperCase()} "${pathTemplate}" 202 Accepted response must declare a "Location" header pointing to the Operation or to the resource whose state shows the outcome. Record a Fire-and-Forget Request as an ignore entry whose reason says how the caller learns the outcome (ADS-0004).`,
+        );
+      }
+    }
+  },
+);
+
 export const ads0004OperationCancelMethod: RedoclyOas3Rule = createRootRule(
   ({ root, ctx, ignoreMatcher, reportOnce: report }) => {
     for (const pathEntry of iterateRootPathItems(root, ctx)) {
@@ -2486,5 +2540,6 @@ export const ads0004Rules: Record<string, RedoclyOas3Rule> = {
   "ads-0004-operation-resource-shape": ads0004OperationResourceShape,
   "ads-0004-operation-status-invariants": ads0004OperationStatusInvariants,
   "ads-0004-accepted-operation-headers": ads0004AcceptedOperationHeaders,
+  "ads-0004-accepted-location": ads0004AcceptedLocation,
   "ads-0004-operation-cancel-method": ads0004OperationCancelMethod,
 };

@@ -16,7 +16,7 @@ describe("photon-ads Redocly plugin exports", () => {
   it("exports plugin metadata, catalog helpers, ignore types, and Redocly plugin factory", () => {
     expect(PLUGIN_ID).toBe("photon-ads");
     expect(ADS_STANDARDS).toHaveLength(7);
-    expect(ADS_RULES).toHaveLength(32);
+    expect(ADS_RULES).toHaveLength(33);
 
     expect(getStandardByNumber("0001")?.folder).toBe("0001-resource-identifiers");
     expect(getStandardByNumber("0002")?.folder).toBe("0002-top-level-json-response");
@@ -34,6 +34,7 @@ describe("photon-ads Redocly plugin exports", () => {
     expect(getRuleById("photon-ads/ads-0004-operation-resource-shape")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0004-operation-status-invariants")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0004-accepted-operation-headers")?.severity).toBe("error");
+    expect(getRuleById("photon-ads/ads-0004-accepted-location")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0004-operation-cancel-method")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0005-addressable-resource-read")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0005-standard-http-methods")?.severity).toBe("error");
@@ -72,6 +73,7 @@ describe("photon-ads Redocly plugin exports", () => {
       "photon-ads/ads-0004-operation-resource-shape": "error",
       "photon-ads/ads-0004-operation-status-invariants": "error",
       "photon-ads/ads-0004-accepted-operation-headers": "error",
+      "photon-ads/ads-0004-accepted-location": "error",
       "photon-ads/ads-0004-operation-cancel-method": "error",
       "photon-ads/ads-0005-addressable-resource-read": "error",
       "photon-ads/ads-0005-standard-http-methods": "error",
@@ -122,6 +124,7 @@ describe("photon-ads Redocly plugin exports", () => {
       "ads-0003-idempotency-no-required-problem",
       "ads-0003-idempotency-problems",
       "ads-0003-idempotent-replayed-header",
+      "ads-0004-accepted-location",
       "ads-0004-accepted-operation-headers",
       "ads-0004-operation-cancel-method",
       "ads-0004-operation-resource-shape",
