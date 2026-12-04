@@ -5,7 +5,6 @@ import {
   iterateRootPathItems,
 } from "../../src/openapi-utils.js";
 import {
-  computeFragmentsMinLength,
   formatTypeSummary,
   isNonNullStringConstraint,
   isRecord,
@@ -13,7 +12,9 @@ import {
   propertyTypeConstraint,
   type ResolverFn,
   type SchemaFragment,
+  type TrackedProperty,
   type UnknownRecord,
+  walkSchemaLattice,
 } from "../../src/schema-utils.js";
 import {
   buildFlattenedVariantSignature,
@@ -224,6 +225,70 @@ const problemReasonRule: RedoclyOas3Rule = createRootRule(
   },
 );
 
+const NO_DECLARED_LITERALS: ReadonlySet<string> = new Set();
+
+function mergeLiterals(sets: readonly ReadonlySet<string>[]): ReadonlySet<string> {
+  const merged = new Set<string>();
+  for (const set of sets) {
+    for (const value of set) {
+      merged.add(value);
+    }
+  }
+  return merged;
+}
+
+function localDeclaredLiterals(node: UnknownRecord): ReadonlySet<string> {
+  const declared = new Set<string>();
+  if (typeof node.const === "string") {
+    declared.add(node.const);
+  }
+  if (Array.isArray(node.enum)) {
+    for (const value of node.enum) {
+      if (typeof value === "string") {
+        declared.add(value);
+      }
+    }
+  }
+  return declared;
+}
+
+function declaredReasonLiterals(prop: TrackedProperty, resolve: ResolverFn): ReadonlySet<string> {
+  return mergeLiterals(
+    prop.fragments.map((frag) =>
+      walkSchemaLattice<ReadonlySet<string>>(frag.node, resolve, frag.from, {
+        falseValue: NO_DECLARED_LITERALS,
+        unknownValue: NO_DECLARED_LITERALS,
+        local: localDeclaredLiterals,
+        combineAllOf: (a, b) => mergeLiterals([a, b]),
+        combineUnion: (values) => mergeLiterals(values),
+      }),
+    ),
+  );
+}
+
+function localAllowsEmptyString(node: UnknownRecord): boolean {
+  if (typeof node.const === "string" && node.const !== "") {
+    return false;
+  }
+  if (Array.isArray(node.enum) && !node.enum.includes("")) {
+    return false;
+  }
+  return !(typeof node.minLength === "number" && node.minLength >= 1);
+}
+
+function reasonAllowsEmptyString(prop: TrackedProperty, resolve: ResolverFn): boolean {
+  return prop.fragments.every((frag) =>
+    walkSchemaLattice<boolean>(frag.node, resolve, frag.from, {
+      falseValue: false,
+      unknownValue: true,
+      isAbsorbing: (value) => !value,
+      local: localAllowsEmptyString,
+      combineAllOf: (a, b) => a && b,
+      combineUnion: (values) => values.some(Boolean),
+    }),
+  );
+}
+
 const reasonShapeRule: RedoclyOas3Rule = createRootRule(
   ({ root, ctx, ignoreMatcher, reportOnce }) => {
     for (const problem of collectProblems(root, ctx, ignoreMatcher)) {
@@ -260,20 +325,20 @@ const reasonShapeRule: RedoclyOas3Rule = createRootRule(
         );
       }
 
-      const literals = propertyStringLiterals(reason, ctx.resolve);
-      if (literals.kind === "values") {
-        const invalid = [...literals.values].filter((value) => !isValidReasonValue(value));
-        if (invalid.length > 0) {
-          reportOnce(
-            "reason-values",
-            location,
-            `${subject} with invalid values ${invalid.map((value) => `"${value}"`).join(", ")}. Each value must match ${REASON_VALUE_RE.source} and have at most ${MAX_REASON_LENGTH} characters (ADS-0010).`,
-          );
-        }
+      const invalid = [...declaredReasonLiterals(reason, ctx.resolve)].filter(
+        (value) => !isValidReasonValue(value),
+      );
+      if (invalid.length > 0) {
+        reportOnce(
+          "reason-values",
+          location,
+          `${subject} with invalid values ${invalid.map((value) => `"${value}"`).join(", ")}. Each value must match ${REASON_VALUE_RE.source} and have at most ${MAX_REASON_LENGTH} characters (ADS-0010).`,
+        );
+      }
+      if (propertyStringLiterals(reason, ctx.resolve).kind === "values") {
         continue;
       }
-      const minLength = computeFragmentsMinLength(reason.fragments, ctx.resolve);
-      if (isString && minLength.kind === "value" && (minLength.minLength ?? 0) < 1) {
+      if (isString && reasonAllowsEmptyString(reason, ctx.resolve)) {
         reportOnce(
           "reason-min-length",
           location,

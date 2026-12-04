@@ -524,6 +524,61 @@ describe("ADS-0010 end-to-end Redocly CLI enforcement", () => {
     ]);
   });
 
+  it("checks enum and const values beside an open string branch", async () => {
+    const withReason = (reason: unknown) =>
+      problem({ type: "string", const: "PROMOTION_CODE_REJECTED" }, { reason }, [
+        "type",
+        "title",
+        "status",
+        "code",
+        "reason",
+      ]);
+    const components = {
+      schemas: {
+        OpenBadReasonProblem: withReason({
+          anyOf: [
+            { type: "string", enum: ["CARD_REQUIRED", "promotion_code_expired"] },
+            { type: "string", minLength: 1 },
+          ],
+        }),
+        OpenBadConstReasonProblem: withReason({
+          oneOf: [{ const: "Code-Expired" }, schemaRef("OpenReason")],
+        }),
+        OpenGoodReasonProblem: withReason({
+          anyOf: [
+            { type: "string", enum: ["promotion_code_expired"] },
+            { type: "string", minLength: 1 },
+          ],
+        }),
+        OpenReason: { type: "string", minLength: 1 },
+      },
+    };
+    const names = Object.keys(components.schemas).filter((name) => name.endsWith("Problem"));
+    const paths = {
+      "/v1/organizations/{organizationId}/promotion-codes": {
+        post: op("applyPromotionCode", {
+          "409": problemResponse({ oneOf: names.map((name) => schemaRef(name)) }),
+        }),
+      },
+    };
+    const findings = await lintAds0010(paths, components);
+    const pointerOf = (name: string) => `#/components/schemas/${name}/properties/reason`;
+    expect(findings).toEqual([
+      {
+        rule: "ads-0010-reason-shape",
+        pointer: pointerOf("OpenBadConstReasonProblem"),
+        message:
+          'Problem schema "OpenBadConstReasonProblem" declares "reason" with invalid values "Code-Expired". Each value must match ^[a-z][a-z0-9_]*$ and have at most 63 characters (ADS-0010).',
+      },
+      {
+        rule: "ads-0010-reason-shape",
+        pointer: pointerOf("OpenBadReasonProblem"),
+        message:
+          'Problem schema "OpenBadReasonProblem" declares "reason" with invalid values "CARD_REQUIRED". Each value must match ^[a-z][a-z0-9_]*$ and have at most 63 characters (ADS-0010).',
+      },
+    ]);
+  });
+
   it("requires a code beside reason, including in inline problems", async () => {
     const paths = {
       "/v1/projects/{projectId}/plan": {
