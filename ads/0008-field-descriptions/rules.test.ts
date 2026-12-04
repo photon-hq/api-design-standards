@@ -196,6 +196,22 @@ describe("ADS-0008 unit helpers", () => {
       parameterDescriptionState({ ...parameterRef("Described"), description: " " }, resolve),
     ).toBe("blank-override");
     expect(parameterDescriptionState(param("q", "query", ""), resolve)).toBe("missing");
+    expect(
+      hasParameterDescription(
+        { ...parameterRef("Bare"), description: "Opaque page token." },
+        resolve,
+        undefined,
+        false,
+      ),
+    ).toBe(false);
+    expect(
+      parameterDescriptionState(
+        { ...parameterRef("Described"), description: " " },
+        resolve,
+        undefined,
+        false,
+      ),
+    ).toBe("described");
     expect(hasParameterDescription(parameterRef("Missing"), resolve)).toBe(false);
     expect(hasParameterDescription(null, resolve)).toBe(false);
   });
@@ -219,6 +235,23 @@ describe("ADS-0008 unit helpers", () => {
     expect(
       hasSchemaDescription({ ...schemaRef("Code"), description: "Short code." }, resolve),
     ).toBe(true);
+    expect(
+      hasSchemaDescription(
+        { ...schemaRef("Code"), description: "Short code." },
+        resolve,
+        undefined,
+        false,
+      ),
+    ).toBe(false);
+    expect(
+      hasSchemaDescription(
+        { allOf: [schemaRef("Code")], description: "Short code." },
+        resolve,
+        undefined,
+        false,
+      ),
+    ).toBe(true);
+    expect(hasSchemaDescription(schemaRef("Region"), resolve, undefined, false)).toBe(true);
     expect(hasSchemaDescription({ allOf: [schemaRef("Region")] }, resolve)).toBe(true);
     expect(hasSchemaDescription(schemaRef("Wrapped"), resolve)).toBe(true);
     expect(hasSchemaDescription({ oneOf: [schemaRef("Region"), { type: "null" }] }, resolve)).toBe(
@@ -664,11 +697,51 @@ describe("ADS-0008 end-to-end Redocly CLI enforcement", () => {
       { openapi: "3.0.3" },
     );
     expect(problems.map((problem) => problem.message)).toEqual([
-      'Referenced query parameter "q" has no description. Add a non-empty "description" to the Parameter Object, or next to each "$ref" that uses it (ADS-0008).',
+      'Referenced query parameter "q" has no description. Add a non-empty "description" to the Parameter Object; OpenAPI 3.0 ignores a "description" next to a "$ref" (ADS-0008).',
       'GET "/v1/things" query parameter "filter" has no description. Add a non-empty "description" that says what the value means to the caller (ADS-0008).',
       'Path-level path parameter "thingId" on "/v1/things/{thingId}" has no description. Add a non-empty "description" that says what the value means to the caller (ADS-0008).',
-      'Request body field "code" in schema "ThingInput" has no description. Add a non-empty "description" to the property, next to its "$ref", or on the schema it references (ADS-0008).',
-      'POST "/v1/things" request body field "name" (application/json) has no description. Add a non-empty "description" to the property, next to its "$ref", or on the schema it references (ADS-0008).',
+      'Request body field "code" in schema "ThingInput" has no description. Add a non-empty "description" to the property or on the schema it references; OpenAPI 3.0 ignores a "description" next to a "$ref" (ADS-0008).',
+      'POST "/v1/things" request body field "name" (application/json) has no description. Add a non-empty "description" to the property or on the schema it references; OpenAPI 3.0 ignores a "description" next to a "$ref" (ADS-0008).',
+    ]);
+  });
+
+  it("accepts a description next to a $ref on OpenAPI 3.1 but not on OpenAPI 3.0", async () => {
+    const paths = {
+      "/v1/webhooks": {
+        get: op("listWebhooks", {
+          parameters: [
+            { ...parameterRef("PageToken"), description: "Opaque token for the next page." },
+          ],
+        }),
+        post: op("createWebhook", {
+          requestBody: jsonBody({
+            type: "object",
+            properties: {
+              retryPolicy: {
+                ...schemaRef("RetryPolicy"),
+                description: "How deliveries are retried.",
+              },
+              backoff: {
+                allOf: [schemaRef("RetryPolicy")],
+                description: "How long to wait between retries.",
+              },
+            },
+          }),
+        }),
+      },
+    };
+    const components = {
+      parameters: { PageToken: param("pageToken", "query") },
+      schemas: { RetryPolicy: { type: "object", properties: {} } },
+    };
+    expect(await lintAds0008(paths, components)).toEqual([]);
+    expect(await lintAds0008(paths, components, { openapi: "3.0.3" })).toEqual([
+      { rule: PARAMETER_RULE, pointer: "#/components/parameters/PageToken" },
+      {
+        rule: PROPERTY_RULE,
+        pointer:
+          "#/paths/~1v1~1webhooks/post/requestBody/content/application~1json/schema/properties/retryPolicy",
+      },
     ]);
   });
 

@@ -53,30 +53,40 @@ export function hasText(value: unknown): boolean {
   return typeof value === "string" && value.trim().length > 0;
 }
 
+export function refSiblingsApply(root: UnknownRecord): boolean {
+  return !(typeof root.openapi === "string" && root.openapi.startsWith("3.0"));
+}
+
+const REF_SIBLINGS_IGNORED = 'OpenAPI 3.0 ignores a "description" next to a "$ref"';
+
 export type ParameterDescriptionState = "described" | "missing" | "blank-override";
 
 export function parameterDescriptionState(
   rawParam: unknown,
   resolve: ResolverFn,
   from?: string,
+  refSiblings = true,
 ): ParameterDescriptionState {
   if (!isRecord(rawParam)) {
     return "missing";
   }
-  const own = rawParam.description;
+  const isRef = typeof rawParam.$ref === "string";
+  const own = isRef && !refSiblings ? undefined : rawParam.description;
   if (hasText(own)) {
     return "described";
   }
-  if (typeof own === "string" && typeof rawParam.$ref !== "string") {
+  if (typeof own === "string" && !isRef) {
     return "missing";
   }
   const resolved = safeResolveRecord(resolve, rawParam, from);
   if (!resolved?.node) {
     return "missing";
   }
-  const hopDescription = getRefIntermediateHops(rawParam, resolved, { reverse: false }).find(
-    (hop) => typeof hop.node.description === "string",
-  )?.node.description;
+  const hopDescription = refSiblings
+    ? getRefIntermediateHops(rawParam, resolved, { reverse: false }).find(
+        (hop) => typeof hop.node.description === "string",
+      )?.node.description
+    : undefined;
   const referenced = hasText(hopDescription ?? resolved.node.description);
   if (!referenced) {
     return "missing";
@@ -88,8 +98,9 @@ export function hasParameterDescription(
   rawParam: unknown,
   resolve: ResolverFn,
   from?: string,
+  refSiblings = true,
 ): boolean {
-  return parameterDescriptionState(rawParam, resolve, from) === "described";
+  return parameterDescriptionState(rawParam, resolve, from, refSiblings) === "described";
 }
 
 type RefHop = ReturnType<typeof getRefIntermediateHops>[number];
@@ -103,25 +114,32 @@ function hopHasDescription(hop: RefHop, resolve: ResolverFn, seen: Set<UnknownRe
   }
   seen.add(hop.node);
   const from = hop.location?.source?.absoluteRef;
-  return hop.node.allOf.some((branch) => hasSchemaDescription(branch, resolve, from, seen));
+  return hop.node.allOf.some((branch) => hasSchemaDescription(branch, resolve, from, true, seen));
 }
 
 export function hasSchemaDescription(
   schema: unknown,
   resolve: ResolverFn,
   from?: string,
+  refSiblings = true,
   seen: Set<UnknownRecord> = new Set(),
 ): boolean {
   return someSchemaBranch(
     schema,
     resolve,
     from,
-    (node, resolved) =>
-      hasText(node.description) ||
-      (resolved !== null &&
-        getRefIntermediateHops(node, resolved).some((hop) =>
-          hopHasDescription(hop, resolve, seen),
-        )),
+    (node, resolved) => {
+      if (!refSiblings && typeof node.$ref === "string") {
+        return false;
+      }
+      return (
+        hasText(node.description) ||
+        (resolved !== null &&
+          getRefIntermediateHops(node, resolved).some((hop) =>
+            hopHasDescription(hop, resolve, seen),
+          ))
+      );
+    },
     { combinators: ["allOf"] },
   );
 }
@@ -142,12 +160,15 @@ function describeParameter(
   param: ResolvedOperationParameter,
   pathTemplate: string,
   method: string,
+  refSiblings: boolean,
 ): string {
   const subject = `${param.in} parameter "${param.name}"`;
   const fix =
     'Add a non-empty "description" that says what the value means to the caller (ADS-0008).';
   if (param.resolvedFromRef) {
-    return `Referenced ${subject} has no description. Add a non-empty "description" to the Parameter Object, or next to each "$ref" that uses it (ADS-0008).`;
+    return refSiblings
+      ? `Referenced ${subject} has no description. Add a non-empty "description" to the Parameter Object, or next to each "$ref" that uses it (ADS-0008).`
+      : `Referenced ${subject} has no description. Add a non-empty "description" to the Parameter Object; ${REF_SIBLINGS_IGNORED} (ADS-0008).`;
   }
   if (param.source === "path") {
     return `Path-level ${subject} on "${pathTemplate}" has no description. ${fix}`;
@@ -157,6 +178,7 @@ function describeParameter(
 
 const parameterDescriptionRule: RedoclyOas3Rule = createRootRule(
   ({ root, ctx, ignoreMatcher, reportOnce }) => {
+    const refSiblings = refSiblingsApply(root);
     for (const entry of iterateRootPathItems(root, ctx)) {
       for (const method of HTTP_METHODS) {
         if (
@@ -170,6 +192,7 @@ const parameterDescriptionRule: RedoclyOas3Rule = createRootRule(
             param.rawNode,
             ctx.resolve,
             param.usageLocation.source?.absoluteRef,
+            refSiblings,
           );
           if (state === "described") {
             continue;
@@ -185,7 +208,7 @@ const parameterDescriptionRule: RedoclyOas3Rule = createRootRule(
           reportOnce(
             `${param.in}:${param.name}`,
             param.resolvedFromRef ? param.resolvedLocation : param.usageLocation,
-            describeParameter(param, entry.pathTemplate, method),
+            describeParameter(param, entry.pathTemplate, method, refSiblings),
           );
         }
       }
@@ -203,18 +226,28 @@ const declarationSignature = (variant: FlattenedObjectVariant): string =>
     ]),
   );
 
-function isUndescribedRequestField(prop: TrackedProperty, resolve: ResolverFn): boolean {
+function isUndescribedRequestField(
+  prop: TrackedProperty,
+  resolve: ResolverFn,
+  refSiblings: boolean,
+): boolean {
   if (prop.fragments.some((frag) => frag.node === false)) {
     return false;
   }
   if (isTrackedPropertyReadOnly(prop, resolve)) {
     return false;
   }
-  return !prop.fragments.some((frag) => hasSchemaDescription(frag.node, resolve, frag.from));
+  return !prop.fragments.some((frag) =>
+    hasSchemaDescription(frag.node, resolve, frag.from, refSiblings),
+  );
 }
 
 const requestBodyPropertyDescriptionRule: RedoclyOas3Rule = createRootRule(
   ({ root, ctx, ignoreMatcher, reportOnce }) => {
+    const refSiblings = refSiblingsApply(root);
+    const fieldFix = refSiblings
+      ? 'Add a non-empty "description" to the property, next to its "$ref", or on the schema it references (ADS-0008).'
+      : `Add a non-empty "description" to the property or on the schema it references; ${REF_SIBLINGS_IGNORED} (ADS-0008).`;
     for (const entry of iterateRootPathItems(root, ctx)) {
       const { pathTemplate } = entry;
       for (const method of HTTP_METHODS) {
@@ -246,7 +279,7 @@ const requestBodyPropertyDescriptionRule: RedoclyOas3Rule = createRootRule(
           }
           for (const variant of variants) {
             for (const prop of variant.properties.values()) {
-              if (!isUndescribedRequestField(prop, ctx.resolve)) {
+              if (!isUndescribedRequestField(prop, ctx.resolve, refSiblings)) {
                 continue;
               }
               const location = prop.location?.key() ?? media.schemaLocation;
@@ -264,7 +297,7 @@ const requestBodyPropertyDescriptionRule: RedoclyOas3Rule = createRootRule(
               reportOnce(
                 "request-body-property",
                 location,
-                `${subject} has no description. Add a non-empty "description" to the property, next to its "$ref", or on the schema it references (ADS-0008).`,
+                `${subject} has no description. ${fieldFix}`,
               );
             }
           }
