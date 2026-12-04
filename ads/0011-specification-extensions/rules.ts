@@ -3,7 +3,12 @@ import {
   extractPointerContext,
   isPointerContextIgnored,
 } from "../../src/ignore.js";
-import { isRecord, safeResolveRecord, type UnknownRecord } from "../../src/schema-utils.js";
+import {
+  getRefIntermediateHops,
+  isRecord,
+  safeResolveRecord,
+  type UnknownRecord,
+} from "../../src/schema-utils.js";
 import type {
   AdsRuleMetadata,
   AdsStandardMetadata,
@@ -109,6 +114,26 @@ interface ExtensionHost {
 
 type HostReporter = (location: RedoclyLocation, message: string) => void;
 
+function resolveRefTarget(
+  node: UnknownRecord,
+  resolve: RedoclyUserContext["resolve"],
+  from: string | undefined,
+): UnknownRecord | undefined {
+  const resolved = safeResolveRecord(resolve, node, from);
+  if (!resolved?.node) {
+    return undefined;
+  }
+  const merged: UnknownRecord = { ...resolved.node };
+  for (const hop of getRefIntermediateHops(node, resolved, { reverse: true })) {
+    for (const [key, value] of Object.entries(hop.node)) {
+      if (key !== "$ref") {
+        merged[key] = value;
+      }
+    }
+  }
+  return merged;
+}
+
 function createExtensionHostRule(
   check: (host: ExtensionHost, report: HostReporter) => void,
 ): RedoclyOas3Rule {
@@ -167,13 +192,13 @@ function createExtensionHostRule(
           if (Object.keys(fields).length === 0) {
             return;
           }
-          const target = safeResolveRecord(ctx.resolve, node, ctx.location.source?.absoluteRef);
+          const target = resolveRefTarget(node, ctx.resolve, ctx.location.source?.absoluteRef);
           check(
             {
               fields,
               location: ctx.location,
               typeName: type.name,
-              ...(target?.node ? { refTarget: target.node } : {}),
+              ...(target ? { refTarget: target } : {}),
             },
             reporterFor(ctx),
           );

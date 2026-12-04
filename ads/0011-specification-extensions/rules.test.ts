@@ -933,6 +933,61 @@ describe("ADS-0011 end-to-end Redocly CLI enforcement: union discriminator", () 
     );
   });
 
+  it("merges fields beside intermediate $ref hops into the union and its discriminator", async () => {
+    const problems = await lintAds0011(
+      openApi({
+        components: {
+          schemas: {
+            ...branchSchemas,
+            Base: { oneOf: branches },
+            Tagged: { ...schemaRef("Base"), discriminator: { propertyName: "type" } },
+            UsesTagged: { ...schemaRef("Tagged"), ...unionExtension("type") },
+            Plain: { type: "object" },
+            UnionHop: { ...schemaRef("Plain"), oneOf: branches },
+            UsesUnionHop: { ...schemaRef("UnionHop"), ...unionExtension("type") },
+          },
+        },
+      }),
+    );
+    expect(
+      problems.filter((problem) => problem.rule === UNION_RULE).map((problem) => problem.pointer),
+    ).toEqual([
+      pointer("components", "schemas", "UsesUnionHop", "x-photon-union", "discriminator"),
+    ]);
+  });
+
+  it("still checks a schema that an extension value references or shares through a YAML alias", async () => {
+    const thing = ["components", "schemas", "Thing"];
+    const thingSchema = {
+      type: "object",
+      properties: {
+        code: { type: "string", "x-internal": true },
+        target: { oneOf: branches, ...unionExtension("type") },
+      },
+    };
+    const expected = [
+      [NAME_RULE, pointer(...thing, "properties", "code", "x-internal")],
+      [UNION_RULE, pointer(...thing, "properties", "target", "x-photon-union", "discriminator")],
+    ].sort();
+    for (const snapshot of [schemaRef("Thing"), thingSchema]) {
+      const problems = await lintAds0011(
+        openApi({
+          paths: {
+            "/v1/things": {
+              get: {
+                operationId: "listThings",
+                "x-photon-snapshot": snapshot,
+                responses: { "200": okResponse(schemaRef("Thing")) },
+              },
+            },
+          },
+          components: { schemas: { ...branchSchemas, Thing: thingSchema } },
+        }),
+      );
+      expect(problems.map((problem) => [problem.rule, problem.pointer]).sort()).toEqual(expected);
+    }
+  });
+
   it("supports ignore entries by schema and by path and method", async () => {
     const document = openApi({
       paths: {
