@@ -11,10 +11,12 @@ import {
   isRecord,
   isTrackedPropertyReadOnly,
   locationKey,
+  MAX_OBJECT_VARIANTS,
   type ResolverFn,
   safeResolveRecord,
   someSchemaBranch,
   type TrackedProperty,
+  type UnknownRecord,
 } from "../../src/schema-utils.js";
 import {
   collectFlattenedObjectVariants,
@@ -51,28 +53,65 @@ export function hasText(value: unknown): boolean {
   return typeof value === "string" && value.trim().length > 0;
 }
 
+export type ParameterDescriptionState = "described" | "missing" | "blank-override";
+
+export function parameterDescriptionState(
+  rawParam: unknown,
+  resolve: ResolverFn,
+  from?: string,
+): ParameterDescriptionState {
+  if (!isRecord(rawParam)) {
+    return "missing";
+  }
+  const own = rawParam.description;
+  if (hasText(own)) {
+    return "described";
+  }
+  if (typeof own === "string" && typeof rawParam.$ref !== "string") {
+    return "missing";
+  }
+  const resolved = safeResolveRecord(resolve, rawParam, from);
+  if (!resolved?.node) {
+    return "missing";
+  }
+  const hopDescription = getRefIntermediateHops(rawParam, resolved, { reverse: false }).find(
+    (hop) => typeof hop.node.description === "string",
+  )?.node.description;
+  const referenced = hasText(hopDescription ?? resolved.node.description);
+  if (!referenced) {
+    return "missing";
+  }
+  return typeof own === "string" ? "blank-override" : "described";
+}
+
 export function hasParameterDescription(
   rawParam: unknown,
   resolve: ResolverFn,
   from?: string,
 ): boolean {
-  if (!isRecord(rawParam)) {
-    return false;
-  }
-  if (hasText(rawParam.description)) {
-    return true;
-  }
-  const resolved = safeResolveRecord(resolve, rawParam, from);
-  if (!resolved?.node) {
-    return false;
-  }
-  return (
-    hasText(resolved.node.description) ||
-    getRefIntermediateHops(rawParam, resolved).some((hop) => hasText(hop.node.description))
-  );
+  return parameterDescriptionState(rawParam, resolve, from) === "described";
 }
 
-export function hasSchemaDescription(schema: unknown, resolve: ResolverFn, from?: string): boolean {
+type RefHop = ReturnType<typeof getRefIntermediateHops>[number];
+
+function hopHasDescription(hop: RefHop, resolve: ResolverFn, seen: Set<UnknownRecord>): boolean {
+  if (hasText(hop.node.description)) {
+    return true;
+  }
+  if (!Array.isArray(hop.node.allOf) || seen.has(hop.node)) {
+    return false;
+  }
+  seen.add(hop.node);
+  const from = hop.location?.source?.absoluteRef;
+  return hop.node.allOf.some((branch) => hasSchemaDescription(branch, resolve, from, seen));
+}
+
+export function hasSchemaDescription(
+  schema: unknown,
+  resolve: ResolverFn,
+  from?: string,
+  seen: Set<UnknownRecord> = new Set(),
+): boolean {
   return someSchemaBranch(
     schema,
     resolve,
@@ -80,9 +119,23 @@ export function hasSchemaDescription(schema: unknown, resolve: ResolverFn, from?
     (node, resolved) =>
       hasText(node.description) ||
       (resolved !== null &&
-        getRefIntermediateHops(node, resolved).some((hop) => hasText(hop.node.description))),
+        getRefIntermediateHops(node, resolved).some((hop) =>
+          hopHasDescription(hop, resolve, seen),
+        )),
     { combinators: ["allOf"] },
   );
+}
+
+function describeBlankOverride(
+  param: ResolvedOperationParameter,
+  pathTemplate: string,
+  method: string,
+): string {
+  const where =
+    param.source === "path"
+      ? `Path-level ${param.in} parameter "${param.name}" on "${pathTemplate}"`
+      : `${method.toUpperCase()} "${pathTemplate}" ${param.in} parameter "${param.name}"`;
+  return `${where} sets an empty "description" next to its "$ref", which overrides the referenced description. Remove the empty "description" or give it text (ADS-0008).`;
 }
 
 function describeParameter(
@@ -113,13 +166,20 @@ const parameterDescriptionRule: RedoclyOas3Rule = createRootRule(
           continue;
         }
         for (const param of resolveOperationParameters(entry, method, ctx.resolve)) {
-          if (
-            hasParameterDescription(
-              param.rawNode,
-              ctx.resolve,
-              param.usageLocation.source?.absoluteRef,
-            )
-          ) {
+          const state = parameterDescriptionState(
+            param.rawNode,
+            ctx.resolve,
+            param.usageLocation.source?.absoluteRef,
+          );
+          if (state === "described") {
+            continue;
+          }
+          if (state === "blank-override") {
+            reportOnce(
+              `${param.in}:${param.name}:blank-override`,
+              param.usageLocation,
+              describeBlankOverride(param, entry.pathTemplate, method),
+            );
             continue;
           }
           reportOnce(
@@ -171,12 +231,19 @@ const requestBodyPropertyDescriptionRule: RedoclyOas3Rule = createRootRule(
           if (media.schema === undefined) {
             continue;
           }
-          const { variants } = collectFlattenedObjectVariants(
+          const { variants, truncated } = collectFlattenedObjectVariants(
             media.schema,
             ctx.resolve,
             media.schemaLocation,
             { variantSignature: declarationSignature },
           );
+          if (truncated) {
+            reportOnce(
+              "variant-cap-exceeded",
+              media.schemaLocation,
+              `${method.toUpperCase()} "${pathTemplate}" request body (${media.mediaType}) exceeds the ${MAX_OBJECT_VARIANTS}-variant union analysis cap, so its fields could not all be checked. Simplify the schema, or review its field descriptions and record an "ignore" entry with a reason (ADS-0008).`,
+            );
+          }
           for (const variant of variants) {
             for (const prop of variant.properties.values()) {
               if (!isUndescribedRequestField(prop, ctx.resolve)) {

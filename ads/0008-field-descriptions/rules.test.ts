@@ -11,6 +11,7 @@ import {
   hasParameterDescription,
   hasSchemaDescription,
   hasText,
+  parameterDescriptionState,
 } from "./rules.js";
 
 const REPO_ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
@@ -188,6 +189,13 @@ describe("ADS-0008 unit helpers", () => {
     expect(hasParameterDescription({ ...parameterRef("Bare"), description: " " }, resolve)).toBe(
       false,
     );
+    expect(
+      hasParameterDescription({ ...parameterRef("Described"), description: "" }, resolve),
+    ).toBe(false);
+    expect(
+      parameterDescriptionState({ ...parameterRef("Described"), description: " " }, resolve),
+    ).toBe("blank-override");
+    expect(parameterDescriptionState(param("q", "query", ""), resolve)).toBe("missing");
     expect(hasParameterDescription(parameterRef("Missing"), resolve)).toBe(false);
     expect(hasParameterDescription(null, resolve)).toBe(false);
   });
@@ -566,6 +574,70 @@ describe("ADS-0008 end-to-end Redocly CLI enforcement", () => {
       propertyAt(
         "#/paths/~1v1~1modern/post/requestBody/content/application~1json/schema/allOf/1/properties/label",
       ),
+    ]);
+  });
+
+  it("reports an empty description next to a $ref at the usage, even when the component has one", async () => {
+    const problems = await lintProblems(
+      {
+        "/v1/things": {
+          get: op("listThings", {
+            parameters: [{ ...parameterRef("PageSize"), description: " " }],
+          }),
+        },
+        "/v1/widgets": { get: op("listWidgets", { parameters: [parameterRef("PageSize")] }) },
+      },
+      {
+        parameters: { PageSize: param("pageSize", "query", "Maximum number of items to return.") },
+      },
+    );
+    expect(problems).toEqual([
+      {
+        rule: PARAMETER_RULE,
+        pointer: "#/paths/~1v1~1things/get/parameters/0",
+        message:
+          'GET "/v1/things" query parameter "pageSize" sets an empty "description" next to its "$ref", which overrides the referenced description. Remove the empty "description" or give it text (ADS-0008).',
+      },
+    ]);
+  });
+
+  it("finds a description in an allOf beside an intermediate $ref", async () => {
+    const findings = await lintAds0008(
+      {
+        "/v1/things": {
+          post: op("createThing", { requestBody: jsonBody(schemaRef("ThingInput")) }),
+        },
+      },
+      {
+        schemas: {
+          ThingInput: {
+            type: "object",
+            properties: { code: schemaRef("ThingCode"), label: schemaRef("BareCode") },
+          },
+          ThingCode: { $ref: "#/components/schemas/Code", allOf: [{ description: "Short code." }] },
+          BareCode: { $ref: "#/components/schemas/Code", allOf: [{ minLength: 1 }] },
+          Code: { type: "string" },
+        },
+      },
+    );
+    expect(findings).toEqual([propertyAt("#/components/schemas/ThingInput/properties/label")]);
+  });
+
+  it("reports a request body whose object variants exceed the analysis cap", async () => {
+    const branches = Array.from({ length: 257 }, (_, index) => ({
+      type: "object",
+      properties: { [`field${index}`]: { type: "string", description: "A described field." } },
+    }));
+    const problems = await lintProblems({
+      "/v1/things": { post: op("createThing", { requestBody: jsonBody({ anyOf: branches }) }) },
+    });
+    expect(problems).toEqual([
+      {
+        rule: PROPERTY_RULE,
+        pointer: "#/paths/~1v1~1things/post/requestBody/content/application~1json/schema",
+        message:
+          'POST "/v1/things" request body (application/json) exceeds the 256-variant union analysis cap, so its fields could not all be checked. Simplify the schema, or review its field descriptions and record an "ignore" entry with a reason (ADS-0008).',
+      },
     ]);
   });
 
