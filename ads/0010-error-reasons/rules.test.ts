@@ -579,6 +579,50 @@ describe("ADS-0010 end-to-end Redocly CLI enforcement", () => {
     ]);
   });
 
+  it("keeps a problem shared with an ignored schema, and pins a code only from string-only values", async () => {
+    const components = {
+      schemas: {
+        BaseEntitlementProblem: problem(
+          { type: "string", const: "ENTITLEMENT_REQUIRED" },
+          { reason: { type: "string" } },
+        ),
+        LegacyProblem: { allOf: [schemaRef("BaseEntitlementProblem")] },
+        CurrentProblem: { allOf: [schemaRef("BaseEntitlementProblem")] },
+        MixedCodeProblem: problem({
+          type: ["string", "integer"],
+          enum: ["PROMOTION_CODE_REJECTED", 42],
+        }),
+      },
+    };
+    const paths = {
+      "/v1/projects/{projectId}/numbers": {
+        post: op("buyNumber", {
+          "402": problemResponse({
+            oneOf: [schemaRef("LegacyProblem"), schemaRef("CurrentProblem")],
+          }),
+          "409": problemResponse(schemaRef("MixedCodeProblem")),
+        }),
+      },
+    };
+    const config = await writeRedoclyConfig({
+      "photon-ads/ads-0010-problem-reason": {
+        severity: "warn",
+        codes: LISTED_CODES,
+        ignore: [{ schema: "LegacyProblem", reason: "Existing problem pending migration" }],
+      },
+      "photon-ads/ads-0010-reason-shape": {
+        severity: "warn",
+        ignore: [{ schema: "LegacyProblem", reason: "Existing problem pending migration" }],
+      },
+    });
+    const findings = await lintAds0010(paths, components, config);
+    expect(findings.map(({ rule, pointer }) => `${rule} ${pointer}`)).toEqual([
+      "ads-0010-problem-reason #/components/schemas/BaseEntitlementProblem/properties/reason",
+      "ads-0010-reason-shape #/components/schemas/BaseEntitlementProblem/properties/reason",
+      "ads-0010-reason-shape #/components/schemas/BaseEntitlementProblem/properties/reason",
+    ]);
+  });
+
   it("requires a code beside reason, including in inline problems", async () => {
     const paths = {
       "/v1/projects/{projectId}/plan": {

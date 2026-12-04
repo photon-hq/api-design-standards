@@ -68,6 +68,7 @@ const PROBLEM_VARIANT_OPTIONS: FlattenedVariantOptions = {
   variantSignature: (variant, resolve) =>
     JSON.stringify([
       buildFlattenedVariantSignature(variant, resolve),
+      [...variant.schemaNames].sort(),
       [...variant.properties.entries()]
         .map(([name, prop]) => [name, prop.fragments.map(fragmentId).sort()] as const)
         .sort(([a], [b]) => a.localeCompare(b)),
@@ -179,7 +180,10 @@ function pinnedCode(
     return null;
   }
   const literals = propertyStringLiterals(prop, resolve);
-  const [code] = literals.kind === "values" && literals.values.size === 1 ? literals.values : [];
+  const [code] =
+    literals.kind === "values" && !literals.hasNonString && literals.values.size === 1
+      ? literals.values
+      : [];
   if (code === undefined) {
     return null;
   }
