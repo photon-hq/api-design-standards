@@ -237,7 +237,7 @@ export const ads0009BehaviorReview = operationRule((entry, ctx) => {
       ctx,
       entry,
       at(entry, BEHAVIOR_EXTENSION, "destructive"),
-      'sets "destructive: false", but a DELETE removes existing state. Set "destructive: true", or add an ignore entry whose reason says why the operation only adds',
+      'sets "destructive: false", but a DELETE removes existing state. Set "destructive: true", or add an ignore entry whose reason says why the operation changes no stored state',
     );
   }
   if (
