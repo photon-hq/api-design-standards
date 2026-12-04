@@ -23,7 +23,12 @@ import {
   type FlattenedObjectVariant,
   schemaNodeIdentity,
 } from "../../src/schema-variants.js";
-import type { AdsRuleMetadata, AdsStandardMetadata, RedoclyOas3Rule } from "../../src/types.js";
+import type {
+  AdsRuleMetadata,
+  AdsStandardMetadata,
+  RedoclyLocation,
+  RedoclyOas3Rule,
+} from "../../src/types.js";
 import { PLUGIN_ID } from "../0001-resource-identifiers/rules.js";
 
 const errorRule = (name: string, summary: string): AdsRuleMetadata => ({
@@ -61,37 +66,55 @@ const REF_SIBLINGS_IGNORED = 'OpenAPI 3.0 ignores a "description" next to a "$re
 
 export type ParameterDescriptionState = "described" | "missing" | "blank-override";
 
+interface ParameterDescriptionResult {
+  readonly state: ParameterDescriptionState;
+  readonly blankHop?: { readonly location?: RedoclyLocation };
+}
+
+function inspectParameterDescription(
+  rawParam: unknown,
+  resolve: ResolverFn,
+  from: string | undefined,
+  refSiblings: boolean,
+): ParameterDescriptionResult {
+  if (!isRecord(rawParam)) {
+    return { state: "missing" };
+  }
+  const isRef = typeof rawParam.$ref === "string";
+  const own = isRef && !refSiblings ? undefined : rawParam.description;
+  if (hasText(own)) {
+    return { state: "described" };
+  }
+  if (typeof own === "string" && !isRef) {
+    return { state: "missing" };
+  }
+  const resolved = safeResolveRecord(resolve, rawParam, from);
+  if (!resolved?.node) {
+    return { state: "missing" };
+  }
+  const hops = refSiblings ? getRefIntermediateHops(rawParam, resolved, { reverse: false }) : [];
+  const nearest = hops.find((hop) => typeof hop.node.description === "string");
+  if (hasText(nearest ? nearest.node.description : resolved.node.description)) {
+    return { state: typeof own === "string" ? "blank-override" : "described" };
+  }
+  const describedBelow =
+    hops.some((hop) => hasText(hop.node.description)) || hasText(resolved.node.description);
+  if (!describedBelow) {
+    return { state: "missing" };
+  }
+  if (typeof own === "string") {
+    return { state: "blank-override" };
+  }
+  return nearest ? { state: "blank-override", blankHop: nearest } : { state: "missing" };
+}
+
 export function parameterDescriptionState(
   rawParam: unknown,
   resolve: ResolverFn,
   from?: string,
   refSiblings = true,
 ): ParameterDescriptionState {
-  if (!isRecord(rawParam)) {
-    return "missing";
-  }
-  const isRef = typeof rawParam.$ref === "string";
-  const own = isRef && !refSiblings ? undefined : rawParam.description;
-  if (hasText(own)) {
-    return "described";
-  }
-  if (typeof own === "string" && !isRef) {
-    return "missing";
-  }
-  const resolved = safeResolveRecord(resolve, rawParam, from);
-  if (!resolved?.node) {
-    return "missing";
-  }
-  const hopDescription = refSiblings
-    ? getRefIntermediateHops(rawParam, resolved, { reverse: false }).find(
-        (hop) => typeof hop.node.description === "string",
-      )?.node.description
-    : undefined;
-  const referenced = hasText(hopDescription ?? resolved.node.description);
-  if (!referenced) {
-    return "missing";
-  }
-  return typeof own === "string" ? "blank-override" : "described";
+  return inspectParameterDescription(rawParam, resolve, from, refSiblings).state;
 }
 
 export function hasParameterDescription(
@@ -188,13 +211,22 @@ const parameterDescriptionRule: RedoclyOas3Rule = createRootRule(
           continue;
         }
         for (const param of resolveOperationParameters(entry, method, ctx.resolve)) {
-          const state = parameterDescriptionState(
+          const { state, blankHop } = inspectParameterDescription(
             param.rawNode,
             ctx.resolve,
             param.usageLocation.source?.absoluteRef,
             refSiblings,
           );
           if (state === "described") {
+            continue;
+          }
+          if (blankHop) {
+            const location = blankHop.location ?? param.usageLocation;
+            reportOnce(
+              `${param.in}:${param.name}:blank-override:${locationKey(location)}`,
+              location,
+              `Referenced ${param.in} parameter "${param.name}" sets an empty "description" next to its "$ref", which overrides the referenced description. Remove the empty "description" or give it text (ADS-0008).`,
+            );
             continue;
           }
           if (state === "blank-override") {

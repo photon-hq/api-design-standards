@@ -634,6 +634,41 @@ describe("ADS-0008 end-to-end Redocly CLI enforcement", () => {
     ]);
   });
 
+  it("reports an empty description on an intermediate $ref at that reference, not at the described component", async () => {
+    const components = {
+      parameters: {
+        PageSize: param("pageSize", "query", "Maximum number of items to return."),
+        Limit: { ...parameterRef("PageSize"), description: "" },
+        DescribedLimit: { ...parameterRef("PageSize"), description: "Items per page." },
+      },
+    };
+    const paths = {
+      "/v1/things": {
+        get: op("listThings", { parameters: [parameterRef("Limit")] }),
+      },
+      "/v1/widgets": {
+        get: op("listWidgets", { parameters: [parameterRef("DescribedLimit")] }),
+      },
+      "/v1/gadgets": {
+        get: op("listGadgets", { parameters: [{ ...parameterRef("Limit"), description: " " }] }),
+      },
+    };
+    expect(await lintProblems(paths, components)).toEqual([
+      {
+        rule: PARAMETER_RULE,
+        pointer: "#/components/parameters/Limit",
+        message:
+          'Referenced query parameter "pageSize" sets an empty "description" next to its "$ref", which overrides the referenced description. Remove the empty "description" or give it text (ADS-0008).',
+      },
+      {
+        rule: PARAMETER_RULE,
+        pointer: "#/paths/~1v1~1gadgets/get/parameters/0",
+        message:
+          'GET "/v1/gadgets" query parameter "pageSize" sets an empty "description" next to its "$ref", which overrides the referenced description. Remove the empty "description" or give it text (ADS-0008).',
+      },
+    ]);
+  });
+
   it("finds a description in an allOf beside an intermediate $ref", async () => {
     const findings = await lintAds0008(
       {
