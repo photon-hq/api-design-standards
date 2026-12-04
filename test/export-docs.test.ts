@@ -604,6 +604,89 @@ describe("docs-reference export", () => {
     }
   });
 
+  it("exports ADS-0009 cleanly with Mintlify MDX safety and stripped Lint Rules when promoted to Approved", async () => {
+    const fixtureRoot = await createTempRepoFixture();
+    process.env.GITHUB_SHA = "d".repeat(40);
+    try {
+      const ads0009Path = resolve(fixtureRoot, "ads/0009-operation-behavior/index.md");
+      const draftContent = await readFile(ads0009Path, "utf8");
+      expect(draftContent).toContain('status: "Draft"');
+      expect(
+        (await buildDocsReference(fixtureRoot)).standards.map((standard) => standard.slug),
+      ).not.toContain("ads-0009");
+      await writeFile(
+        ads0009Path,
+        draftContent
+          .replace('status: "Draft"', 'status: "Approved"')
+          .replace("- **Status**: Draft", "- **Status**: Approved"),
+        "utf8",
+      );
+
+      const exported = await buildDocsReference(fixtureRoot);
+      expect(exported.standards.map((standard) => standard.slug)).toEqual([
+        "ads-0001",
+        "ads-0002",
+        "ads-0003",
+        "ads-0004",
+        "ads-0005",
+        "ads-0006",
+        "ads-0007",
+        "ads-0009",
+      ]);
+
+      const ads0009 = exported.standards[7];
+      expect(ads0009?.ads).toBe("0009");
+      expect(ads0009?.folder).toBe("0009-operation-behavior");
+      expect(ads0009?.title).toBe("ADS-0009: Operation Behavior Marks");
+      expect(ads0009?.sidebarTitle).toBe("ADS-0009 · Operation Behavior");
+      expect(ads0009?.status).toBe("Approved");
+      expect(ads0009?.updated).toBe("2026-12-04");
+      expect(ads0009?.rules).toEqual([
+        {
+          id: "photon-ads/ads-0009-behavior-declared",
+          severity: "error",
+          summary:
+            "Every operation under `paths` must declare `x-photon-behavior` as an object with exactly the four boolean marks `readOnly`, `destructive`, `idempotent`, and `openWorld`.",
+        },
+        {
+          id: "photon-ads/ads-0009-mcp-extension",
+          severity: "error",
+          summary:
+            "`x-photon-mcp` must be an object whose only key is the boolean `enabled`. Behavior marks belong in `x-photon-behavior`.",
+        },
+        {
+          id: "photon-ads/ads-0009-behavior-method",
+          severity: "error",
+          summary:
+            "Behavior marks must agree with the HTTP method: a `GET` or `HEAD` is `readOnly: true` and `idempotent: true`, `readOnly: true` never goes with `destructive: true`, and a `POST` or `PATCH` with `readOnly: false` and `idempotent: true` declares `Idempotency-Key`.",
+        },
+        {
+          id: "photon-ads/ads-0009-behavior-review",
+          severity: "warn",
+          summary:
+            "Flags a `DELETE` that is not `destructive: true`, and a `PUT` or `DELETE` that is not `idempotent: true`, for the code owners to review.",
+        },
+      ]);
+      expect(ads0009?.body).not.toMatch(/^---/);
+      expect(ads0009?.body).not.toMatch(/^#\s+/);
+      expect(ads0009?.body).toContain("## References");
+      expect(ads0009?.body).toContain("## Normative Rules");
+      expect(ads0009?.body).toContain("## Examples");
+      expect(ads0009?.body).toContain("## Changelog");
+      expect(ads0009?.body).toContain("Drafted as `ADS-0009`.");
+      expect(ads0009?.body).not.toMatch(/^##\s+(?:Deterministic\s+)?Lint\s+Rules\b/im);
+      expect(() =>
+        validateMintlifyMdxSafety("ads/0009-operation-behavior/index.md", ads0009?.body ?? ""),
+      ).not.toThrow();
+      for (const pattern of FORBIDDEN_DOCS_PATTERNS) {
+        expect(ads0009?.description).not.toMatch(pattern);
+        expect(ads0009?.body).not.toMatch(pattern);
+      }
+    } finally {
+      await rm(fixtureRoot, { recursive: true, force: true });
+    }
+  });
+
   it("rejects export when no Approved standard exists", async () => {
     const fixtureRoot = await createTempRepoFixture();
     process.env.GITHUB_SHA = "b".repeat(40);

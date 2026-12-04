@@ -452,6 +452,12 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
             { name: "projectId", in: "path", required: true, schema: { type: "string" } },
           ],
           post: {
+            "x-photon-behavior": {
+              readOnly: false,
+              destructive: true,
+              idempotent: false,
+              openWorld: false,
+            },
             operationId: "startPlanChange",
             summary: "Start plan change",
             responses: {
@@ -498,6 +504,12 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
             { name: "operationId", in: "path", required: true, schema: { type: "string" } },
           ],
           get: {
+            "x-photon-behavior": {
+              readOnly: true,
+              destructive: false,
+              idempotent: true,
+              openWorld: false,
+            },
             operationId: "getOperation",
             summary: "Get operation",
             responses: {
@@ -519,6 +531,12 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
             { name: "operationId", in: "path", required: true, schema: { type: "string" } },
           ],
           post: {
+            "x-photon-behavior": {
+              readOnly: false,
+              destructive: true,
+              idempotent: false,
+              openWorld: false,
+            },
             operationId: "cancelOperation",
             summary: "Cancel operation",
             responses: {
@@ -539,6 +557,12 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
             { name: "organizationId", in: "path", required: true, schema: { type: "string" } },
           ],
           post: {
+            "x-photon-behavior": {
+              readOnly: false,
+              destructive: false,
+              idempotent: false,
+              openWorld: false,
+            },
             operationId: "startMinimalSubsetOp",
             summary: "Start minimal 3-state operation omitting running/requires_action/cancelled",
             responses: {
@@ -555,6 +579,12 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
             { name: "operationId", in: "path", required: true, schema: { type: "string" } },
           ],
           get: {
+            "x-photon-behavior": {
+              readOnly: true,
+              destructive: false,
+              idempotent: true,
+              openWorld: false,
+            },
             operationId: "getDeletionOperation",
             summary:
               "Get deletion operation with allOf + oneOf base narrowing and empty succeeded outcome",
@@ -694,6 +724,12 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
             { name: "operationId", in: "path", required: true, schema: { type: "string" } },
           ],
           get: {
+            "x-photon-behavior": {
+              readOnly: true,
+              destructive: false,
+              idempotent: true,
+              openWorld: false,
+            },
             operationId: "getOas30Operation",
             summary: "Get OAS 3.0 operation",
             responses: {
@@ -786,6 +822,12 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
             { name: "organizationId", in: "path", required: true, schema: { type: "string" } },
           ],
           post: {
+            "x-photon-behavior": {
+              readOnly: false,
+              destructive: false,
+              idempotent: false,
+              openWorld: false,
+            },
             operationId: "createProject",
             summary: "Create a lifecycle-bearing project resource",
             responses: {
@@ -809,6 +851,12 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
             { name: "projectId", in: "path", required: true, schema: { type: "string" } },
           ],
           post: {
+            "x-photon-behavior": {
+              readOnly: false,
+              destructive: false,
+              idempotent: false,
+              openWorld: false,
+            },
             operationId: "createDomain",
             summary: "Create a lifecycle-bearing domain referencing an operationId foreign key",
             responses: {
@@ -829,6 +877,12 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
             { name: "projectId", in: "path", required: true, schema: { type: "string" } },
           ],
           post: {
+            "x-photon-behavior": {
+              readOnly: false,
+              destructive: true,
+              idempotent: false,
+              openWorld: true,
+            },
             operationId: "sendMessage",
             summary: "Fire-and-forget message send without Location",
             responses: {
@@ -859,6 +913,12 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
             { name: "projectId", in: "path", required: true, schema: { type: "string" } },
           ],
           post: {
+            "x-photon-behavior": {
+              readOnly: false,
+              destructive: false,
+              idempotent: false,
+              openWorld: true,
+            },
             operationId: "sendTypingIndicator",
             summary: "Fire-and-forget ephemeral signal",
             responses: {
@@ -885,6 +945,12 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
             { name: "projectId", in: "path", required: true, schema: { type: "string" } },
           ],
           post: {
+            "x-photon-behavior": {
+              readOnly: false,
+              destructive: false,
+              idempotent: false,
+              openWorld: false,
+            },
             operationId: "createCompositeExport",
             summary: "Multi-entity composite response allowed by ADS-0002",
             responses: {
@@ -1862,6 +1928,12 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
             { name: "operationId", in: "path", required: true, schema: { type: "string" } },
           ],
           get: {
+            "x-photon-behavior": {
+              readOnly: true,
+              destructive: false,
+              idempotent: true,
+              openWorld: false,
+            },
             operationId: "getCyclicOperation",
             summary: "Operation with cyclic nested metadata and nextAction nodes",
             responses: {
@@ -1937,6 +2009,12 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
         "/v1/projects/{projectId}/plan-changes": {
           parameters: [pathParam("projectId")],
           post: {
+            "x-photon-behavior": {
+              readOnly: false,
+              destructive: true,
+              idempotent: false,
+              openWorld: false,
+            },
             operationId: "startPlanChange",
             summary: "Start plan change",
             responses: {
@@ -1971,6 +2049,12 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
         "/v1/projects/{projectId}/operations/{operationId}": {
           parameters: [pathParam("projectId"), pathParam("operationId")],
           get: {
+            "x-photon-behavior": {
+              readOnly: true,
+              destructive: false,
+              idempotent: true,
+              openWorld: false,
+            },
             operationId: "getProjectOperation",
             summary: "Get project operation",
             responses: {
