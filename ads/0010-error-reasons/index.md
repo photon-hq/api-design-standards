@@ -40,7 +40,7 @@ A problem `code` names one kind of failure. A client can still need to know why 
 - The problem schema **MUST** declare `reason` as `type: string`, **MUST** list it in `required`, and **MUST NOT** make it nullable.
 - Each value **MUST** be stable and machine-readable, in lowercase `snake_case` that matches `^[a-z][a-z0-9_]*$`, with at most 63 characters.
 - The problem schema **MUST** document every value and the fix it calls for. Use an `enum` with a description of each value, or a string whose `description` lists the known values.
-- A `reason` without an `enum` **MUST NOT** accept an empty string. It declares `minLength: 1`.
+- A `reason` without an `enum` **MUST** declare `minLength: 1`, so that it never accepts an empty string.
 
 ### 3. `reason` refines `code`
 
@@ -223,7 +223,7 @@ The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) checks ADS-0
 | Rule ID | Default Severity | What it enforces |
 | --- | --- | --- |
 | `photon-ads/ads-0010-problem-reason` | `warn` | When a problem's `code` is a `const` or single-value `enum` listed in the rule's `codes` option, requires a top-level `reason` property that is listed in `required`. The `codes` option is empty by default, so the rule reports nothing until a service sets it. |
-| `photon-ads/ads-0010-reason-shape` | `warn` | For a problem that declares a top-level `reason`, requires `reason` in `required`, a non-nullable string, `enum` and `const` values that match `^[a-z][a-z0-9_]*$` with at most 63 characters, `minLength: 1` when the string has no `enum`, and a `code` property on the problem. It reports a `reason` without an `enum` when an empty string would validate against it, following `allOf`, `anyOf`, and `oneOf`, where exactly one branch must match. |
+| `photon-ads/ads-0010-reason-shape` | `warn` | For a problem that declares a top-level `reason`, requires `reason` in `required`, a non-nullable string, `enum` and `const` values that match `^[a-z][a-z0-9_]*$` with at most 63 characters, `minLength: 1` when the string has no `enum`, and a `code` property on the problem. A `reason` without an `enum` passes only when every `anyOf` and `oneOf` branch, directly or through `allOf`, declares a `minLength` of at least 1, a non-empty `const`, or an `enum` without an empty string. `pattern` and `format` do not count. |
 
 Set the list of codes that cover several fixes (rule 5) with the `codes` option:
 

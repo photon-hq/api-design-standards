@@ -580,6 +580,12 @@ describe("ADS-0010 end-to-end Redocly CLI enforcement", () => {
       },
       {
         rule: "ads-0010-reason-shape",
+        pointer: pointerOf("OneOfEmptyReasonProblem"),
+        message:
+          'Problem schema "OneOfEmptyReasonProblem" declares "reason" as a string without an "enum" and without "minLength: 1". Set "minLength: 1" (ADS-0010).',
+      },
+      {
+        rule: "ads-0010-reason-shape",
         pointer: pointerOf("OpenBadConstReasonProblem"),
         message:
           'Problem schema "OpenBadConstReasonProblem" declares "reason" with invalid values "Code-Expired". Each value must match ^[a-z][a-z0-9_]*$ and have at most 63 characters (ADS-0010).',
