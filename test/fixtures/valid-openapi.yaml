@@ -16,6 +16,11 @@ paths:
       operationId: listOrganizationProjects
       summary: List organization projects
       description: Lists projects belonging to an organization, paired with hoisted canonical GET /v1/projects/{projectId}.
+      x-photon-behavior:
+        readOnly: true
+        destructive: false
+        idempotent: true
+        openWorld: false
       parameters:
         - $ref: "#/components/parameters/PageSize"
         - $ref: "#/components/parameters/PageToken"
@@ -42,6 +47,11 @@ paths:
       operationId: createProject
       summary: Create a project
       description: Creates a new project inside an organization.
+      x-photon-behavior:
+        readOnly: false
+        destructive: false
+        idempotent: false
+        openWorld: false
       requestBody:
         required: true
         content:
@@ -74,6 +84,11 @@ paths:
       operationId: getProject
       summary: Get a project
       description: Retrieves a single project by identifier.
+      x-photon-behavior:
+        readOnly: true
+        destructive: false
+        idempotent: true
+        openWorld: false
       responses:
         "200":
           description: Project details.
@@ -91,6 +106,11 @@ paths:
       operationId: updateProject
       summary: Update a project
       description: Partially updates an existing project and returns the updated representation.
+      x-photon-behavior:
+        readOnly: false
+        destructive: true
+        idempotent: false
+        openWorld: false
       requestBody:
         required: true
         content:
@@ -114,6 +134,11 @@ paths:
       operationId: deleteProject
       summary: Delete a project
       description: Deletes an existing project.
+      x-photon-behavior:
+        readOnly: false
+        destructive: true
+        idempotent: true
+        openWorld: false
       responses:
         "204":
           description: Project deleted.
@@ -130,6 +155,11 @@ paths:
       operationId: getProjectUsage
       summary: Get project usage
       description: Retrieves aggregate usage totals for a project.
+      x-photon-behavior:
+        readOnly: true
+        destructive: false
+        idempotent: true
+        openWorld: false
       responses:
         "200":
           description: Usage summary.
@@ -150,6 +180,11 @@ paths:
       operationId: listApiKeys
       summary: List project API keys
       description: Lists API keys belonging to a project.
+      x-photon-behavior:
+        readOnly: true
+        destructive: false
+        idempotent: true
+        openWorld: false
       responses:
         "200":
           description: Collection of project API keys.
@@ -167,6 +202,11 @@ paths:
       operationId: createApiKey
       summary: Create a project API key
       description: Creates a new API key and returns it flat with its one-time secret.
+      x-photon-behavior:
+        readOnly: false
+        destructive: false
+        idempotent: false
+        openWorld: false
       requestBody:
         required: true
         content:
@@ -199,6 +239,11 @@ paths:
       operationId: getApiKey
       summary: Get an API key
       description: Retrieves metadata for a single project API key.
+      x-photon-behavior:
+        readOnly: true
+        destructive: false
+        idempotent: true
+        openWorld: false
       responses:
         "200":
           description: API key details.
@@ -225,6 +270,11 @@ paths:
       operationId: revokeApiKey
       summary: Revoke an API key
       description: Revokes an active project API key.
+      x-photon-behavior:
+        readOnly: false
+        destructive: true
+        idempotent: false
+        openWorld: false
       responses:
         "200":
           description: Revoked API key.
@@ -245,6 +295,11 @@ paths:
       operationId: listWebhooks
       summary: List project webhooks
       description: Lists webhook endpoints configured for a project.
+      x-photon-behavior:
+        readOnly: true
+        destructive: false
+        idempotent: true
+        openWorld: false
       parameters:
         - $ref: "#/components/parameters/PageSize"
         - $ref: "#/components/parameters/PageToken"
@@ -271,6 +326,11 @@ paths:
       operationId: createWebhook
       summary: Create a project webhook
       description: Creates a new webhook endpoint for a project.
+      x-photon-behavior:
+        readOnly: false
+        destructive: false
+        idempotent: false
+        openWorld: false
       requestBody:
         required: true
         content:
@@ -304,6 +364,11 @@ paths:
       operationId: getWebhook
       summary: Get a project webhook
       description: Retrieves a single webhook endpoint by identifier.
+      x-photon-behavior:
+        readOnly: true
+        destructive: false
+        idempotent: true
+        openWorld: false
       responses:
         "200":
           description: Webhook details.
@@ -321,6 +386,11 @@ paths:
       operationId: updateWebhook
       summary: Update a project webhook
       description: Partially updates a webhook endpoint and returns the updated resource.
+      x-photon-behavior:
+        readOnly: false
+        destructive: true
+        idempotent: false
+        openWorld: false
       requestBody:
         required: true
         content:
@@ -344,6 +414,11 @@ paths:
       operationId: deleteWebhook
       summary: Delete a project webhook
       description: Deletes a webhook endpoint.
+      x-photon-behavior:
+        readOnly: false
+        destructive: true
+        idempotent: true
+        openWorld: false
       responses:
         "204":
           description: Webhook deleted.
@@ -360,6 +435,11 @@ paths:
       operationId: getAgentProfile
       summary: Get project agent profile
       description: Retrieves the singleton agent profile for a project.
+      x-photon-behavior:
+        readOnly: true
+        destructive: false
+        idempotent: true
+        openWorld: false
       responses:
         "200":
           description: Agent profile details.
@@ -377,6 +457,11 @@ paths:
       operationId: updateAgentProfile
       summary: Update project agent profile
       description: Partially updates the singleton agent profile for a project.
+      x-photon-behavior:
+        readOnly: false
+        destructive: true
+        idempotent: false
+        openWorld: false
       requestBody:
         required: true
         content:
@@ -403,6 +488,11 @@ paths:
       operationId: startPlanChange
       summary: Start a project plan change
       description: Initiates an asynchronous plan change and returns a trackable Operation.
+      x-photon-behavior:
+        readOnly: false
+        destructive: true
+        idempotent: false
+        openWorld: false
       requestBody:
         required: true
         content:
@@ -440,6 +530,11 @@ paths:
       operationId: listProjectOperations
       summary: List project operations
       description: Lists asynchronous operations belonging to a project.
+      x-photon-behavior:
+        readOnly: true
+        destructive: false
+        idempotent: true
+        openWorld: false
       parameters:
         - $ref: "#/components/parameters/PageSize"
         - $ref: "#/components/parameters/PageToken"
@@ -470,6 +565,11 @@ paths:
       operationId: getProjectOperation
       summary: Get a project operation
       description: Retrieves the current status and outcome of a long-running operation.
+      x-photon-behavior:
+        readOnly: true
+        destructive: false
+        idempotent: true
+        openWorld: false
       responses:
         "200":
           description: Operation details.
@@ -491,6 +591,11 @@ paths:
       operationId: cancelProjectOperation
       summary: Cancel a project operation
       description: Requests cancellation of an in-flight operation.
+      x-photon-behavior:
+        readOnly: false
+        destructive: true
+        idempotent: false
+        openWorld: false
       responses:
         "200":
           description: Updated operation resource.
@@ -516,6 +621,11 @@ paths:
       operationId: getEventTypeSchema
       summary: Get event type metadata
       description: Retrieves documentation metadata for an event type.
+      x-photon-behavior:
+        readOnly: true
+        destructive: false
+        idempotent: true
+        openWorld: false
       responses:
         "200":
           description: Event metadata.
