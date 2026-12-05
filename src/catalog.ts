@@ -5,7 +5,9 @@ import { ADS_0004_METADATA } from "../ads/0004-long-running-operations/rules.js"
 import { ADS_0005_METADATA } from "../ads/0005-standard-resource-methods/rules.js";
 import { ADS_0006_METADATA } from "../ads/0006-list-pagination/rules.js";
 import { ADS_0007_METADATA } from "../ads/0007-resource-representation/rules.js";
+import { ADS_0008_METADATA } from "../ads/0008-field-descriptions/rules.js";
 import { ADS_0011_METADATA } from "../ads/0011-specification-extensions/rules.js";
+import { ADS_0012_METADATA } from "../ads/0012-api-surface-boundaries/rules.js";
 import type { AdsRuleMetadata, AdsRuleSeverity, AdsStandardMetadata } from "./types.js";
 
 export { PLUGIN_ID };
@@ -18,7 +20,9 @@ export const ADS_STANDARDS: readonly AdsStandardMetadata[] = [
   ADS_0005_METADATA,
   ADS_0006_METADATA,
   ADS_0007_METADATA,
+  ADS_0008_METADATA,
   ADS_0011_METADATA,
+  ADS_0012_METADATA,
 ];
 
 export const ADS_RULES: readonly AdsRuleMetadata[] = ADS_STANDARDS.flatMap(

@@ -515,10 +515,12 @@ export function someSchemaBranch(
   options?: {
     readonly combinators?: readonly ("allOf" | "oneOf" | "anyOf")[];
     readonly requireRecordRefTarget?: boolean;
+    readonly refSiblings?: boolean;
   },
 ): boolean {
   const combinators = options?.combinators ?? (["allOf", "oneOf", "anyOf"] as const);
   const requireRecordRefTarget = options?.requireRecordRefTarget ?? false;
+  const refSiblings = options?.refSiblings ?? true;
   const seen = new Set<unknown>();
 
   const visit = (node: unknown, currentFrom: string | undefined): boolean => {
@@ -538,6 +540,10 @@ export function someSchemaBranch(
       if (visit(resolved.node, resolved.location?.source?.absoluteRef)) {
         return true;
       }
+    }
+
+    if (!refSiblings && typeof node.$ref === "string") {
+      return false;
     }
 
     for (const key of combinators) {
@@ -916,7 +922,9 @@ function hasBooleanSchemaAnnotation(
   resolve: ResolverFn,
   from: string | undefined,
   key: "deprecated" | "readOnly" | "writeOnly",
+  options?: { readonly refSiblings?: boolean },
 ): boolean {
+  const refSiblings = options?.refSiblings ?? true;
   const seen = new Set<unknown>();
   const memo = new Map<object, Map<string, boolean>>();
 
@@ -973,35 +981,40 @@ function hasBooleanSchemaAnnotation(
 
     seen.add(node);
     let result: AnnotResult = { value: false, hitCycle: false };
+    const hasRef = typeof node.$ref === "string";
     try {
-      const direct = node[key];
-      if (typeof direct === "boolean") {
-        result = { value: direct, hitCycle: false };
-        return result;
+      if (refSiblings || !hasRef) {
+        const direct = node[key];
+        if (typeof direct === "boolean") {
+          result = { value: direct, hitCycle: false };
+          return result;
+        }
       }
 
       let hitCycle = false;
-      if (typeof node.$ref === "string") {
+      if (hasRef) {
         const resolved = safeResolveSchema(resolve, node, currentFrom);
         if (resolved) {
           let refDecided = false;
-          for (const hop of getRefIntermediateHops(node, resolved, { reverse: false })) {
-            const hopValue = hop.node[key];
-            if (typeof hopValue === "boolean") {
-              if (hopValue) {
+          if (refSiblings) {
+            for (const hop of getRefIntermediateHops(node, resolved, { reverse: false })) {
+              const hopValue = hop.node[key];
+              if (typeof hopValue === "boolean") {
+                if (hopValue) {
+                  result = { value: true, hitCycle: false };
+                  return result;
+                }
+                refDecided = true;
+                break;
+              }
+              const hopComb = hasInCombinators(hop.node, hop.location?.source?.absoluteRef);
+              if (hopComb.value) {
                 result = { value: true, hitCycle: false };
                 return result;
               }
-              refDecided = true;
-              break;
-            }
-            const hopComb = hasInCombinators(hop.node, hop.location?.source?.absoluteRef);
-            if (hopComb.value) {
-              result = { value: true, hitCycle: false };
-              return result;
-            }
-            if (hopComb.hitCycle) {
-              hitCycle = true;
+              if (hopComb.hitCycle) {
+                hitCycle = true;
+              }
             }
           }
           if (!refDecided) {
@@ -1014,6 +1027,10 @@ function hasBooleanSchemaAnnotation(
               hitCycle = true;
             }
           }
+        }
+        if (!refSiblings) {
+          result = { value: false, hitCycle };
+          return result;
         }
       }
 
@@ -1037,14 +1054,23 @@ export function isSchemaDeprecated(schema: unknown, resolve: ResolverFn, from?: 
   return hasBooleanSchemaAnnotation(schema, resolve, from, "deprecated");
 }
 
-export function isSchemaReadOnly(schema: unknown, resolve: ResolverFn, from?: string): boolean {
-  return hasBooleanSchemaAnnotation(schema, resolve, from, "readOnly");
+export function isSchemaReadOnly(
+  schema: unknown,
+  resolve: ResolverFn,
+  from?: string,
+  options?: { readonly refSiblings?: boolean },
+): boolean {
+  return hasBooleanSchemaAnnotation(schema, resolve, from, "readOnly", options);
 }
 
 export function isTrackedPropertyDeprecated(prop: TrackedProperty, resolve: ResolverFn): boolean {
   return prop.fragments.some((frag) => isSchemaDeprecated(frag.node, resolve, frag.from));
 }
 
-export function isTrackedPropertyReadOnly(prop: TrackedProperty, resolve: ResolverFn): boolean {
-  return prop.fragments.some((frag) => isSchemaReadOnly(frag.node, resolve, frag.from));
+export function isTrackedPropertyReadOnly(
+  prop: TrackedProperty,
+  resolve: ResolverFn,
+  options?: { readonly refSiblings?: boolean },
+): boolean {
+  return prop.fragments.some((frag) => isSchemaReadOnly(frag.node, resolve, frag.from, options));
 }

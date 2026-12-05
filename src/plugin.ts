@@ -5,7 +5,9 @@ import { ads0004Rules } from "../ads/0004-long-running-operations/rules.js";
 import { ads0005Rules } from "../ads/0005-standard-resource-methods/rules.js";
 import { ads0006Rules } from "../ads/0006-list-pagination/rules.js";
 import { ads0007Rules } from "../ads/0007-resource-representation/rules.js";
+import { ads0008Rules } from "../ads/0008-field-descriptions/rules.js";
 import { ads0011Rules } from "../ads/0011-specification-extensions/rules.js";
+import { ads0012Rules } from "../ads/0012-api-surface-boundaries/rules.js";
 import { getRecommendedRulesConfig, PLUGIN_ID } from "./catalog.js";
 import type { RedoclyPlugin } from "./types.js";
 
@@ -26,7 +28,9 @@ export function createPhotonAdsPlugin(): RedoclyPlugin {
         ...ads0005Rules,
         ...ads0006Rules,
         ...ads0007Rules,
+        ...ads0008Rules,
         ...ads0011Rules,
+        ...ads0012Rules,
       },
     },
   };
