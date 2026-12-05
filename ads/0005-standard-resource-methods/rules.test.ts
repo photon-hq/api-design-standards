@@ -519,7 +519,7 @@ describe("ADS-0005 Redocly CLI end-to-end linting", () => {
                   schema: {
                     type: "object",
                     additionalProperties: false,
-                    properties: { name: { type: "string" } },
+                    properties: { name: { type: "string", description: "New project name." } },
                   },
                 },
               },
@@ -606,7 +606,7 @@ describe("ADS-0005 Redocly CLI end-to-end linting", () => {
                   schema: {
                     type: "object",
                     additionalProperties: false,
-                    properties: { role: { type: "string" } },
+                    properties: { role: { type: "string", description: "New member role." } },
                   },
                 },
               },
@@ -856,7 +856,9 @@ describe("ADS-0005 Redocly CLI end-to-end linting", () => {
                   schema: {
                     type: "object",
                     additionalProperties: false,
-                    properties: { displayName: { type: "string" } },
+                    properties: {
+                      displayName: { type: "string", description: "New display name." },
+                    },
                   },
                 },
               },

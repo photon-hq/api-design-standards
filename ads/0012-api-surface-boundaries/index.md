@@ -1,0 +1,291 @@
+---
+title: "ADS-0012: API-First Principle and HTTP Surface Boundaries"
+sidebarTitle: "ADS-0012 · API Surface Boundaries"
+description: "API-First default for Photon capabilities, the three-tier HTTP surface taxonomy (Public API, Dashboard-scoped API, and reserved /v1/internal/ third-party integration callbacks), and OpenAPI path hygiene."
+ads: "0012"
+status: "Approved"
+updated: "2026-12-05"
+---
+
+# ADS-0012: API-First Principle and HTTP Surface Boundaries
+
+- **Status**: Approved
+- **Updated**: 2026-12-05
+
+An API-First platform gives external developers, SDKs, CLIs, AI agents, and first-party web applications the same reliable HTTP contracts, while keeping browser-bound flows and third-party provider callbacks clearly separated from public APIs. This standard defines Photon's API-First principle, the three-tier HTTP surface taxonomy, graduation rules from Dashboard-scoped endpoints to the Public API, and OpenAPI path hygiene. It is part of Photon API Design Standards and uses the keywords **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT**, and **MAY** as described in RFC 2119.
+
+## Scope
+
+This standard governs HTTP surface boundaries across Photon APIs:
+
+- The API-First default for designing and shipping core product capabilities.
+- The three-tier HTTP surface taxonomy: Public API, Dashboard-scoped API, and third-party integration callbacks.
+- URL path and design rules that allow eligible Dashboard-scoped endpoints to graduate into the Public API without breaking URLs.
+- OpenAPI path hygiene prohibiting the reserved `/v1/internal/` namespace and static `internal` path segments in published public and Dashboard OpenAPI specifications.
+
+Other contract layers are specified in companion standards:
+
+- `ADS-0001`: resource identifier fields (`id`, `<resource>Id`) and path parameter naming (`{<resource>Id}`).
+- `ADS-0002`: top-level JSON response object shapes and flat creation secrets.
+- `ADS-0005`: HTTP method semantics, read symmetry, status codes, kebab-case URL segments, and JSON Merge Patch.
+- `ADS-0006`: forward opaque token pagination (`pageSize`, `pageToken`, `nextPageToken`).
+- `ADS-0007`: canonical resource schemas and cross-method representation consistency.
+
+## Normative Rules
+
+### 1. API-First principle
+
+Core Photon product capabilities **MUST** be designed and exposed first as public, documented, versioned HTTP APIs under `/v1/...`.
+
+- Official Photon clients — including the Photon Dashboard, CLI, generated SDKs, and agent integrations (such as MCP tools) — **MUST** consume the same public HTTP API contracts by default rather than relying on undocumented private counterparts.
+- Product capabilities **MUST NOT** be placed behind Dashboard-scoped endpoints solely to bypass API design review, public documentation, or programmatic access.
+- When an endpoint begins life as a temporary pre-GA Dashboard-scoped route, its URL path, resource model, and payload shapes **MUST** still follow Photon API Design Standards so it can graduate cleanly to the Public API without URL renames or parallel contracts.
+
+### 2. Three-tier HTTP surface taxonomy
+
+Every Photon HTTP endpoint **MUST** belong to exactly one of the following three surface tiers:
+
+| Tier | Origins | Path prefix | Authentication | OpenAPI & clients | ADS compliance |
+| --- | --- | --- | --- | --- | --- |
+| Public API (default) | Programmatic API and Dashboard API origins | `/v1/<resource>...` | Programmatic credentials (API keys, OAuth tokens, service identities) and browser sessions where applicable | Published public OpenAPI, generated SDKs, CLI, MCP tools, and Dashboard | All approved ADS standards |
+| Dashboard-scoped API | Dashboard API origin exclusively | `/v1/<resource>...` (never `/v1/internal/...`) | Authenticated browser sessions exclusively | Dashboard client; excluded from public SDKs, CLI, and MCP tools | Applicable ADS naming, method, and payload standards for URL-stable graduation |
+| Third-party integration callbacks | Dedicated callback routes | `/v1/internal/...` (reserved) | Provider-specific signatures, shared secrets, or mutual-trust mechanisms | Excluded from public and Dashboard OpenAPI, SDKs, CLI, and MCP tools | Outside Public API compatibility guarantees |
+
+#### 2.1 Public API (default; API and Dashboard)
+
+Public API is the default tier for Photon HTTP endpoints.
+
+- Public API endpoints **MUST** be served under standard versioned resource paths (`/v1/<resource>...`) on both programmatic API origins (for example, `https://api.photon.codes`) and Dashboard API origins.
+- Public API endpoints **MUST** support programmatic credentials appropriate to the operation's authorization model (such as API keys, OAuth tokens, or service identities) and **MAY** also accept authenticated browser sessions when used by the Dashboard.
+- Public API endpoints **MUST** comply with all approved Photon API Design Standards and carry Photon's public API versioning, documentation, generated SDK, CLI, and MCP compatibility guarantees.
+
+#### 2.2 Dashboard-scoped API (narrow browser-session exception)
+
+Dashboard-scoped endpoints are a narrow exception reserved for browser-bound workflows and temporary pre-GA staging.
+
+- Dashboard-scoped endpoints **MUST** be served exclusively on the Dashboard API origin and **MUST** require an authenticated browser session (or an explicit interactive browser authentication handshake such as sign-in).
+- Dashboard-scoped endpoints **MUST NOT** be exposed on programmatic API origins, published in public SDKs, or surfaced in the CLI or MCP catalogs.
+- Eligibility for the Dashboard-scoped tier is strictly limited to:
+  1. Flows inherently bound to interactive browser security contexts (for example, browser sign-in, multi-factor authentication enrollment, OAuth consent, or hosted payment checkout setup).
+  2. Pure UI interaction helpers that have no meaningful or stable programmatic contract.
+  3. Temporary pre-GA staging endpoints explicitly planned for promotion to the Public API.
+- Dashboard-scoped endpoints **MUST** use standard versioned paths under `/v1/<resource>...` and **MUST NOT** use `/v1/internal/...` or any static `internal` path segment.
+- Dashboard-scoped endpoints **MUST** follow applicable ADS resource naming, HTTP method, error, and payload conventions (including `ADS-0001`, `ADS-0002`, `ADS-0005`, `ADS-0006`, and `ADS-0007`) so eligible endpoints can graduate to the Public API by expanding origin and credential access without breaking URLs or Dashboard callers.
+
+#### 2.3 Third-party integration callbacks (reserved `/v1/internal/...` namespace)
+
+The `/v1/internal/` URL prefix is reserved exclusively for inbound third-party provider webhooks and non-public integration callbacks.
+
+- Endpoints under `/v1/internal/...` **MUST** authenticate callers using provider-specific verification mechanisms (such as cryptographic webhook signatures, shared secrets, or provider-bound tokens) rather than Photon user browser sessions or customer API credentials.
+- Endpoints under `/v1/internal/...` **MUST NOT** be served as Dashboard browser-session endpoints and **MUST NOT** host general product or UI functionality.
+- Endpoints under `/v1/internal/...` **MUST NOT** appear in published public or Dashboard OpenAPI specifications.
+- Endpoints under `/v1/internal/...` **MUST NOT** be exposed in generated public SDKs, CLI commands, or MCP catalogs, and carry no public API versioning or backward-compatibility guarantees.
+
+### 3. OpenAPI path hygiene
+
+Published public and Dashboard OpenAPI specifications **MUST** keep non-public callback paths out of their `paths` object.
+
+- Every path template in a published public or Dashboard OpenAPI specification **MUST NOT** equal `/v1/internal`, begin with `/v1/internal/`, or contain an exact static `internal` path segment anywhere in the path (matched case-insensitively).
+- Examples of prohibited paths include `/v1/internal`, `/v1/internal/provider/events`, `/v1/Internal/webhooks`, `/internal/health`, and `/v1/projects/{projectId}/internal/preview`.
+- Path template parameters enclosed in braces (such as `{internalId}` or `{internal}`) are dynamic parameter slots, not static segments, and are permitted by this rule (subject to `ADS-0001` parameter naming rules).
+- Static segments that merely contain `internal` as part of a larger word or hyphenated identifier (such as `/v1/international-rates` or `/v1/internal-tools`) are not exact `internal` segments and are not prohibited by this rule.
+- Services that implement inbound third-party integration callbacks under `/v1/internal/...` **MUST** exclude those routes from published public and Dashboard OpenAPI documents.
+
+## Examples
+
+### Valid public and Dashboard-scoped OpenAPI paths
+
+**Good** — Public API resource endpoints live on the programmatic API origin under standard `/v1/<resource>...` paths without `/v1/internal/...`, and non-reserved segments such as `/v1/international-rates` or path parameters such as `{internalId}` remain valid:
+
+```yaml
+openapi: 3.1.0
+info:
+  title: Example Photon Public API
+  version: 1.0.0
+servers:
+  - url: https://api.photon.codes
+security:
+  - bearerAuth: []
+paths:
+  /v1/projects/{projectId}:
+    parameters:
+      - name: projectId
+        in: path
+        required: true
+        description: Project identifier.
+        schema:
+          type: string
+    get:
+      operationId: getProject
+      summary: Get a project (Public API)
+      responses:
+        "200":
+          description: Project details.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+  /v1/international-rates:
+    get:
+      operationId: listInternationalRates
+      summary: List international calling rates (non-reserved segment)
+      responses:
+        "200":
+          description: Supported international rates.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternationalRateList"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  schemas:
+    Project:
+      x-photon-resource:
+        type: projects.project
+      type: object
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+          readOnly: true
+        name:
+          type: string
+    InternationalRateList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required:
+              - countryCode
+              - rateCents
+            properties:
+              countryCode:
+                type: string
+              rateCents:
+                type: integer
+```
+
+**Good** — A browser-session Dashboard-scoped endpoint is served exclusively on the Dashboard API origin with browser-session authentication while still using a standard `/v1/<resource>...` path (never `/v1/internal/...`) so eligible endpoints can graduate cleanly without breaking URLs:
+
+```yaml
+openapi: 3.1.0
+info:
+  title: Example Photon Dashboard API
+  version: 1.0.0
+servers:
+  - url: https://dashboard.example.com
+paths:
+  /v1/auth/mfa-enrollments:
+    post:
+      operationId: createMfaEnrollment
+      summary: Start browser MFA enrollment (Dashboard-scoped, standard /v1 path)
+      security:
+        - browserSession: []
+      responses:
+        "201":
+          description: MFA enrollment challenge created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MfaEnrollment"
+  /v1/auth/mfa-enrollments/{mfaEnrollmentId}:
+    parameters:
+      - name: mfaEnrollmentId
+        in: path
+        required: true
+        description: MFA enrollment identifier.
+        schema:
+          type: string
+    get:
+      operationId: getMfaEnrollment
+      summary: Get browser MFA enrollment status (Dashboard-scoped)
+      security:
+        - browserSession: []
+      responses:
+        "200":
+          description: MFA enrollment details.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MfaEnrollment"
+components:
+  securitySchemes:
+    browserSession:
+      type: apiKey
+      in: cookie
+      name: session
+  schemas:
+    MfaEnrollment:
+      x-photon-resource:
+        type: auth.mfa-enrollment
+      type: object
+      required:
+        - id
+        - status
+      properties:
+        id:
+          type: string
+          readOnly: true
+        status:
+          type: string
+          enum:
+            - pending
+            - verified
+```
+
+### Invalid internal paths in a published OpenAPI specification
+
+**Bad** — Exposing third-party callbacks, health probes, or nested preview helpers under `/v1/internal/...` or any static `internal` segment in a published OpenAPI document:
+
+```yaml
+paths:
+  /v1/internal/provider/events:
+    post:
+      operationId: handleProviderWebhook
+      summary: Third-party provider callback leaked into published OpenAPI
+      responses:
+        "200":
+          description: Accepted.
+  /v1/Internal/webhooks:
+    post:
+      operationId: handleMixedCaseCallback
+      summary: Case-variant internal prefix
+      responses:
+        "200":
+          description: Accepted.
+  /internal/health:
+    get:
+      operationId: getInternalHealth
+      summary: Unversioned internal health route
+      responses:
+        "200":
+          description: Healthy.
+  /v1/projects/{projectId}/internal/preview:
+    get:
+      operationId: getInternalProjectPreview
+      summary: Nested static internal segment
+      responses:
+        "200":
+          description: Preview payload.
+```
+
+## Lint Rules
+
+The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS-0012 with the following deterministic OpenAPI 3 rule. The rule runs at `error` severity in `photon-ads/recommended` and supports declarative rule-level `ignore` entries (`path` and optional `method`).
+
+| Rule ID | Default Severity | What it enforces |
+| --- | --- | --- |
+| `photon-ads/ads-0012-no-internal-paths` | `error` | Checks path templates under root `paths` and rejects any containing an exact static `internal` path segment (case-insensitive, ignoring empty segments and `{param}` path template parameters) — catching `/v1/internal`, `/v1/internal/...`, `/internal/...`, and nested `.../internal/...` paths while allowing `{internalId}` parameters and non-exact segments such as `/v1/international-rates` or `/v1/internal-tools`. Scope is limited to root `paths` (operation `callbacks`, OpenAPI 3.1 `webhooks`, and runtime origin or authentication enforcement require separate verification). |
+
+## Changelog
+
+- **2026-12-05**: Approved and published as `ADS-0012`, establishing Photon's API-First principle, the three-tier HTTP surface taxonomy (Public API, Dashboard-scoped API, and reserved `/v1/internal/...` third-party integration callbacks), and OpenAPI path hygiene.
