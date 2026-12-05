@@ -16,6 +16,7 @@ Each standard in **Photon API Design Standards (ADS)** defines a service-agnosti
 | [ADS-0006](./ads/0006-list-pagination/index.md) | List Pagination | Approved | `photon-ads/ads-0006-standard-pagination-params`, `photon-ads/ads-0006-page-size-bounds`, `photon-ads/ads-0006-pagination-response-shape` |
 | [ADS-0007](./ads/0007-resource-representation/index.md) | Resource Representation Consistency | Approved | `photon-ads/ads-0007-response-representation-consistency`, `photon-ads/ads-0007-collection-slice-subset`, `photon-ads/ads-0007-mutation-input-symmetry`, `photon-ads/ads-0007-resource-annotation-valid`, `photon-ads/ads-0007-derived-schema-compatibility`, `photon-ads/ads-0007-no-polymorphic-expand`, `photon-ads/ads-0007-canonical-resource-annotated` |
 | [ADS-0008](./ads/0008-field-descriptions/index.md) | Parameter and Request Field Descriptions | Approved | `photon-ads/ads-0008-parameter-description`, `photon-ads/ads-0008-request-body-property-description` |
+| [ADS-0011](./ads/0011-specification-extensions/index.md) | Specification Extensions | Draft | `photon-ads/ads-0011-extension-name`, `photon-ads/ads-0011-union-discriminator` |
 | [ADS-0012](./ads/0012-api-surface-boundaries/index.md) | API-First Principle and HTTP Surface Boundaries | Approved | `photon-ads/ads-0012-no-internal-paths` |
 
 ### Status Lifecycle
@@ -103,6 +104,8 @@ rules:
   photon-ads/ads-0007-canonical-resource-annotated: error
   photon-ads/ads-0008-parameter-description: error
   photon-ads/ads-0008-request-body-property-description: error
+  photon-ads/ads-0011-extension-name: error
+  photon-ads/ads-0011-union-discriminator: error
   photon-ads/ads-0012-no-internal-paths: error
 ```
 
@@ -110,7 +113,7 @@ Each `ignore` entry accepts `path`, `method`, `schema`, and an optional `reason`
 
 - `path`: Exact OpenAPI path template (trailing slash trimmed except `/`). Omitting `method` matches all methods (and path-level parameters) on that path.
 - `method`: Case-insensitive HTTP method (`get`, `post`, `patch`, `put`, `delete`, etc.) narrowing a `path` or `schema` match where operation context applies. Component schema diagnostics (under `components.schemas`) have no HTTP method context, so suppressing them requires a schema-only `ignore` entry.
-- `schema`: Component schema name under `components.schemas` (used by `photon-ads/ads-0001-resource-primary-id`, `photon-ads/ads-0004-operation-resource-shape`, `photon-ads/ads-0004-operation-status-invariants`, `photon-ads/ads-0005-patch-merge-semantics`, `photon-ads/ads-0006-pagination-response-shape`, `photon-ads/ads-0007-*`, and `photon-ads/ads-0008-request-body-property-description`).
+- `schema`: Component schema name under `components.schemas` (used by `photon-ads/ads-0001-resource-primary-id`, `photon-ads/ads-0004-operation-resource-shape`, `photon-ads/ads-0004-operation-status-invariants`, `photon-ads/ads-0005-patch-merge-semantics`, `photon-ads/ads-0006-pagination-response-shape`, `photon-ads/ads-0007-*`, `photon-ads/ads-0008-request-body-property-description`, and `photon-ads/ads-0011-*`).
 - `reason`: Optional human-readable explanation for reviewers.
 
 Run Redocly against your OpenAPI 3 specification:
@@ -162,6 +165,10 @@ ads/
     rules.ts       # Deterministic Redocly OpenAPI 3 rules
     rules.test.ts  # Unit and end-to-end Redocly CLI tests
   0008-field-descriptions/
+    index.md       # Authoritative Markdown specification and rule table
+    rules.ts       # Deterministic Redocly OpenAPI 3 rules
+    rules.test.ts  # Unit and end-to-end Redocly CLI tests
+  0011-specification-extensions/
     index.md       # Authoritative Markdown specification and rule table
     rules.ts       # Deterministic Redocly OpenAPI 3 rules
     rules.test.ts  # Unit and end-to-end Redocly CLI tests
