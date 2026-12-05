@@ -7,6 +7,7 @@ import {
   resolveRecordWithLocation,
   safeResolveRecord,
   type UnknownRecord,
+  unescapeJsonPointerToken,
 } from "./schema-utils.js";
 import type { RedoclyLocation, RedoclyOas3Rule, RedoclyUserContext } from "./types.js";
 
@@ -16,6 +17,8 @@ export const EXACT_2XX_STATUS_RE = /^2\d\d$/;
 export const PHOTON_DOCUMENTED_EXTENSION = "x-photon-documented";
 
 const INTERNAL_CALLBACK_PREFIX = "/v1/internal/";
+const COMPONENT_PATH_ITEM_REF_RE = /^#\/components\/pathItems\/([^/]+)$/;
+const COMPONENT_PATH_ITEM_OP_POINTER_RE = /^#?\/components\/pathItems\/([^/]+)\/([^/]+)(?:\/|$)/;
 const STATUS_RANGE_RE = /^([1-5])XX$/i;
 const EMPTY_STRING_SET: ReadonlySet<string> = new Set();
 const EMPTY_LOCATION_MAP: ReadonlyMap<string, RedoclyLocation> = new Map();
@@ -62,6 +65,150 @@ export function isSyntheticInternalPathItem(pathTemplate: string, pathItem: unkn
     isValidInternalCallbackPath(pathTemplate) &&
     everyDeclaredPathOperation(pathItem, (_method, operation) => isUndocumentedOperation(operation))
   );
+}
+
+function decodePointerToken(rawToken: string): string {
+  try {
+    return unescapeJsonPointerToken(decodeURIComponent(rawToken));
+  } catch {
+    return unescapeJsonPointerToken(rawToken);
+  }
+}
+
+function componentPathItemNameFromRef(ref: unknown): string | null {
+  if (typeof ref !== "string") {
+    return null;
+  }
+  const match = COMPONENT_PATH_ITEM_REF_RE.exec(ref);
+  return match?.[1] ? decodePointerToken(match[1]) : null;
+}
+
+export function collectInternalOnlyComponentPathItems(root: UnknownRecord): Set<string> {
+  const componentPathItems =
+    isRecord(root.components) && isRecord(root.components.pathItems)
+      ? root.components.pathItems
+      : null;
+  if (!componentPathItems) {
+    return new Set();
+  }
+
+  const usedByInternal = new Set<string>();
+  const usedByOther = new Set<string>();
+
+  const markChain = (startName: string, target: Set<string>): void => {
+    let current: string | null = startName;
+    while (current !== null && !target.has(current)) {
+      target.add(current);
+      const node: unknown = componentPathItems[current];
+      current = isRecord(node) ? componentPathItemNameFromRef(node.$ref) : null;
+    }
+  };
+
+  const markCallbacks = (callbacks: unknown): void => {
+    if (!isRecord(callbacks)) {
+      return;
+    }
+    for (const cbObj of Object.values(callbacks)) {
+      if (!isRecord(cbObj)) {
+        continue;
+      }
+      for (const [expr, cbPathItem] of Object.entries(cbObj)) {
+        if (expr.startsWith("x-") || !isRecord(cbPathItem)) {
+          continue;
+        }
+        const refName = componentPathItemNameFromRef(cbPathItem.$ref);
+        if (refName !== null) {
+          markChain(refName, usedByOther);
+        }
+      }
+    }
+  };
+
+  const scanPathItemCallbacks = (pathItem: unknown): void => {
+    if (!isRecord(pathItem)) {
+      return;
+    }
+    for (const method of HTTP_METHODS) {
+      const op = pathItem[method];
+      if (isRecord(op) && op.callbacks !== undefined) {
+        markCallbacks(op.callbacks);
+      }
+    }
+  };
+
+  if (isRecord(root.paths)) {
+    for (const [pathTemplate, rawPathItem] of Object.entries(root.paths)) {
+      if (!pathTemplate.startsWith("/") || !isRecord(rawPathItem)) {
+        continue;
+      }
+      const refName = componentPathItemNameFromRef(rawPathItem.$ref);
+      if (refName !== null) {
+        markChain(
+          refName,
+          isValidInternalCallbackPath(pathTemplate) ? usedByInternal : usedByOther,
+        );
+      }
+      scanPathItemCallbacks(rawPathItem);
+    }
+  }
+
+  if (isRecord(root.webhooks)) {
+    for (const rawPathItem of Object.values(root.webhooks)) {
+      if (isRecord(rawPathItem)) {
+        const refName = componentPathItemNameFromRef(rawPathItem.$ref);
+        if (refName !== null) {
+          markChain(refName, usedByOther);
+        }
+        scanPathItemCallbacks(rawPathItem);
+      }
+    }
+  }
+
+  if (isRecord(root.components) && root.components.callbacks !== undefined) {
+    markCallbacks(root.components.callbacks);
+  }
+  for (const pathItem of Object.values(componentPathItems)) {
+    scanPathItemCallbacks(pathItem);
+  }
+
+  const result = new Set<string>();
+  for (const name of usedByInternal) {
+    if (!usedByOther.has(name)) {
+      result.add(name);
+    }
+  }
+  return result;
+}
+
+export function isPointerInSyntheticComponentPathItem(
+  pointer: string,
+  root: UnknownRecord | null,
+  internalOnlyPathItems: ReadonlySet<string>,
+): boolean {
+  if (!root || internalOnlyPathItems.size === 0) {
+    return false;
+  }
+  const match = COMPONENT_PATH_ITEM_OP_POINTER_RE.exec(pointer);
+  if (!match?.[1] || !match[2]) {
+    return false;
+  }
+  const name = decodePointerToken(match[1]);
+  if (!internalOnlyPathItems.has(name)) {
+    return false;
+  }
+  const componentPathItems =
+    isRecord(root.components) && isRecord(root.components.pathItems)
+      ? root.components.pathItems
+      : null;
+  const pathItem = componentPathItems?.[name];
+  if (!isRecord(pathItem)) {
+    return false;
+  }
+  const segment = decodePointerToken(match[2]).toLowerCase();
+  if (segment === "parameters") {
+    return isSyntheticInternalPathItem("/v1/internal/_", pathItem);
+  }
+  return isUndocumentedOperation(pathItem[segment]);
 }
 
 function omitSyntheticInternalOperations(

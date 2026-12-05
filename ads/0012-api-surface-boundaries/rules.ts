@@ -194,19 +194,17 @@ export function isSessionOnlySecurity(
       return false;
     }
     const keys = Object.keys(requirement);
-    if (keys.length === 0) {
+    if (keys.length === 0 || !keys.some((scheme) => sessionSchemes.has(scheme))) {
       return false;
-    }
-    for (const scheme of keys) {
-      if (!sessionSchemes.has(scheme)) {
-        return false;
-      }
     }
   }
   return true;
 }
 
-function collectSecuritySchemeNames(security: unknown): string[] {
+function collectMatchedSessionSchemeNames(
+  security: unknown,
+  sessionSchemes: ReadonlySet<string>,
+): string[] {
   if (!Array.isArray(security)) {
     return [];
   }
@@ -216,7 +214,9 @@ function collectSecuritySchemeNames(security: unknown): string[] {
       continue;
     }
     for (const scheme of Object.keys(requirement)) {
-      names.add(scheme);
+      if (sessionSchemes.has(scheme)) {
+        names.add(scheme);
+      }
     }
   }
   return [...names].sort();
@@ -322,11 +322,14 @@ export const ads0012SurfaceBoundaries: RedoclyOas3Rule = createRootRule((context
           const matchedApi = collectMatchingOrigins(serverUrls, apiOrigins);
           if (matchedApi.length > 0) {
             const noun = matchedApi.length === 1 ? "origin" : "origins";
-            const usedSchemes = collectSecuritySchemeNames(effectiveSecurity);
+            const matchedSchemes = collectMatchedSessionSchemeNames(
+              effectiveSecurity,
+              sessionSchemes,
+            );
             context.reportOnce(
               `session-only-on-api-origin:${method}`,
               reportLocation,
-              `${upperMethod} "${pathTemplate}" accepts only browser-session authentication (${formatQuotedList(usedSchemes)}) and is exposed on programmatic API ${noun} ${formatQuotedList(matchedApi)}. Dashboard-scoped endpoints must be served exclusively on Dashboard origins (ADS-0012).`,
+              `${upperMethod} "${pathTemplate}" requires browser-session authentication (${formatQuotedList(matchedSchemes)}) in every security alternative and is exposed on programmatic API ${noun} ${formatQuotedList(matchedApi)}. Dashboard-scoped endpoints must be served exclusively on Dashboard origins (ADS-0012).`,
             );
           }
         }

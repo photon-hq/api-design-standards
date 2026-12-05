@@ -365,8 +365,17 @@ describe("ADS-0012 unit helpers", () => {
       false,
     );
     expect(isSessionOnlySecurity([{ sessionCookie: [], bearerAuth: [] }], defaultSchemes)).toBe(
-      false,
+      true,
     );
+    expect(isSessionOnlySecurity([{ sessionCookie: [], csrfToken: [] }], defaultSchemes)).toBe(
+      true,
+    );
+    expect(
+      isSessionOnlySecurity(
+        [{ sessionCookie: [], bearerAuth: [] }, { apiKeyAuth: [] }],
+        defaultSchemes,
+      ),
+    ).toBe(false);
     expect(isSessionOnlySecurity([{ sessionCookie: [] }, {}], defaultSchemes)).toBe(false);
     expect(isSessionOnlySecurity([{}], defaultSchemes)).toBe(false);
     expect(isSessionOnlySecurity([], defaultSchemes)).toBe(false);
@@ -882,7 +891,26 @@ describe("ADS-0012 unified Gate OpenAPI mode (parameterized origins & Tier 3 stu
                 schema: { type: "string" },
               },
             ],
-            post: syntheticStub("postRefInternalCallback", [API_ORIGIN]),
+            post: syntheticStub("postRefInternalCallback", [API_ORIGIN], {
+              responses: {
+                "200": {
+                  description: "Referenced internal callback payload.",
+                  content: {
+                    "application/json": {
+                      schema: {
+                        type: "object",
+                        properties: {
+                          provider_id: { type: "string" },
+                          resource: {
+                            anyOf: [{ type: "string" }, { $ref: "#/components/schemas/Project" }],
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            }),
           },
         },
         schemas: {
@@ -972,6 +1000,12 @@ describe("ADS-0012 unified Gate OpenAPI mode (parameterized origins & Tier 3 stu
             security: [{ sessionCookie: [] }],
           }),
         },
+        "/v1/auth/session-and-bearer-leak": {
+          get: okGet("getSessionAndBearerLeakedOnApi", {
+            servers: [{ url: API_ORIGIN }],
+            security: [{ sessionCookie: [], bearerAuth: [] }],
+          }),
+        },
         "/v1/public/dual-auth": {
           get: okGet("getDualAuthPublic", {
             servers: [{ url: API_ORIGIN }, { url: DASHBOARD_ORIGIN }],
@@ -1012,6 +1046,7 @@ describe("ADS-0012 unified Gate OpenAPI mode (parameterized origins & Tier 3 stu
     expect(boundaryEntries.map((entry) => entry.pointer).sort()).toEqual([
       "#/paths/~1internal~1health/get",
       "#/paths/~1v1~1Internal~1provider~1events/post",
+      "#/paths/~1v1~1auth~1session-and-bearer-leak/get",
       "#/paths/~1v1~1auth~1session-leak/get",
       "#/paths/~1v1~1internal/post",
       "#/paths/~1v1~1internal~1/post",
@@ -1035,6 +1070,65 @@ describe("ADS-0012 unified Gate OpenAPI mode (parameterized origins & Tier 3 stu
       problem.location?.[0]?.pointer?.startsWith("#/paths/~1v1~1projects~1preview"),
     );
     expect(previewProblems.map((problem) => problem.ruleId)).toEqual([SURFACE_BOUNDARIES_RULE_ID]);
+  });
+
+  it("retains ADS-0001 and ADS-0007 validation on component PathItems shared between internal callbacks and non-internal routes", async () => {
+    const configPath = await writeGateRedoclyConfig();
+    const doc = baseOpenApi({
+      paths: {
+        "/v1/internal/shared-callback": {
+          $ref: "#/components/pathItems/SharedCallback",
+        },
+        "/v1/projects/shared-callback": {
+          $ref: "#/components/pathItems/SharedCallback",
+        },
+      },
+      components: {
+        pathItems: {
+          SharedCallback: {
+            post: syntheticStub("postSharedCallback", [API_ORIGIN], {
+              responses: {
+                "200": {
+                  description: "Shared payload.",
+                  content: {
+                    "application/json": {
+                      schema: {
+                        type: "object",
+                        properties: {
+                          provider_id: { type: "string" },
+                          resource: {
+                            anyOf: [{ type: "string" }, { $ref: "#/components/schemas/Project" }],
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            }),
+          },
+        },
+        schemas: {
+          Project: {
+            "x-photon-resource": { type: "projects.project" },
+            type: "object",
+            required: ["id"],
+            properties: {
+              id: { type: "string", readOnly: true },
+            },
+          },
+        },
+      },
+    });
+
+    const { exitCode, report } = await lintOpenApi(doc, configPath);
+    expect(exitCode).toBe(1);
+    expect(
+      problemsByRule(report, "photon-ads/ads-0001-resource-primary-id").length,
+    ).toBeGreaterThan(0);
+    expect(
+      problemsByRule(report, "photon-ads/ads-0007-no-polymorphic-expand").length,
+    ).toBeGreaterThan(0);
   });
 
   it("enforces OpenAPI 3.1 servers and security precedence, origin normalization, server variables, and custom sessionSecuritySchemes", async () => {

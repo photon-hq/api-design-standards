@@ -5,6 +5,7 @@ import {
   type RuleIgnoreMatcher,
 } from "../../src/ignore.js";
 import {
+  collectInternalOnlyComponentPathItems,
   createRootRule,
   extractOperationJsonResponseSchemas,
   extractRequestBodyMediaSchemas,
@@ -1437,9 +1438,14 @@ function forEachDocumentSchema(
       walkHeaders(root.components.headers, compLoc.child(["headers"]));
     }
     if (isRecord(root.components.pathItems)) {
+      const internalOnlyPathItems = collectInternalOnlyComponentPathItems(root);
       const itemsLoc = compLoc.child(["pathItems"]);
       for (const [name, pathItem] of Object.entries(root.components.pathItems)) {
-        walkPathItem(pathItem, itemsLoc.child([name]));
+        walkPathItem(
+          pathItem,
+          itemsLoc.child([name]),
+          internalOnlyPathItems.has(name) ? "/v1/internal/_" : undefined,
+        );
       }
     }
     if (root.components.callbacks !== undefined) {

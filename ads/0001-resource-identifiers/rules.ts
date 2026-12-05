@@ -4,6 +4,8 @@ import {
   isPointerContextIgnored,
 } from "../../src/ignore.js";
 import {
+  collectInternalOnlyComponentPathItems,
+  isPointerInSyntheticComponentPathItem,
   isSyntheticInternalOperation,
   isSyntheticInternalPathItem,
   JSON_MEDIA_TYPE_RE,
@@ -777,6 +779,8 @@ export const ads0001ResourcePrimaryId: RedoclyOas3Rule = (options = {}) => {
   const pathStack: string[] = [];
   const syntheticOpStack: boolean[] = [];
   let syntheticInternalDepth = 0;
+  let rootNode: UnknownRecord | null = null;
+  let internalOnlyComponentPathItems: ReadonlySet<string> = new Set();
 
   const reportPrimaryIdOnce = (
     ctx: RedoclyUserContext,
@@ -823,7 +827,17 @@ export const ads0001ResourcePrimaryId: RedoclyOas3Rule = (options = {}) => {
     },
     Schema: {
       enter(schema, ctx) {
-        if (syntheticInternalDepth > 0 || !isRecord(schema) || !isRecord(schema.properties)) {
+        const pointer = ctx.location.pointer;
+        if (
+          (syntheticInternalDepth > 0 && pointer.startsWith("#/paths/")) ||
+          isPointerInSyntheticComponentPathItem(
+            pointer,
+            rootNode,
+            internalOnlyComponentPathItems,
+          ) ||
+          !isRecord(schema) ||
+          !isRecord(schema.properties)
+        ) {
           return;
         }
         const pointerCtx = extractPointerContext(ctx.location.pointer);
@@ -850,6 +864,12 @@ export const ads0001ResourcePrimaryId: RedoclyOas3Rule = (options = {}) => {
       },
     },
     Root: {
+      enter(root) {
+        if (isRecord(root)) {
+          rootNode = root;
+          internalOnlyComponentPathItems = collectInternalOnlyComponentPathItems(root);
+        }
+      },
       leave(root, ctx) {
         if (!isRecord(root)) {
           return;
