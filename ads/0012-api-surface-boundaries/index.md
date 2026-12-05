@@ -104,8 +104,17 @@ info:
   version: 1.0.0
 servers:
   - url: https://api.photon.codes
+security:
+  - bearerAuth: []
 paths:
   /v1/projects/{projectId}:
+    parameters:
+      - name: projectId
+        in: path
+        required: true
+        description: Project identifier.
+        schema:
+          type: string
     get:
       operationId: getProject
       summary: Get a project (Public API)
@@ -127,9 +136,45 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/InternationalRateList"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  schemas:
+    Project:
+      x-photon-resource:
+        type: projects.project
+      type: object
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+          readOnly: true
+        name:
+          type: string
+    InternationalRateList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required:
+              - countryCode
+              - rateCents
+            properties:
+              countryCode:
+                type: string
+              rateCents:
+                type: integer
 ```
 
-**Good** — A browser-session Dashboard-scoped endpoint is served exclusively on the Dashboard API origin while still using a standard `/v1/<resource>...` path (never `/v1/internal/...`) so eligible endpoints can graduate cleanly without breaking URLs:
+**Good** — A browser-session Dashboard-scoped endpoint is served exclusively on the Dashboard API origin with browser-session authentication while still using a standard `/v1/<resource>...` path (never `/v1/internal/...`) so eligible endpoints can graduate cleanly without breaking URLs:
 
 ```yaml
 openapi: 3.1.0
@@ -137,12 +182,14 @@ info:
   title: Example Photon Dashboard API
   version: 1.0.0
 servers:
-  - url: https://dashboard.example.com/api
+  - url: https://dashboard.example.com
 paths:
   /v1/auth/mfa-enrollments:
     post:
       operationId: createMfaEnrollment
       summary: Start browser MFA enrollment (Dashboard-scoped, standard /v1 path)
+      security:
+        - browserSession: []
       responses:
         "201":
           description: MFA enrollment challenge created.
@@ -150,6 +197,49 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MfaEnrollment"
+  /v1/auth/mfa-enrollments/{mfaEnrollmentId}:
+    parameters:
+      - name: mfaEnrollmentId
+        in: path
+        required: true
+        description: MFA enrollment identifier.
+        schema:
+          type: string
+    get:
+      operationId: getMfaEnrollment
+      summary: Get browser MFA enrollment status (Dashboard-scoped)
+      security:
+        - browserSession: []
+      responses:
+        "200":
+          description: MFA enrollment details.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MfaEnrollment"
+components:
+  securitySchemes:
+    browserSession:
+      type: apiKey
+      in: cookie
+      name: session
+  schemas:
+    MfaEnrollment:
+      x-photon-resource:
+        type: auth.mfa-enrollment
+      type: object
+      required:
+        - id
+        - status
+      properties:
+        id:
+          type: string
+          readOnly: true
+        status:
+          type: string
+          enum:
+            - pending
+            - verified
 ```
 
 ### Invalid internal paths in a published OpenAPI specification
