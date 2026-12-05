@@ -1806,18 +1806,17 @@ describe("ADS-0012 unified Gate OpenAPI mode (parameterized origins & Tier 3 stu
           }),
         },
         "/v1/internal/providers/{integrationId}/events": {
+          parameters: [
+            {
+              name: "integrationId",
+              in: "path",
+              required: true,
+              description: "Integration identifier.",
+              schema: { type: "string" },
+            },
+          ],
           post: syntheticStub("postMixedConsistency", [API_ORIGIN]),
-          get: okGet("getMixedConsistency", {
-            parameters: [
-              {
-                name: "integrationId",
-                in: "path",
-                required: true,
-                description: "Integration identifier.",
-                schema: { type: "string" },
-              },
-            ],
-          }),
+          get: okGet("getMixedConsistency"),
         },
       },
     });
@@ -1845,5 +1844,93 @@ describe("ADS-0012 unified Gate OpenAPI mode (parameterized origins & Tier 3 stu
         "photon-ads/ads-0001-path-param-consistency",
       ),
     ).toHaveLength(1);
+
+    // 4. Inline path-level parameter schemas on an all-synthetic internal PathItem are exempt from
+    //    ADS-0001 casing checks, while referenced inline callback PathItems stay validated in ADS-0007.
+    const inlineParamAndCallbackRefResult = await lintOpenApi(
+      baseOpenApi({
+        paths: {
+          "/v1/internal/provider/inline-param-only": {
+            parameters: [
+              {
+                name: "providerFilter",
+                in: "query",
+                schema: {
+                  type: "object",
+                  properties: {
+                    owner_id: { type: "string" },
+                  },
+                },
+              },
+            ],
+            post: syntheticStub("postInlineParamOnly", [API_ORIGIN]),
+          },
+          "/v1/internal/provider/cb-target": {
+            post: {
+              operationId: "postCbTarget",
+              "x-photon-documented": false,
+              servers: [{ url: API_ORIGIN }],
+              responses: {
+                "200": {
+                  description: "Bad polymorphic schema reachable from a public callback ref",
+                  content: {
+                    "application/json": {
+                      schema: {
+                        type: "object",
+                        properties: {
+                          project: {
+                            oneOf: [{ type: "string" }, { $ref: "#/components/schemas/Project" }],
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+              callbacks: {
+                selfCycle: {
+                  "{$request.body#/url}": {
+                    $ref: "#/paths/~1v1~1internal~1provider~1cb-target",
+                  },
+                },
+              },
+            },
+          },
+          "/v1/projects/with-inline-path-callback": {
+            post: okPost("postWithInlinePathCallback", {
+              callbacks: {
+                onEvent: {
+                  "{$request.body#/url}": {
+                    $ref: "#/paths/~1v1~1internal~1provider~1cb-target",
+                  },
+                },
+              },
+            }),
+          },
+        },
+        components: {
+          schemas: { Project: projectSchema },
+        },
+      }),
+      gateConfig,
+    );
+    expect(
+      problemsByRule(
+        inlineParamAndCallbackRefResult.report,
+        "photon-ads/ads-0001-resource-primary-id",
+      ).some((p) =>
+        p.location?.[0]?.pointer?.startsWith(
+          "#/paths/~1v1~1internal~1provider~1inline-param-only/",
+        ),
+      ),
+    ).toBe(false);
+    expect(
+      problemsByRule(
+        inlineParamAndCallbackRefResult.report,
+        "photon-ads/ads-0007-no-polymorphic-expand",
+      ).some((p) =>
+        p.location?.[0]?.pointer?.startsWith("#/paths/~1v1~1internal~1provider~1cb-target/post/"),
+      ),
+    ).toBe(true);
   });
 });

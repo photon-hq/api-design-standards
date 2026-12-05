@@ -51,6 +51,7 @@ import {
   formatTypeSummary,
   isRecord,
   isStrictlyNullConstraint,
+  locationKey,
   MAX_OBJECT_VARIANTS,
   propertyTypeConstraint,
   type ResolverFn,
@@ -1231,6 +1232,8 @@ function forEachDocumentSchema(
   visit: (node: UnknownRecord, loc: RedoclyLocation, componentSchemaName?: string) => void,
 ): void {
   const visitedSchemas = new Set<object>();
+  const seenCallbackObjs = new Set<object>();
+  const seenCallbackPathItems = new Set<string>();
 
   const walkSchema = (node: unknown, loc: RedoclyLocation, componentSchemaName?: string): void => {
     if (!isRecord(node) || visitedSchemas.has(node)) {
@@ -1337,19 +1340,29 @@ function forEachDocumentSchema(
   };
 
   const walkCallbacks = (callbacks: unknown, loc: RedoclyLocation): void => {
-    if (!isRecord(callbacks)) {
+    if (!isRecord(callbacks) || seenCallbackObjs.has(callbacks)) {
       return;
     }
+    seenCallbackObjs.add(callbacks);
     for (const [cbName, cbObj] of Object.entries(callbacks)) {
       if (!isRecord(cbObj)) {
         continue;
       }
       const cbLoc = loc.child([cbName]);
       for (const [expr, cbPathItem] of Object.entries(cbObj)) {
-        if (expr.startsWith("x-")) {
+        if (expr.startsWith("x-") || !isRecord(cbPathItem)) {
           continue;
         }
-        walkPathItem(cbPathItem, cbLoc.child([expr]));
+        const exprLoc = cbLoc.child([expr]);
+        walkPathItem(cbPathItem, exprLoc);
+        if (typeof cbPathItem.$ref === "string") {
+          const resolvedEntry = resolvePathItemWithLocation(ctx.resolve, expr, cbPathItem, exprLoc);
+          const targetKey = locationKey(resolvedEntry.pathItemLocation);
+          if (resolvedEntry.pathItem && !seenCallbackPathItems.has(targetKey)) {
+            seenCallbackPathItems.add(targetKey);
+            walkPathItem(resolvedEntry.pathItem, resolvedEntry.pathItemLocation);
+          }
+        }
       }
     }
   };

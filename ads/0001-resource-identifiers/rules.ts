@@ -8,6 +8,7 @@ import {
   isPathItemSkippedOrIgnored,
   isPointerInSyntheticComponentPathItem,
   isSyntheticInternalOperation,
+  isSyntheticInternalPathItem,
   JSON_MEDIA_TYPE_RE,
   resolvePathItemWithLocation,
   type SyntheticComponentPathItemIndex,
@@ -769,7 +770,7 @@ export const ads0001ResourcePrimaryId: RedoclyOas3Rule = (options = {}) => {
   const ignoreMatcher = createRuleIgnoreMatcher(options);
   const reportedCasing = new Set<string>();
   const reportedPrimaryIds = new Set<string>();
-  const pathStack: string[] = [];
+  const pathStack: Array<{ path: string; isSyntheticPath: boolean }> = [];
   const syntheticOpStack: boolean[] = [];
   let syntheticInternalDepth = 0;
   let rootNode: UnknownRecord | null = null;
@@ -797,15 +798,30 @@ export const ads0001ResourcePrimaryId: RedoclyOas3Rule = (options = {}) => {
   return {
     Paths: {
       PathItem: {
-        enter(_pathItem, ctx) {
-          pathStack.push(String(ctx.key));
+        enter(pathItem, ctx) {
+          const pathTemplate = String(ctx.key);
+          const rawPathItem = isRecord(rootNode?.paths) ? rootNode.paths[pathTemplate] : pathItem;
+          const effectivePathItem =
+            resolvePathItemWithLocation(
+              ctx.resolve,
+              pathTemplate,
+              rawPathItem,
+              ctx.rawLocation ?? ctx.location,
+            ).pathItem ?? pathItem;
+          const isSyntheticPath = isSyntheticInternalPathItem(pathTemplate, effectivePathItem);
+          pathStack.push({ path: pathTemplate, isSyntheticPath });
+          if (isSyntheticPath) {
+            syntheticInternalDepth += 1;
+          }
         },
         leave() {
-          pathStack.pop();
+          if (pathStack.pop()?.isSyntheticPath) {
+            syntheticInternalDepth -= 1;
+          }
         },
         Operation: {
           enter(operation) {
-            const pathTemplate = pathStack[pathStack.length - 1];
+            const pathTemplate = pathStack[pathStack.length - 1]?.path;
             const isSynthetic =
               pathTemplate !== undefined && isSyntheticInternalOperation(pathTemplate, operation);
             syntheticOpStack.push(isSynthetic);
