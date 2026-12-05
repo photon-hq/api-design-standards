@@ -23,34 +23,28 @@ import {
   type FlattenedObjectVariant,
   schemaNodeIdentity,
 } from "../../src/schema-variants.js";
-import type {
-  AdsRuleMetadata,
-  AdsStandardMetadata,
-  RedoclyLocation,
-  RedoclyOas3Rule,
-} from "../../src/types.js";
+import type { AdsStandardMetadata, RedoclyLocation, RedoclyOas3Rule } from "../../src/types.js";
 import { PLUGIN_ID } from "../0001-resource-identifiers/rules.js";
-
-const errorRule = (name: string, summary: string): AdsRuleMetadata => ({
-  name,
-  id: `${PLUGIN_ID}/${name}`,
-  severity: "error",
-  summary,
-});
 
 export const ADS_0008_METADATA: AdsStandardMetadata = {
   ads: "0008",
   slug: "ads-0008",
   folder: "0008-field-descriptions",
   rules: [
-    errorRule(
-      "ads-0008-parameter-description",
-      "Every path, query, header, and cookie parameter must have a non-empty `description` on the Parameter Object or next to its `$ref`.",
-    ),
-    errorRule(
-      "ads-0008-request-body-property-description",
-      "Every top-level request body property that is not `readOnly` must have a non-empty `description` on the property, next to its `$ref`, or on the schema it references.",
-    ),
+    {
+      name: "ads-0008-parameter-description",
+      id: `${PLUGIN_ID}/ads-0008-parameter-description`,
+      severity: "error",
+      summary:
+        "Every path, query, header, and cookie parameter must have a non-empty `description` on the Parameter Object or next to its `$ref`.",
+    },
+    {
+      name: "ads-0008-request-body-property-description",
+      id: `${PLUGIN_ID}/ads-0008-request-body-property-description`,
+      severity: "error",
+      summary:
+        "Every top-level request body property that is not `readOnly` must have a non-empty `description` on the property, next to its `$ref`, or on the schema it references.",
+    },
   ],
 };
 
