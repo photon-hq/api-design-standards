@@ -215,7 +215,7 @@ function nonNullTypesOf(tc: TypeConstraint): JsonSchemaType[] {
   return ALL_JSON_TYPES.filter((t) => t !== "null" && tc.allowed.has(t));
 }
 
-type LiteralLattice =
+export type LiteralLattice =
   | { readonly kind: "unconstrained" }
   | {
       readonly kind: "values";
@@ -570,7 +570,7 @@ function isAds0004MergeSatisfiable(
   return true;
 }
 
-function propertyStringLiterals(prop: TrackedProperty, resolve: ResolverFn): LiteralLattice {
+export function propertyStringLiterals(prop: TrackedProperty, resolve: ResolverFn): LiteralLattice {
   return foldSchemaFragments(prop.fragments, UNCONSTRAINED_LITERALS, combineLiteralsAllOf, (frag) =>
     extractSchemaStringLiterals(frag.node, resolve, frag.from),
   );

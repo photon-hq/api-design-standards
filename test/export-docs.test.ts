@@ -498,6 +498,38 @@ describe("docs-reference export", () => {
     }
   });
 
+  it("validates the Draft ADS-0010 page and rules but leaves it out of the export", async () => {
+    const exported = await buildDocsReference(REPO_ROOT);
+    expect(exported.standards.map((standard) => standard.slug)).not.toContain("ads-0010");
+
+    const ads0010 = ADS_STANDARDS.find((standard) => standard.ads === "0010");
+    expect(ads0010?.folder).toBe("0010-error-reasons");
+    expect(ads0010?.rules.map((rule) => [rule.id, rule.severity])).toEqual([
+      ["photon-ads/ads-0010-problem-reason", "warn"],
+      ["photon-ads/ads-0010-reason-shape", "warn"],
+    ]);
+
+    const label = "ads/0010-error-reasons/index.md";
+    const { frontmatter, body } = stripFrontmatterAndH1(
+      await readFile(resolve(REPO_ROOT, label), "utf8"),
+    );
+    expect(frontmatter?.title).toBe("ADS-0010: Error Reasons");
+    expect(frontmatter?.sidebarTitle).toBe("ADS-0010 · Error Reasons");
+    expect(frontmatter?.status).toBe("Draft");
+    expect(frontmatter?.updated).toBe("2026-12-04");
+    expect(body).toContain("## Normative Rules");
+    expect(body).toContain("## Examples");
+    expect(body).toContain("## Changelog");
+    expect(body).toContain("Drafted as `ADS-0010`.");
+    expect(() => validateMintlifyMdxSafety(label, body)).not.toThrow();
+
+    const publishableBody = stripLintRulesSection(body);
+    expect(publishableBody).not.toMatch(/^##\s+(?:Deterministic\s+)?Lint\s+Rules\b/im);
+    for (const pattern of FORBIDDEN_DOCS_PATTERNS) {
+      expect(publishableBody).not.toMatch(pattern);
+    }
+  });
+
   it("writes byte-identical artifacts/docs-reference.json across repeated runs", async () => {
     const out1 = await exportDocsReference(REPO_ROOT);
     const content1 = await readFile(out1, "utf8");

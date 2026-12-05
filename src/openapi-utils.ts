@@ -285,7 +285,7 @@ export function extractResponseJsonSchemas(
   responseUsageLocation: RedoclyLocation,
   resolve: ResolverFn,
   statusCode?: string,
-  options?: { readonly includeMissingSchema?: boolean },
+  options?: { readonly includeMissingSchema?: boolean; readonly mediaTypes?: RegExp },
 ): ResponseJsonSchemaEntry[] {
   if (!isRecord(rawResponse)) {
     return [];
@@ -295,9 +295,10 @@ export function extractResponseJsonSchemas(
     return [];
   }
   const includeMissingSchema = options?.includeMissingSchema ?? false;
+  const mediaTypes = options?.mediaTypes ?? JSON_MEDIA_TYPE_RE;
   const results: ResponseJsonSchemaEntry[] = [];
   for (const [mediaType, mediaObj] of Object.entries(resolved.node.content)) {
-    if (!JSON_MEDIA_TYPE_RE.test(mediaType)) {
+    if (!mediaTypes.test(mediaType)) {
       continue;
     }
     const hasSchema = isRecord(mediaObj) && mediaObj.schema !== undefined;
