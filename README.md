@@ -16,7 +16,7 @@ Each standard in **Photon API Design Standards (ADS)** defines a service-agnosti
 | [ADS-0006](./ads/0006-list-pagination/index.md) | List Pagination | Approved | `photon-ads/ads-0006-standard-pagination-params`, `photon-ads/ads-0006-page-size-bounds`, `photon-ads/ads-0006-pagination-response-shape` |
 | [ADS-0007](./ads/0007-resource-representation/index.md) | Resource Representation Consistency | Approved | `photon-ads/ads-0007-response-representation-consistency`, `photon-ads/ads-0007-collection-slice-subset`, `photon-ads/ads-0007-mutation-input-symmetry`, `photon-ads/ads-0007-resource-annotation-valid`, `photon-ads/ads-0007-derived-schema-compatibility`, `photon-ads/ads-0007-no-polymorphic-expand`, `photon-ads/ads-0007-canonical-resource-annotated` |
 | [ADS-0008](./ads/0008-field-descriptions/index.md) | Parameter and Request Field Descriptions | Approved | `photon-ads/ads-0008-parameter-description`, `photon-ads/ads-0008-request-body-property-description` |
-| [ADS-0012](./ads/0012-api-surface-boundaries/index.md) | API-First Principle and HTTP Surface Boundaries | Approved | `photon-ads/ads-0012-no-internal-paths` |
+| [ADS-0012](./ads/0012-api-surface-boundaries/index.md) | API-First Principle and HTTP Surface Boundaries | Approved | `photon-ads/ads-0012-no-internal-paths`, `photon-ads/ads-0012-surface-boundaries` |
 
 ### Status Lifecycle
 
@@ -104,6 +104,7 @@ rules:
   photon-ads/ads-0008-parameter-description: error
   photon-ads/ads-0008-request-body-property-description: error
   photon-ads/ads-0012-no-internal-paths: error
+  photon-ads/ads-0012-surface-boundaries: error
 ```
 
 Each `ignore` entry accepts `path`, `method`, `schema`, and an optional `reason` string:
