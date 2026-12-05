@@ -128,7 +128,7 @@ describe("docs-reference export", () => {
       expect(first.overview.body).not.toMatch(pattern);
     }
 
-    expect(first.standards).toHaveLength(8);
+    expect(first.standards).toHaveLength(9);
     expect(first.standards.map((standard) => standard.slug)).toEqual([
       "ads-0001",
       "ads-0002",
@@ -137,6 +137,7 @@ describe("docs-reference export", () => {
       "ads-0005",
       "ads-0006",
       "ads-0007",
+      "ads-0008",
       "ads-0012",
     ]);
     const ads0001 = first.standards[0];
@@ -420,7 +421,46 @@ describe("docs-reference export", () => {
       validateMintlifyMdxSafety("ads/0007-resource-representation/index.md", ads0007?.body ?? ""),
     ).not.toThrow();
 
-    const ads0012 = first.standards[7];
+    const ads0008 = first.standards[7];
+    expect(ads0008).toBeDefined();
+    expect(ads0008?.ads).toBe("0008");
+    expect(ads0008?.slug).toBe("ads-0008");
+    expect(ads0008?.folder).toBe("0008-field-descriptions");
+    expect(ads0008?.title).toBe("ADS-0008: Parameter and Request Field Descriptions");
+    expect(ads0008?.sidebarTitle).toBe("ADS-0008 · Field Descriptions");
+    expect(ads0008?.description).toBe(
+      "Every parameter and request-body field of a Photon public HTTP API has a description that tells a caller what the value means.",
+    );
+    expect(ads0008?.status).toBe("Approved");
+    expect(ads0008?.updated).toBe("2026-12-05");
+    expect(ads0008?.rules).toEqual([
+      {
+        id: "photon-ads/ads-0008-parameter-description",
+        severity: "error",
+        summary:
+          "Every path, query, header, and cookie parameter must have a non-empty `description` on the Parameter Object or next to its `$ref`.",
+      },
+      {
+        id: "photon-ads/ads-0008-request-body-property-description",
+        severity: "error",
+        summary:
+          "Every top-level request body property that is not `readOnly` must have a non-empty `description` on the property, next to its `$ref`, or on the schema it references.",
+      },
+    ]);
+    expect(ads0008?.body).not.toMatch(/^---/);
+    expect(ads0008?.body).not.toMatch(/^#\s+/);
+    expect(ads0008?.body).toContain("## References");
+    expect(ads0008?.body).toContain("## Normative Rules");
+    expect(ads0008?.body).toContain("## Examples");
+    expect(ads0008?.body).toContain("## Changelog");
+    expect(ads0008?.body).toContain("Drafted as `ADS-0008`.");
+    expect(ads0008?.body).toContain("Approved as `ADS-0008`.");
+    expect(ads0008?.body).not.toMatch(/^##\s+(?:Deterministic\s+)?Lint\s+Rules\b/im);
+    expect(() =>
+      validateMintlifyMdxSafety("ads/0008-field-descriptions/index.md", ads0008?.body ?? ""),
+    ).not.toThrow();
+
+    const ads0012 = first.standards[8];
     expect(ads0012).toBeDefined();
     expect(ads0012?.ads).toBe("0012");
     expect(ads0012?.slug).toBe("ads-0012");
@@ -633,6 +673,7 @@ describe("docs-reference export", () => {
         "ads-0005",
         "ads-0006",
         "ads-0007",
+        "ads-0008",
         "ads-0012",
       ]);
       expect(exported.standards.every((standard) => standard.status === "Approved")).toBe(true);

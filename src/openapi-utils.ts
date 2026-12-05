@@ -429,6 +429,7 @@ export interface ResolvedOperationParameter {
   readonly in: string;
   readonly deprecated: boolean;
   readonly node: UnknownRecord;
+  readonly rawNode: unknown;
   readonly source: "path" | "operation";
   readonly usageLocation: RedoclyLocation;
   readonly resolvedLocation: RedoclyLocation;
@@ -477,6 +478,7 @@ export function resolveOperationParameters(
         in: resolved.node.in,
         deprecated: resolved.node.deprecated === true,
         node: resolved.node,
+        rawNode: rawParam,
         source,
         usageLocation,
         resolvedLocation: resolved.location,

@@ -475,11 +475,23 @@ describe("ADS-0012 standalone mode (no configured origins)", () => {
               name: "id",
               in: "path",
               required: true,
-              description: "Generic id parameter.",
               schema: { type: "string" },
             },
           ],
-          get: syntheticStub("getUndocumentedBadNonInternal", [API_ORIGIN]),
+          get: syntheticStub("getUndocumentedBadNonInternal", [API_ORIGIN], {
+            requestBody: {
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    properties: {
+                      undescribedField: { type: "string" },
+                    },
+                  },
+                },
+              },
+            },
+          }),
         },
       },
     });
@@ -495,6 +507,12 @@ describe("ADS-0012 standalone mode (no configured origins)", () => {
       0,
     );
     expect(problemsByRule(report, "photon-ads/ads-0005-url-path-naming").length).toBeGreaterThan(0);
+    expect(
+      problemsByRule(report, "photon-ads/ads-0008-parameter-description").length,
+    ).toBeGreaterThan(0);
+    expect(
+      problemsByRule(report, "photon-ads/ads-0008-request-body-property-description").length,
+    ).toBeGreaterThan(0);
   });
 
   it("rejects /v1/internal, case variants, root /internal, nested internal segments, trailing slashes, and $ref path items", async () => {
@@ -701,7 +719,7 @@ describe("ADS-0012 standalone mode (no configured origins)", () => {
 });
 
 describe("ADS-0012 unified Gate OpenAPI mode (parameterized origins & Tier 3 stubs)", () => {
-  it("passes valid Tier 1 Public API, Tier 2 Dashboard-scoped, and Tier 3 undocumented callback stubs across ALL ADS-0001..0012 rules", async () => {
+  it("passes valid Tier 1 Public API, Tier 2 Dashboard-scoped, and Tier 3 undocumented callback stubs across ALL ADS-0001..0008 and ADS-0012 rules (including ADS-0008 parameter and request-body descriptions)", async () => {
     const configPath = await writeGateRedoclyConfig();
     const doc = baseOpenApi({
       paths: {
@@ -778,7 +796,27 @@ describe("ADS-0012 unified Gate OpenAPI mode (parameterized origins & Tier 3 stu
           },
         },
         "/v1/internal/provider/events": {
-          post: syntheticStub("handleProviderEvents", [API_ORIGIN]),
+          post: syntheticStub("handleProviderEvents", [API_ORIGIN], {
+            parameters: [
+              {
+                name: "sig",
+                in: "query",
+                schema: { type: "string" },
+              },
+            ],
+            requestBody: {
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    properties: {
+                      rawPayload: { type: "string" },
+                    },
+                  },
+                },
+              },
+            },
+          }),
         },
         "/v1/internal/provider_webhook/{id}": {
           parameters: [
