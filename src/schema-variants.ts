@@ -46,6 +46,7 @@ export interface SchemaVariantWalkOps<T> {
   readonly emptyVariant: T;
   readonly onCycle?: "empty" | "empty-seed";
   readonly reverseRefChain?: boolean;
+  readonly refSiblings?: boolean;
   skipNode?(node: UnknownRecord): boolean;
   initNode?(node: UnknownRecord, location: RedoclyLocation | undefined, followRef: boolean): T;
   extractLocal(
@@ -80,6 +81,7 @@ export function walkSchemaVariants<T>(
   const memo = new Map<object, Map<string, SchemaVariantWalkResult<T>>>();
   const onCycle = ops.onCycle ?? "empty";
   const reverseRefChain = ops.reverseRefChain ?? true;
+  const refSiblings = ops.refSiblings ?? true;
   let anonymousUnionCounter = 0;
   const nextAnonymousId = (): string => `union#${++anonymousUnionCounter}`;
 
@@ -155,18 +157,27 @@ export function walkSchemaVariants<T>(
             ),
           );
         }
-        for (const hop of getRefIntermediateHops(node, resolved, { reverse: reverseRefChain })) {
-          if (variants.length === 0) {
-            break;
+        if (refSiblings) {
+          for (const hop of getRefIntermediateHops(node, resolved, { reverse: reverseRefChain })) {
+            if (variants.length === 0) {
+              break;
+            }
+            if (nextSeen.has(hop.node)) {
+              hitCycle = true;
+              continue;
+            }
+            applyConjunctive(
+              visit(hop.node, hop.location, hop.location?.source?.absoluteRef, nextSeen, false),
+            );
           }
-          if (nextSeen.has(hop.node)) {
-            hitCycle = true;
-            continue;
-          }
-          applyConjunctive(
-            visit(hop.node, hop.location, hop.location?.source?.absoluteRef, nextSeen, false),
-          );
         }
+      }
+      if (!refSiblings) {
+        const result: SchemaVariantWalkResult<T> = { variants, hitCycle, truncated };
+        if (!hitCycle) {
+          setNodeCacheEntry(memo, node, cacheKey, result);
+        }
+        return result;
       }
     }
 
@@ -389,6 +400,7 @@ export interface FlattenedVariantOptions {
     resolve: ResolverFn,
   ) => boolean;
   readonly trackOneOfBranches?: boolean;
+  readonly refSiblings?: boolean;
   readonly onTruncatedVariant?: (variant: FlattenedObjectVariant, resolve: ResolverFn) => void;
 }
 
@@ -601,6 +613,7 @@ export function collectFlattenedObjectVariants(
       emptyVariant: EMPTY_SEED_VARIANT,
       onCycle: "empty-seed",
       reverseRefChain: true,
+      ...(options?.refSiblings !== undefined ? { refSiblings: options.refSiblings } : {}),
       extractLocal: (node, location, from, followRef) => [
         extractLocalFlattenedVariant(node, location, from, followRef),
       ],

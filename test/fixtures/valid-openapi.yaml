@@ -731,6 +731,7 @@ components:
         - name
       properties:
         name:
+          description: Display name of the API key.
           type: string
     ProjectListResponse:
       type: object
@@ -757,14 +758,18 @@ components:
         - name
       properties:
         organizationId:
+          description: Identifier of the organization that owns the new project.
           type: string
         name:
+          description: Display name of the project.
           type: string
         description:
+          description: Description of the project. Omit it or send null for no description.
           type:
             - string
             - "null"
         templateId:
+          description: Identifier of the template to create the project from. The project does not store it.
           type: string
     UpdateProjectRequest:
       x-photon-resource:
@@ -775,8 +780,10 @@ components:
       minProperties: 1
       properties:
         name:
+          description: New display name of the project.
           type: string
         description:
+          description: New description of the project. Send null to clear it.
           type:
             - string
             - "null"
@@ -820,9 +827,11 @@ components:
         - url
       properties:
         url:
+          description: HTTPS URL that receives the webhook events.
           type: string
           format: uri
         enabled:
+          description: Whether the webhook receives events. Defaults to true when omitted.
           type: boolean
     UpdateWebhookRequest:
       x-photon-resource:
@@ -833,9 +842,11 @@ components:
       minProperties: 1
       properties:
         url:
+          description: New HTTPS URL that receives the webhook events.
           type: string
           format: uri
         enabled:
+          description: Send false to pause deliveries, or true to resume them.
           type: boolean
     AgentProfile:
       x-photon-resource:
@@ -862,8 +873,10 @@ components:
       minProperties: 1
       properties:
         displayName:
+          description: New display name of the agent profile.
           type: string
         bio:
+          description: New biography of the agent profile. Send null to clear it.
           type:
             - string
             - "null"
@@ -946,6 +959,7 @@ components:
         - plan
       properties:
         plan:
+          description: Identifier of the plan to move the project to.
           type: string
     PlanChangeOutcome:
       type: object
