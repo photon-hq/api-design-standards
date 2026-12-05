@@ -1,4 +1,10 @@
-import { HTTP_METHODS, type RuleIgnoreMatcher } from "../../src/ignore.js";
+import {
+  createRuleIgnoreMatcher,
+  extractPointerContext,
+  HTTP_METHODS,
+  isPointerContextIgnored,
+  type RuleIgnoreMatcher,
+} from "../../src/ignore.js";
 import {
   createRootRule,
   everyDeclaredPathOperation,
@@ -9,7 +15,7 @@ import {
 } from "../../src/openapi-utils.js";
 import { isParamSegment, splitPathSegments } from "../../src/resource-compat.js";
 import { isRecord, type UnknownRecord } from "../../src/schema-utils.js";
-import type { AdsStandardMetadata, RedoclyOas3Rule } from "../../src/types.js";
+import type { AdsStandardMetadata, RedoclyOas3Rule, RedoclyUserContext } from "../../src/types.js";
 import { PLUGIN_ID } from "../0001-resource-identifiers/rules.js";
 
 export const ADS_0012_METADATA: AdsStandardMetadata = {
@@ -30,6 +36,13 @@ export const ADS_0012_METADATA: AdsStandardMetadata = {
       severity: "error",
       summary:
         "Enforces ADS-0012 HTTP surface boundaries when apiOrigins or dashboardOrigins are configured: requires non-internal routed endpoints to be documented, forbids reserved internal paths on Dashboard origins, and forbids browser-session-only endpoints on programmatic API origins.",
+    },
+    {
+      name: "ads-0012-no-audience-extensions",
+      id: `${PLUGIN_ID}/ads-0012-no-audience-extensions`,
+      severity: "error",
+      summary:
+        "No element of a published or served OpenAPI specification may carry an extension that marks it for a limited audience or hides it from some readers, such as `x-internal`.",
     },
   ],
 };
@@ -339,7 +352,96 @@ export const ads0012SurfaceBoundaries: RedoclyOas3Rule = createRootRule((context
   }
 });
 
+export const AUDIENCE_EXTENSIONS: readonly string[] = [
+  "x-internal",
+  "x-audience",
+  "x-fern-audiences",
+  "x-ms-visibility",
+  "x-hidden",
+  "x-excluded",
+  "x-photon-internal",
+  "x-photon-audience",
+  "x-photon-visibility",
+  "x-photon-hidden",
+];
+
+const EXTENSION_PREFIX = "x-";
+const SPEC_EXTENSION_TYPE = "SpecExtension";
+
+export function parseAudienceExtensionNames(options: Record<string, unknown>): ReadonlySet<string> {
+  const extra = Array.isArray(options.names)
+    ? options.names
+        .filter((name): name is string => typeof name === "string")
+        .map((name) => name.trim().toLowerCase())
+        .filter((name) => name.startsWith(EXTENSION_PREFIX))
+    : [];
+  return new Set([...AUDIENCE_EXTENSIONS, ...extra]);
+}
+
+export function isAudienceExtension(key: string, names: ReadonlySet<string>): boolean {
+  return names.has(key.toLowerCase());
+}
+
+interface TypedWalkContext extends RedoclyUserContext {
+  readonly type?: { readonly name: string; readonly extensionsPrefix?: string };
+}
+
+export const ads0012NoAudienceExtensions: RedoclyOas3Rule = (options = {}) => {
+  const ignoreMatcher = createRuleIgnoreMatcher(options);
+  const names = parseAudienceExtensionNames(options);
+  const extensionValues = new WeakSet<object>();
+  const reported = new Set<string>();
+
+  const visit = (node: unknown, ctx: TypedWalkContext): void => {
+    if (!isRecord(node)) {
+      return;
+    }
+    const parent = ctx.parent;
+    if (
+      extensionValues.has(node) ||
+      ctx.type?.name === SPEC_EXTENSION_TYPE ||
+      (typeof parent === "object" && parent !== null && extensionValues.has(parent))
+    ) {
+      extensionValues.add(node);
+      return;
+    }
+    if (ctx.type?.extensionsPrefix === undefined) {
+      return;
+    }
+    for (const [key, value] of Object.entries(node)) {
+      if (!key.toLowerCase().startsWith(EXTENSION_PREFIX)) {
+        continue;
+      }
+      if (typeof value === "object" && value !== null) {
+        extensionValues.add(value);
+      }
+      if (!isAudienceExtension(key, names)) {
+        continue;
+      }
+      const location = ctx.location.child([key]);
+      const dedupeKey = `${location.source?.absoluteRef ?? ""}${location.pointer}`;
+      if (
+        reported.has(dedupeKey) ||
+        isPointerContextIgnored(ignoreMatcher, extractPointerContext(location.pointer))
+      ) {
+        continue;
+      }
+      reported.add(dedupeKey);
+      ctx.report({
+        message: `Extension "${key}" marks this element for a limited audience or hides it from some readers. Everything in a published OpenAPI specification is for customers: omit an operation, parameter, or field that only first-party callers use, and remove the extension from anything customers can use (ADS-0012).`,
+        location: location.key(),
+      });
+    }
+  };
+
+  return {
+    ref: { enter: visit },
+    any: { enter: visit },
+  };
+};
+
 export const ads0012Rules: Record<string, RedoclyOas3Rule> = {
   "ads-0012-no-internal-paths": ads0012NoInternalPaths,
   "ads-0012-surface-boundaries": ads0012SurfaceBoundaries,
+  "ads-0012-no-audience-extensions": ads0012NoAudienceExtensions,
 };
