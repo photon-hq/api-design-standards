@@ -434,7 +434,7 @@ describe("docs-reference export", () => {
         id: "photon-ads/ads-0012-no-internal-paths",
         severity: "error",
         summary:
-          "Published public and dashboard OpenAPI specifications must not expose paths under /v1/internal or containing a static internal path segment (case-insensitive).",
+          "Root paths in published public and dashboard OpenAPI specifications must not contain an exact static internal path segment (case-insensitive), including /v1/internal and /v1/internal/... routes.",
       },
     ]);
     expect(ads0012?.body).not.toMatch(/^---/);

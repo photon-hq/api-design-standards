@@ -13,7 +13,7 @@ export const ADS_0012_METADATA: AdsStandardMetadata = {
       id: `${PLUGIN_ID}/ads-0012-no-internal-paths`,
       severity: "error",
       summary:
-        "Published public and dashboard OpenAPI specifications must not expose paths under /v1/internal or containing a static internal path segment (case-insensitive).",
+        "Root paths in published public and dashboard OpenAPI specifications must not contain an exact static internal path segment (case-insensitive), including /v1/internal and /v1/internal/... routes.",
     },
   ],
 };

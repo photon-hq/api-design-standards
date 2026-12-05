@@ -85,7 +85,7 @@ The `/v1/internal/` URL prefix is reserved exclusively for inbound third-party p
 
 Published public and Dashboard OpenAPI specifications **MUST** keep non-public callback paths out of their `paths` object.
 
-- Every path template in a published public or Dashboard OpenAPI specification **MUST NOT** begin with `/v1/internal` and **MUST NOT** contain an exact static `internal` path segment anywhere in the path (matched case-insensitively).
+- Every path template in a published public or Dashboard OpenAPI specification **MUST NOT** equal `/v1/internal`, begin with `/v1/internal/`, or contain an exact static `internal` path segment anywhere in the path (matched case-insensitively).
 - Examples of prohibited paths include `/v1/internal`, `/v1/internal/provider/events`, `/v1/Internal/webhooks`, `/internal/health`, and `/v1/projects/{projectId}/internal/preview`.
 - Path template parameters enclosed in braces (such as `{internalId}` or `{internal}`) are dynamic parameter slots, not static segments, and are permitted by this rule (subject to `ADS-0001` parameter naming rules).
 - Static segments that merely contain `internal` as part of a larger word or hyphenated identifier (such as `/v1/international-rates` or `/v1/internal-tools`) are not exact `internal` segments and are not prohibited by this rule.
@@ -95,12 +95,12 @@ Published public and Dashboard OpenAPI specifications **MUST** keep non-public c
 
 ### Valid public and Dashboard-scoped OpenAPI paths
 
-**Good** — Public API resource endpoints and browser-session Dashboard-scoped endpoints both use standard `/v1/<resource>...` paths without `/v1/internal/...`, and non-reserved segments such as `/v1/international-rates` or path parameters such as `{internalId}` remain valid:
+**Good** — Public API resource endpoints live on the programmatic API origin under standard `/v1/<resource>...` paths without `/v1/internal/...`, and non-reserved segments such as `/v1/international-rates` or path parameters such as `{internalId}` remain valid:
 
 ```yaml
 openapi: 3.1.0
 info:
-  title: Example Photon API
+  title: Example Photon Public API
   version: 1.0.0
 servers:
   - url: https://api.photon.codes
@@ -116,17 +116,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Project"
-  /v1/auth/mfa-enrollments:
-    post:
-      operationId: createMfaEnrollment
-      summary: Start browser MFA enrollment (Dashboard-scoped, standard /v1 path)
-      responses:
-        "201":
-          description: MFA enrollment challenge created.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/MfaEnrollment"
   /v1/international-rates:
     get:
       operationId: listInternationalRates
@@ -138,6 +127,29 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/InternationalRateList"
+```
+
+**Good** — A browser-session Dashboard-scoped endpoint is served exclusively on the Dashboard API origin while still using a standard `/v1/<resource>...` path (never `/v1/internal/...`) so eligible endpoints can graduate cleanly without breaking URLs:
+
+```yaml
+openapi: 3.1.0
+info:
+  title: Example Photon Dashboard API
+  version: 1.0.0
+servers:
+  - url: https://dashboard.example.com/api
+paths:
+  /v1/auth/mfa-enrollments:
+    post:
+      operationId: createMfaEnrollment
+      summary: Start browser MFA enrollment (Dashboard-scoped, standard /v1 path)
+      responses:
+        "201":
+          description: MFA enrollment challenge created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MfaEnrollment"
 ```
 
 ### Invalid internal paths in a published OpenAPI specification
@@ -182,7 +194,7 @@ The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS
 
 | Rule ID | Default Severity | What it enforces |
 | --- | --- | --- |
-| `photon-ads/ads-0012-no-internal-paths` | `error` | Rejects any OpenAPI path template containing an exact static `internal` path segment (case-insensitive, ignoring empty segments and `{param}` path template parameters), catching `/v1/internal`, `/v1/internal/...`, `/internal/...`, and nested `.../internal/...` paths while allowing `{internalId}` parameters and non-exact segments such as `/v1/international-rates` or `/v1/internal-tools`. |
+| `photon-ads/ads-0012-no-internal-paths` | `error` | Checks path templates under root `paths` and rejects any containing an exact static `internal` path segment (case-insensitive, ignoring empty segments and `{param}` path template parameters) — catching `/v1/internal`, `/v1/internal/...`, `/internal/...`, and nested `.../internal/...` paths while allowing `{internalId}` parameters and non-exact segments such as `/v1/international-rates` or `/v1/internal-tools`. Scope is limited to root `paths` (operation `callbacks`, OpenAPI 3.1 `webhooks`, and runtime origin or authentication enforcement require separate verification). |
 
 ## Changelog
 
