@@ -1,4 +1,4 @@
-import { createRuleIgnoreMatcher, type RuleIgnoreMatcher } from "./ignore.js";
+import { createRuleIgnoreMatcher, HTTP_METHODS, type RuleIgnoreMatcher } from "./ignore.js";
 import {
   getRefIntermediateHops,
   isRecord,
@@ -13,10 +13,88 @@ import type { RedoclyLocation, RedoclyOas3Rule, RedoclyUserContext } from "./typ
 export const JSON_MEDIA_TYPE_RE =
   /^application\/(?!problem\+json(?:\s*;|$))(?:[^;]+\+)?json(?:\s*;|$)/i;
 export const EXACT_2XX_STATUS_RE = /^2\d\d$/;
+export const PHOTON_DOCUMENTED_EXTENSION = "x-photon-documented";
 
+const INTERNAL_CALLBACK_PREFIX = "/v1/internal/";
 const STATUS_RANGE_RE = /^([1-5])XX$/i;
 const EMPTY_STRING_SET: ReadonlySet<string> = new Set();
 const EMPTY_LOCATION_MAP: ReadonlyMap<string, RedoclyLocation> = new Map();
+
+export function isValidInternalCallbackPath(pathTemplate: string): boolean {
+  if (!pathTemplate.startsWith(INTERNAL_CALLBACK_PREFIX)) {
+    return false;
+  }
+  const suffix = pathTemplate.slice(INTERNAL_CALLBACK_PREFIX.length);
+  return suffix.split("/").some((segment) => segment.trim().length > 0);
+}
+
+export function isUndocumentedOperation(operation: unknown): boolean {
+  return isRecord(operation) && operation[PHOTON_DOCUMENTED_EXTENSION] === false;
+}
+
+export function isSyntheticInternalOperation(pathTemplate: string, operation: unknown): boolean {
+  return isValidInternalCallbackPath(pathTemplate) && isUndocumentedOperation(operation);
+}
+
+export function everyDeclaredPathOperation(
+  pathItem: unknown,
+  predicate: (method: string, operation: UnknownRecord) => boolean,
+): boolean {
+  if (!isRecord(pathItem)) {
+    return false;
+  }
+  let hasOperation = false;
+  for (const method of HTTP_METHODS) {
+    const operation = pathItem[method];
+    if (!isRecord(operation)) {
+      continue;
+    }
+    hasOperation = true;
+    if (!predicate(method, operation)) {
+      return false;
+    }
+  }
+  return hasOperation;
+}
+
+export function isSyntheticInternalPathItem(pathTemplate: string, pathItem: unknown): boolean {
+  return (
+    isValidInternalCallbackPath(pathTemplate) &&
+    everyDeclaredPathOperation(pathItem, (_method, operation) => isUndocumentedOperation(operation))
+  );
+}
+
+function omitSyntheticInternalOperations(
+  pathTemplate: string,
+  pathItem: UnknownRecord,
+): UnknownRecord | undefined {
+  if (!isValidInternalCallbackPath(pathTemplate)) {
+    return pathItem;
+  }
+  let declaredCount = 0;
+  const syntheticMethods: string[] = [];
+  for (const method of HTTP_METHODS) {
+    const operation = pathItem[method];
+    if (!isRecord(operation)) {
+      continue;
+    }
+    declaredCount += 1;
+    if (isUndocumentedOperation(operation)) {
+      syntheticMethods.push(method);
+    }
+  }
+  if (syntheticMethods.length === 0) {
+    return pathItem;
+  }
+  if (syntheticMethods.length === declaredCount) {
+    return undefined;
+  }
+  const filtered: UnknownRecord = { ...pathItem };
+  for (const method of syntheticMethods) {
+    delete filtered[method];
+  }
+  return filtered;
+}
 
 export function reportOnce(
   ctx: RedoclyUserContext,
@@ -248,22 +326,42 @@ export function resolveOperationParameters(
   return [...effectiveByKey.values()];
 }
 
+export interface IterateRootPathItemsOptions {
+  readonly skipSyntheticInternal?: boolean;
+}
+
 export function iterateRootPathItems(
   root: UnknownRecord,
   ctx: RedoclyUserContext,
+  options?: IterateRootPathItemsOptions,
 ): ResolvedPathItem[] {
   if (!isRecord(root.paths)) {
     return [];
   }
+  const skipSyntheticInternal = options?.skipSyntheticInternal ?? true;
   const entries: ResolvedPathItem[] = [];
   for (const [pathTemplate, rawPathItem] of Object.entries(root.paths)) {
     if (!pathTemplate.startsWith("/")) {
       continue;
     }
     const pathUsageLocation = ctx.location.child(["paths", pathTemplate]);
-    entries.push(
-      resolvePathItemWithLocation(ctx.resolve, pathTemplate, rawPathItem, pathUsageLocation),
+    const entry = resolvePathItemWithLocation(
+      ctx.resolve,
+      pathTemplate,
+      rawPathItem,
+      pathUsageLocation,
     );
+    if (skipSyntheticInternal && entry.pathItem) {
+      const filtered = omitSyntheticInternalOperations(pathTemplate, entry.pathItem);
+      if (filtered === undefined) {
+        continue;
+      }
+      if (filtered !== entry.pathItem) {
+        entries.push({ ...entry, pathItem: filtered });
+        continue;
+      }
+    }
+    entries.push(entry);
   }
   return entries;
 }

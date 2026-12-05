@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import photonAdsPlugin, {
   ADS_RULES,
   ADS_STANDARDS,
+  type Ads0012NoInternalPathsOptions,
+  type Ads0012SurfaceBoundariesOptions,
   type AdsIgnoreEntry,
   type AdsRuleConfig,
   type AdsRuleOptions,
@@ -16,7 +18,7 @@ describe("photon-ads Redocly plugin exports", () => {
   it("exports plugin metadata, catalog helpers, ignore types, and Redocly plugin factory", () => {
     expect(PLUGIN_ID).toBe("photon-ads");
     expect(ADS_STANDARDS).toHaveLength(8);
-    expect(ADS_RULES).toHaveLength(33);
+    expect(ADS_RULES).toHaveLength(34);
 
     expect(getStandardByNumber("0001")?.folder).toBe("0001-resource-identifiers");
     expect(getStandardByNumber("0002")?.folder).toBe("0002-top-level-json-response");
@@ -54,6 +56,7 @@ describe("photon-ads Redocly plugin exports", () => {
     expect(getRuleById("photon-ads/ads-0007-no-polymorphic-expand")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0007-canonical-resource-annotated")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0012-no-internal-paths")?.severity).toBe("error");
+    expect(getRuleById("photon-ads/ads-0012-surface-boundaries")?.severity).toBe("error");
     expect(getRuleById("photon-ads/does-not-exist")).toBeUndefined();
 
     const recommended = getRecommendedRulesConfig();
@@ -91,6 +94,7 @@ describe("photon-ads Redocly plugin exports", () => {
       "photon-ads/ads-0007-no-polymorphic-expand": "error",
       "photon-ads/ads-0007-canonical-resource-annotated": "error",
       "photon-ads/ads-0012-no-internal-paths": "error",
+      "photon-ads/ads-0012-surface-boundaries": "error",
     });
 
     const ignoreEntry: AdsIgnoreEntry = {
@@ -105,6 +109,19 @@ describe("photon-ads Redocly plugin exports", () => {
       severity: "error",
       ignore: [ignoreEntry],
     });
+
+    const noInternalOptions: Ads0012NoInternalPathsOptions = {
+      allowUndocumentedInternal: true,
+      ignore: [ignoreEntry],
+    };
+    const surfaceOptions: Ads0012SurfaceBoundariesOptions = {
+      apiOrigins: ["https://api.example.com"],
+      dashboardOrigins: ["https://dashboard.example.com/api"],
+      sessionSecuritySchemes: ["sessionCookie"],
+      ignore: [ignoreEntry],
+    };
+    expect(noInternalOptions.allowUndocumentedInternal).toBe(true);
+    expect(surfaceOptions.apiOrigins).toEqual(["https://api.example.com"]);
 
     const fromDefault = photonAdsPlugin();
     const fromFactory = createPhotonAdsPlugin();
@@ -145,6 +162,7 @@ describe("photon-ads Redocly plugin exports", () => {
       "ads-0007-resource-annotation-valid",
       "ads-0007-response-representation-consistency",
       "ads-0012-no-internal-paths",
+      "ads-0012-surface-boundaries",
     ]);
   });
 });

@@ -91,6 +91,17 @@ Published public and Dashboard OpenAPI specifications **MUST** keep non-public c
 - Static segments that merely contain `internal` as part of a larger word or hyphenated identifier (such as `/v1/international-rates` or `/v1/internal-tools`) are not exact `internal` segments and are not prohibited by this rule.
 - Services that implement inbound third-party integration callbacks under `/v1/internal/...` **MUST** exclude those routes from published public and Dashboard OpenAPI documents.
 
+### 4. Unified OpenAPI surface verification
+
+Automated surface verification **MAY** inspect a unified OpenAPI 3.1 document representing every routed HTTP endpoint of a service, attaching resolved serving origins via standard OpenAPI `servers` (`Operation.servers`, falling back to `PathItem.servers` and root `servers`) and marking routed endpoints that lack a published OpenAPI definition with `"x-photon-documented": false`.
+
+In unified surface verification:
+
+- Every routed endpoint outside a valid `/v1/internal/<segment>...` callback path **MUST** have a published OpenAPI definition and **MUST NOT** be marked `"x-photon-documented": false`.
+- Any endpoint whose path equals `/v1/internal`, begins with `/v1/internal/` (case-insensitive), or contains an exact static `internal` segment **MUST NOT** declare a Dashboard origin in its effective `servers`.
+- Any Dashboard-scoped endpoint whose effective `security` requires browser-session authentication exclusively (every security requirement object is non-empty and references only configured browser-session schemes) **MUST NOT** declare a programmatic API origin in its effective `servers`. Endpoints that accept both browser sessions and programmatic credentials as alternatives (for example, `[{ sessionCookie: [] }, { bearerAuth: [] }]`) are Public API endpoints and **MAY** be served on both origins.
+- Synthetic undocumented callback stubs under `/v1/internal/<segment>...` (`"x-photon-documented": false`) represent non-public third-party integration callbacks outside Public API compatibility guarantees and are exempt from published OpenAPI schema, identifier, method, pagination, and resource-representation rules (`ADS-0001`–`ADS-0007`) while remaining subject to origin boundary verification.
+
 ## Examples
 
 ### Valid public and Dashboard-scoped OpenAPI paths
@@ -280,12 +291,32 @@ paths:
 
 ## Lint Rules
 
-The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS-0012 with the following deterministic OpenAPI 3 rule. The rule runs at `error` severity in `photon-ads/recommended` and supports declarative rule-level `ignore` entries (`path` and optional `method`).
+The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS-0012 with the following deterministic OpenAPI 3 rules. Both rules run at `error` severity in `photon-ads/recommended` and support declarative rule-level `ignore` entries (`path` and optional `method`).
 
 | Rule ID | Default Severity | What it enforces |
 | --- | --- | --- |
-| `photon-ads/ads-0012-no-internal-paths` | `error` | Checks path templates under root `paths` and rejects any containing an exact static `internal` path segment (case-insensitive, ignoring empty segments and `{param}` path template parameters) — catching `/v1/internal`, `/v1/internal/...`, `/internal/...`, and nested `.../internal/...` paths while allowing `{internalId}` parameters and non-exact segments such as `/v1/international-rates` or `/v1/internal-tools`. Scope is limited to root `paths` (operation `callbacks`, OpenAPI 3.1 `webhooks`, and runtime origin or authentication enforcement require separate verification). |
+| `photon-ads/ads-0012-no-internal-paths` | `error` | Checks path templates under root `paths` and rejects any containing an exact static `internal` path segment (case-insensitive, ignoring empty segments and `{param}` path template parameters) — catching `/v1/internal`, `/v1/internal/...`, `/internal/...`, and nested `.../internal/...` paths while allowing `{internalId}` parameters and non-exact segments such as `/v1/international-rates` or `/v1/internal-tools`. Accepts optional `allowUndocumentedInternal: true` for unified routing verification so valid lowercase `/v1/internal/<segment>...` PathItems whose declared operations are all marked `"x-photon-documented": false` are exempted here and checked by `ads-0012-surface-boundaries` instead (documented operations, bare `/v1/internal`, `/v1/internal/`, mixed-case `/v1/Internal/...`, `/internal/...`, and nested `.../internal/...` paths remain errors). |
+| `photon-ads/ads-0012-surface-boundaries` | `error` | Parameterized surface-boundary enforcement accepting `apiOrigins`, `dashboardOrigins`, and `sessionSecuritySchemes` (defaults to `["sessionCookie"]`). No-ops cleanly when both `apiOrigins` and `dashboardOrigins` are omitted or empty (standalone published OpenAPI mode). When configured, resolves effective `servers` (`operation.servers ?? pathItem.servers ?? root.servers ?? []`, normalizing scheme/host case and trailing slashes while preserving path prefixes) and effective `security` (`operation.security !== undefined ? operation.security : root.security`), rejecting: (1) operations marked `"x-photon-documented": false` outside valid `/v1/internal/<segment>...` paths, (2) operations on reserved `internal` paths exposed on `dashboardOrigins`, and (3) browser-session-only operations exposed on `apiOrigins`. |
+
+All `ADS-0001`–`ADS-0007` rules automatically skip synthetic third-party callback stubs (valid lowercase `/v1/internal/<segment>...` operations marked `"x-photon-documented": false`, and PathItems whose declared operations are all such stubs). Non-internal operations are never skipped in `ADS-0001`–`ADS-0007`, so setting `"x-photon-documented": false` on a non-internal path cannot bypass contract checks in standalone mode.
+
+Example parameterized Redocly configuration for unified routing verification:
+
+```yaml
+rules:
+  photon-ads/ads-0012-no-internal-paths:
+    severity: error
+    allowUndocumentedInternal: true
+  photon-ads/ads-0012-surface-boundaries:
+    severity: error
+    apiOrigins:
+      - https://api.example.com
+    dashboardOrigins:
+      - https://dashboard.example.com/api
+    sessionSecuritySchemes:
+      - sessionCookie
+```
 
 ## Changelog
 
-- **2026-12-05**: Approved and published as `ADS-0012`, establishing Photon's API-First principle, the three-tier HTTP surface taxonomy (Public API, Dashboard-scoped API, and reserved `/v1/internal/...` third-party integration callbacks), and OpenAPI path hygiene.
+- **2026-12-05**: Approved and published as `ADS-0012`, establishing Photon's API-First principle, the three-tier HTTP surface taxonomy (Public API, Dashboard-scoped API, and reserved `/v1/internal/...` third-party integration callbacks), OpenAPI path hygiene, and unified OpenAPI surface-boundary verification (`Operation.servers` and `x-photon-documented`).

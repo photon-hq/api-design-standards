@@ -8,6 +8,8 @@ import {
   createRootRule,
   extractOperationJsonResponseSchemas,
   extractRequestBodyMediaSchemas,
+  isSyntheticInternalOperation,
+  isSyntheticInternalPathItem,
   type ResponseJsonSchemaEntry,
 } from "../../src/openapi-utils.js";
 import {
@@ -1362,8 +1364,11 @@ function forEachDocumentSchema(
     }
   };
 
-  const walkPathItem = (pathItem: unknown, loc: RedoclyLocation): void => {
+  const walkPathItem = (pathItem: unknown, loc: RedoclyLocation, pathTemplate?: string): void => {
     if (!isRecord(pathItem)) {
+      return;
+    }
+    if (pathTemplate !== undefined && isSyntheticInternalPathItem(pathTemplate, pathItem)) {
       return;
     }
     if (pathItem.parameters !== undefined) {
@@ -1372,6 +1377,9 @@ function forEachDocumentSchema(
     for (const method of HTTP_METHODS) {
       const op = pathItem[method];
       if (!isRecord(op)) {
+        continue;
+      }
+      if (pathTemplate !== undefined && isSyntheticInternalOperation(pathTemplate, op)) {
         continue;
       }
       const opLoc = loc.child([method]);
@@ -1445,7 +1453,7 @@ function forEachDocumentSchema(
       if (!pathTemplate.startsWith("/")) {
         continue;
       }
-      walkPathItem(pathItem, pathsLoc.child([pathTemplate]));
+      walkPathItem(pathItem, pathsLoc.child([pathTemplate]), pathTemplate);
     }
   }
 
