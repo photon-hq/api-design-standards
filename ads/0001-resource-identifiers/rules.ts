@@ -9,6 +9,7 @@ import {
   isSyntheticInternalOperation,
   isSyntheticInternalPathItem,
   JSON_MEDIA_TYPE_RE,
+  resolvePathItemWithLocation,
 } from "../../src/openapi-utils.js";
 import {
   extractComponentSchemaName,
@@ -698,17 +699,13 @@ export const ads0001PathParamConsistency: RedoclyOas3Rule = (options = {}) => {
           if (!pathTemplate.startsWith("/")) {
             continue;
           }
-          let pathItem: unknown = rawPathItem;
-          if (isRecord(rawPathItem) && typeof rawPathItem.$ref === "string") {
-            const resolved = safeResolve(
-              ctx.resolve,
-              rawPathItem,
-              ctx.location.child([pathTemplate]).source?.absoluteRef,
-            );
-            if (resolved?.node) {
-              pathItem = resolved.node;
-            }
-          }
+          const resolvedEntry = resolvePathItemWithLocation(
+            ctx.resolve,
+            pathTemplate,
+            rawPathItem,
+            ctx.location.child([pathTemplate]),
+          );
+          const pathItem: unknown = resolvedEntry.pathItem ?? rawPathItem;
           if (
             isSyntheticInternalPathItem(pathTemplate, pathItem) ||
             ignoreMatcher.areAllPathOperationsIgnored(pathTemplate, pathItem)
@@ -864,10 +861,10 @@ export const ads0001ResourcePrimaryId: RedoclyOas3Rule = (options = {}) => {
       },
     },
     Root: {
-      enter(root) {
+      enter(root, ctx) {
         if (isRecord(root)) {
           rootNode = root;
-          internalOnlyComponentPathItems = collectInternalOnlyComponentPathItems(root);
+          internalOnlyComponentPathItems = collectInternalOnlyComponentPathItems(root, ctx);
         }
       },
       leave(root, ctx) {

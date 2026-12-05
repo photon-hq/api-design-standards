@@ -282,6 +282,7 @@ describe("ADS-0012 unit helpers", () => {
     expect(isValidInternalCallbackPath("/v1/internal/provider")).toBe(true);
     expect(isValidInternalCallbackPath("/v1/internal/webhooks/{provider}")).toBe(true);
     expect(isValidInternalCallbackPath("/v1/internal/provider/events/")).toBe(true);
+    expect(isValidInternalCallbackPath("/v1/internal/Provider/Events")).toBe(true);
 
     expect(isValidInternalCallbackPath("/v1/internal")).toBe(false);
     expect(isValidInternalCallbackPath("/v1/internal/")).toBe(false);
@@ -1129,6 +1130,148 @@ describe("ADS-0012 unified Gate OpenAPI mode (parameterized origins & Tier 3 stu
     expect(
       problemsByRule(report, "photon-ads/ads-0007-no-polymorphic-expand").length,
     ).toBeGreaterThan(0);
+  });
+
+  it("retains validation for nested callback component refs, mixed $ref+local PathItems, and OpenAPI default root server '/'", async () => {
+    const configPath = await writeGateRedoclyConfig();
+    const doc = baseOpenApi({
+      paths: {
+        "/v1/internal/nested-shared": {
+          $ref: "#/components/pathItems/NestedShared",
+        },
+        "/v1/projects/events": {
+          post: okPost("postProjectEvents", {
+            callbacks: {
+              onEvent: {
+                "{$request.body#/url}": {
+                  post: {
+                    callbacks: {
+                      nested: {
+                        "{$request.body#/nestedUrl}": {
+                          $ref: "#/components/pathItems/NestedShared",
+                        },
+                      },
+                    },
+                    responses: { "200": { description: "OK" } },
+                  },
+                },
+              },
+            },
+          }),
+        },
+        "/v1/internal/providers/{providerId}": {
+          parameters: [
+            {
+              name: "providerId",
+              in: "path",
+              required: true,
+              description: "Provider ID.",
+              schema: { type: "string" },
+            },
+          ],
+          get: okGet("getInternalProvider"),
+        },
+        "/v1/internal/providers/{integrationId}/status": {
+          $ref: "#/components/pathItems/SyntheticPostOnly",
+          parameters: [
+            {
+              name: "integrationId",
+              in: "path",
+              required: true,
+              description: "Conflicting provider parameter name.",
+              schema: { type: "string" },
+            },
+            {
+              name: "filter",
+              in: "query",
+              required: false,
+              description: "Local query parameter schema.",
+              schema: {
+                anyOf: [{ type: "string" }, { $ref: "#/components/schemas/Project" }],
+              },
+            },
+          ],
+          get: okGet("getInternalProviderStatus"),
+        },
+      },
+      components: {
+        pathItems: {
+          SyntheticPostOnly: {
+            post: syntheticStub("postSyntheticOnly", [API_ORIGIN]),
+          },
+          NestedShared: {
+            post: syntheticStub("postNestedShared", [API_ORIGIN], {
+              responses: {
+                "200": {
+                  description: "Nested shared payload.",
+                  content: {
+                    "application/json": {
+                      schema: {
+                        type: "object",
+                        properties: {
+                          nested_id: { type: "string" },
+                          resource: {
+                            anyOf: [{ type: "string" }, { $ref: "#/components/schemas/Project" }],
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            }),
+          },
+        },
+        schemas: {
+          Project: {
+            "x-photon-resource": { type: "projects.project" },
+            type: "object",
+            required: ["id"],
+            properties: {
+              id: { type: "string", readOnly: true },
+            },
+          },
+        },
+      },
+    });
+
+    const { report } = await lintOpenApi(doc, configPath);
+    expect(
+      problemsByRule(report, "photon-ads/ads-0001-path-param-consistency").length,
+    ).toBeGreaterThan(0);
+    expect(
+      problemsByRule(report, "photon-ads/ads-0001-resource-primary-id").length,
+    ).toBeGreaterThan(0);
+    expect(
+      problemsByRule(report, "photon-ads/ads-0007-no-polymorphic-expand").length,
+    ).toBeGreaterThanOrEqual(2);
+
+    // OpenAPI 3.1 default root server "/" when root servers is omitted or []
+    const rootSlashConfig = await writeRedoclyConfig({
+      [SURFACE_BOUNDARIES_RULE_ID]: {
+        severity: "error",
+        apiOrigins: ["/"],
+      },
+    });
+    const omittedRootServersDoc: Record<string, unknown> = {
+      openapi: "3.1.0",
+      info: { title: "Default Server API", version: "1.0.0" },
+      paths: {
+        "/v1/default-server-session": {
+          get: okGet("getDefaultServerSession", {
+            security: [{ sessionCookie: [] }],
+          }),
+        },
+      },
+    };
+    const emptyRootServersDoc: Record<string, unknown> = {
+      ...omittedRootServersDoc,
+      servers: [],
+    };
+    const omittedResult = await lintOpenApi(omittedRootServersDoc, rootSlashConfig);
+    expect(problemsByRule(omittedResult.report, SURFACE_BOUNDARIES_RULE_ID)).toHaveLength(1);
+    const emptyResult = await lintOpenApi(emptyRootServersDoc, rootSlashConfig);
+    expect(problemsByRule(emptyResult.report, SURFACE_BOUNDARIES_RULE_ID)).toHaveLength(1);
   });
 
   it("enforces OpenAPI 3.1 servers and security precedence, origin normalization, server variables, and custom sessionSecuritySchemes", async () => {

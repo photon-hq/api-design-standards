@@ -36,6 +36,7 @@ export const ADS_0012_METADATA: AdsStandardMetadata = {
 
 const RESERVED_INTERNAL_SEGMENT = "internal";
 const DEFAULT_SESSION_SECURITY_SCHEMES = ["sessionCookie"] as const;
+const DEFAULT_ROOT_SERVERS: readonly unknown[] = [{ url: "/" }];
 const ORIGIN_SCHEME_AUTHORITY_RE = /^([a-zA-Z][a-zA-Z0-9+.-]*):\/\/([^/?#]+)(.*)$/;
 const SERVER_VARIABLE_RE = /\{([^{}]+)\}/g;
 const TRAILING_SLASHES_RE = /\/+$/;
@@ -156,9 +157,9 @@ function resolveEffectiveServerUrls(
     ? operation.servers
     : Array.isArray(pathItem.servers)
       ? pathItem.servers
-      : Array.isArray(root.servers)
+      : Array.isArray(root.servers) && root.servers.length > 0
         ? root.servers
-        : [];
+        : DEFAULT_ROOT_SERVERS;
   const urls: string[] = [];
   for (const server of rawServers) {
     const normalized = resolveServerUrl(server);

@@ -83,7 +83,10 @@ function componentPathItemNameFromRef(ref: unknown): string | null {
   return match?.[1] ? decodePointerToken(match[1]) : null;
 }
 
-export function collectInternalOnlyComponentPathItems(root: UnknownRecord): Set<string> {
+export function collectInternalOnlyComponentPathItems(
+  root: UnknownRecord,
+  ctx?: RedoclyUserContext,
+): Set<string> {
   const componentPathItems =
     isRecord(root.components) && isRecord(root.components.pathItems)
       ? root.components.pathItems
@@ -92,22 +95,45 @@ export function collectInternalOnlyComponentPathItems(root: UnknownRecord): Set<
     return new Set();
   }
 
+  const rootSource = ctx?.location.source?.absoluteRef;
+  const resolveLocalPathItemRef = (ref: unknown): string | null => {
+    const direct = componentPathItemNameFromRef(ref);
+    if (direct !== null || typeof ref !== "string" || !ctx) {
+      return direct;
+    }
+    try {
+      const resolved = ctx.resolve({ $ref: ref }, rootSource);
+      if (
+        resolved.error ||
+        !resolved.location ||
+        (rootSource !== undefined && resolved.location.source?.absoluteRef !== rootSource)
+      ) {
+        return null;
+      }
+      return componentPathItemNameFromRef(resolved.location.pointer);
+    } catch {
+      return null;
+    }
+  };
+
   const usedByInternal = new Set<string>();
   const usedByOther = new Set<string>();
+  const seenCallbacks = new Set<unknown>();
 
   const markChain = (startName: string, target: Set<string>): void => {
     let current: string | null = startName;
     while (current !== null && !target.has(current)) {
       target.add(current);
       const node: unknown = componentPathItems[current];
-      current = isRecord(node) ? componentPathItemNameFromRef(node.$ref) : null;
+      current = isRecord(node) ? resolveLocalPathItemRef(node.$ref) : null;
     }
   };
 
   const markCallbacks = (callbacks: unknown): void => {
-    if (!isRecord(callbacks)) {
+    if (!isRecord(callbacks) || seenCallbacks.has(callbacks)) {
       return;
     }
+    seenCallbacks.add(callbacks);
     for (const cbObj of Object.values(callbacks)) {
       if (!isRecord(cbObj)) {
         continue;
@@ -116,10 +142,11 @@ export function collectInternalOnlyComponentPathItems(root: UnknownRecord): Set<
         if (expr.startsWith("x-") || !isRecord(cbPathItem)) {
           continue;
         }
-        const refName = componentPathItemNameFromRef(cbPathItem.$ref);
+        const refName = resolveLocalPathItemRef(cbPathItem.$ref);
         if (refName !== null) {
           markChain(refName, usedByOther);
         }
+        scanPathItemCallbacks(cbPathItem);
       }
     }
   };
@@ -141,7 +168,7 @@ export function collectInternalOnlyComponentPathItems(root: UnknownRecord): Set<
       if (!pathTemplate.startsWith("/") || !isRecord(rawPathItem)) {
         continue;
       }
-      const refName = componentPathItemNameFromRef(rawPathItem.$ref);
+      const refName = resolveLocalPathItemRef(rawPathItem.$ref);
       if (refName !== null) {
         markChain(
           refName,
@@ -155,7 +182,7 @@ export function collectInternalOnlyComponentPathItems(root: UnknownRecord): Set<
   if (isRecord(root.webhooks)) {
     for (const rawPathItem of Object.values(root.webhooks)) {
       if (isRecord(rawPathItem)) {
-        const refName = componentPathItemNameFromRef(rawPathItem.$ref);
+        const refName = resolveLocalPathItemRef(rawPathItem.$ref);
         if (refName !== null) {
           markChain(refName, usedByOther);
         }

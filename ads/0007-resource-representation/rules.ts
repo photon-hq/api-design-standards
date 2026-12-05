@@ -12,6 +12,7 @@ import {
   isSyntheticInternalOperation,
   isSyntheticInternalPathItem,
   type ResponseJsonSchemaEntry,
+  resolvePathItemWithLocation,
 } from "../../src/openapi-utils.js";
 import {
   areComponentRefsSame,
@@ -1365,11 +1366,19 @@ function forEachDocumentSchema(
     }
   };
 
-  const walkPathItem = (pathItem: unknown, loc: RedoclyLocation, pathTemplate?: string): void => {
+  const walkPathItem = (
+    pathItem: unknown,
+    loc: RedoclyLocation,
+    pathTemplate?: string,
+    effectivePathItem: unknown = pathItem,
+  ): void => {
     if (!isRecord(pathItem)) {
       return;
     }
-    if (pathTemplate !== undefined && isSyntheticInternalPathItem(pathTemplate, pathItem)) {
+    if (
+      pathTemplate !== undefined &&
+      isSyntheticInternalPathItem(pathTemplate, effectivePathItem)
+    ) {
       return;
     }
     if (pathItem.parameters !== undefined) {
@@ -1438,7 +1447,7 @@ function forEachDocumentSchema(
       walkHeaders(root.components.headers, compLoc.child(["headers"]));
     }
     if (isRecord(root.components.pathItems)) {
-      const internalOnlyPathItems = collectInternalOnlyComponentPathItems(root);
+      const internalOnlyPathItems = collectInternalOnlyComponentPathItems(root, ctx);
       const itemsLoc = compLoc.child(["pathItems"]);
       for (const [name, pathItem] of Object.entries(root.components.pathItems)) {
         walkPathItem(
@@ -1459,7 +1468,14 @@ function forEachDocumentSchema(
       if (!pathTemplate.startsWith("/")) {
         continue;
       }
-      walkPathItem(pathItem, pathsLoc.child([pathTemplate]), pathTemplate);
+      const pathLoc = pathsLoc.child([pathTemplate]);
+      const effectivePathItem = resolvePathItemWithLocation(
+        ctx.resolve,
+        pathTemplate,
+        pathItem,
+        pathLoc,
+      ).pathItem;
+      walkPathItem(pathItem, pathLoc, pathTemplate, effectivePathItem ?? pathItem);
     }
   }
 
