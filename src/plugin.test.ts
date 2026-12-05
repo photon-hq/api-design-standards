@@ -15,8 +15,8 @@ import photonAdsPlugin, {
 describe("photon-ads Redocly plugin exports", () => {
   it("exports plugin metadata, catalog helpers, ignore types, and Redocly plugin factory", () => {
     expect(PLUGIN_ID).toBe("photon-ads");
-    expect(ADS_STANDARDS).toHaveLength(8);
-    expect(ADS_RULES).toHaveLength(33);
+    expect(ADS_STANDARDS).toHaveLength(9);
+    expect(ADS_RULES).toHaveLength(35);
 
     expect(getStandardByNumber("0001")?.folder).toBe("0001-resource-identifiers");
     expect(getStandardByNumber("0002")?.folder).toBe("0002-top-level-json-response");
@@ -25,6 +25,7 @@ describe("photon-ads Redocly plugin exports", () => {
     expect(getStandardByNumber("0005")?.folder).toBe("0005-standard-resource-methods");
     expect(getStandardByNumber("0006")?.folder).toBe("0006-list-pagination");
     expect(getStandardByNumber("0007")?.folder).toBe("0007-resource-representation");
+    expect(getStandardByNumber("0008")?.folder).toBe("0008-field-descriptions");
     expect(getStandardByNumber("0012")?.folder).toBe("0012-api-surface-boundaries");
     expect(getStandardByNumber("9999")).toBeUndefined();
 
@@ -53,6 +54,10 @@ describe("photon-ads Redocly plugin exports", () => {
     expect(getRuleById("photon-ads/ads-0007-derived-schema-compatibility")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0007-no-polymorphic-expand")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0007-canonical-resource-annotated")?.severity).toBe("error");
+    expect(getRuleById("photon-ads/ads-0008-parameter-description")?.severity).toBe("error");
+    expect(getRuleById("photon-ads/ads-0008-request-body-property-description")?.severity).toBe(
+      "error",
+    );
     expect(getRuleById("photon-ads/ads-0012-no-internal-paths")?.severity).toBe("error");
     expect(getRuleById("photon-ads/does-not-exist")).toBeUndefined();
 
@@ -90,6 +95,8 @@ describe("photon-ads Redocly plugin exports", () => {
       "photon-ads/ads-0007-derived-schema-compatibility": "error",
       "photon-ads/ads-0007-no-polymorphic-expand": "error",
       "photon-ads/ads-0007-canonical-resource-annotated": "error",
+      "photon-ads/ads-0008-parameter-description": "error",
+      "photon-ads/ads-0008-request-body-property-description": "error",
       "photon-ads/ads-0012-no-internal-paths": "error",
     });
 
@@ -144,6 +151,8 @@ describe("photon-ads Redocly plugin exports", () => {
       "ads-0007-no-polymorphic-expand",
       "ads-0007-resource-annotation-valid",
       "ads-0007-response-representation-consistency",
+      "ads-0008-parameter-description",
+      "ads-0008-request-body-property-description",
       "ads-0012-no-internal-paths",
     ]);
   });
