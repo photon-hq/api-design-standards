@@ -1657,7 +1657,8 @@ describe("ADS-0012 unified Gate OpenAPI mode (parameterized origins & Tier 3 stu
     ).toBe(true);
 
     // 2. Inherited component path-level parameter stays checked when a documented operation inherits it,
-    //    and stays exempt when every documented operation overrides it.
+    //    and stays exempt when every documented operation overrides it or when a stub-only component's
+    //    synthetic operation overrides its own parameter.
     const inheritedParamResult = await lintOpenApi(
       baseOpenApi({
         paths: {
@@ -1673,6 +1674,9 @@ describe("ADS-0012 unified Gate OpenAPI mode (parameterized origins & Tier 3 stu
                 },
               ],
             }),
+          },
+          "/v1/internal/provider/stub-self-override": {
+            $ref: "#/components/pathItems/StubSelfOverrideParams",
           },
         },
         components: {
@@ -1711,6 +1715,33 @@ describe("ADS-0012 unified Gate OpenAPI mode (parameterized origins & Tier 3 stu
               ],
               post: syntheticStub("postInheritedParams", [API_ORIGIN]),
             },
+            StubSelfOverrideParams: {
+              parameters: [
+                {
+                  name: "stubFilter",
+                  in: "query",
+                  description: "Path-level stub parameter overridden by the synthetic POST itself.",
+                  schema: {
+                    type: "object",
+                    properties: {
+                      provider_id: { type: "string" },
+                      project: {
+                        oneOf: [{ type: "string" }, { $ref: "#/components/schemas/Project" }],
+                      },
+                    },
+                  },
+                },
+              ],
+              post: syntheticStub("postStubSelfOverride", [API_ORIGIN], {
+                parameters: [
+                  {
+                    name: "stubFilter",
+                    in: "query",
+                    schema: { type: "string" },
+                  },
+                ],
+              }),
+            },
           },
         },
       }),
@@ -1731,6 +1762,11 @@ describe("ADS-0012 unified Gate OpenAPI mode (parameterized origins & Tier 3 stu
         ptr?.startsWith("#/components/pathItems/SharedInternalParams/parameters/1/"),
       ),
     ).toBe(false);
+    expect(
+      ads0007Pointers.some((ptr) =>
+        ptr?.startsWith("#/components/pathItems/StubSelfOverrideParams/"),
+      ),
+    ).toBe(false);
 
     const ads0001IdPointers = problemsByRule(
       inheritedParamResult.report,
@@ -1744,6 +1780,11 @@ describe("ADS-0012 unified Gate OpenAPI mode (parameterized origins & Tier 3 stu
     expect(
       ads0001IdPointers.some((ptr) =>
         ptr?.startsWith("#/components/pathItems/SharedInternalParams/parameters/1/"),
+      ),
+    ).toBe(false);
+    expect(
+      ads0001IdPointers.some((ptr) =>
+        ptr?.startsWith("#/components/pathItems/StubSelfOverrideParams/"),
       ),
     ).toBe(false);
 

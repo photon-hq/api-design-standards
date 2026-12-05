@@ -316,6 +316,12 @@ export function collectInternalOnlyComponentPathItems(
       if (!isRecord(op)) {
         continue;
       }
+      if (isSyntheticInternalOperation(pathTemplate, op)) {
+        for (let index = 0; index < pathParamKeys.length; index += 1) {
+          addParamIndex(syntheticInheritedParams, compName, index);
+        }
+        continue;
+      }
       const opOverrideKeys = new Set<string>();
       if (Array.isArray(op.parameters)) {
         const opParamsLoc = resolvedEntry.operationLocation(method).child(["parameters"]);
@@ -330,14 +336,11 @@ export function collectInternalOnlyComponentPathItems(
           }
         }
       }
-      const targetMap = isSyntheticInternalOperation(pathTemplate, op)
-        ? syntheticInheritedParams
-        : documentedInheritedParams;
       for (const [index, paramKey] of pathParamKeys.entries()) {
         if (paramKey !== null && opOverrideKeys.has(paramKey)) {
           continue;
         }
-        addParamIndex(targetMap, compName, index);
+        addParamIndex(documentedInheritedParams, compName, index);
       }
     }
   }
