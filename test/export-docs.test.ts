@@ -247,7 +247,7 @@ describe("docs-reference export", () => {
       "Canonical flat Operation schema, status lifecycle invariants, structured nextAction contract, and HTTP polling and cancellation conventions for asynchronous Photon public HTTP APIs.",
     );
     expect(ads0004?.status).toBe("Approved");
-    expect(ads0004?.updated).toBe("2026-12-01");
+    expect(ads0004?.updated).toBe("2026-12-04");
     expect(ads0004?.rules).toEqual([
       {
         id: "photon-ads/ads-0004-operation-resource-shape",
@@ -266,6 +266,12 @@ describe("docs-reference export", () => {
         severity: "error",
         summary:
           "Every 202 Accepted response returning an Operation resource must declare a Location response header pointing to the poll URL.",
+      },
+      {
+        id: "photon-ads/ads-0004-accepted-location",
+        severity: "error",
+        summary:
+          "Every other 202 Accepted response must declare a Location response header pointing to the Operation or to the resource whose state shows the outcome, unless an ignore entry records it as a Fire-and-Forget Request.",
       },
       {
         id: "photon-ads/ads-0004-operation-cancel-method",
