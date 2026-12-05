@@ -5,11 +5,12 @@ import {
 } from "../../src/ignore.js";
 import {
   collectInternalOnlyComponentPathItems,
+  isPathItemSkippedOrIgnored,
   isPointerInSyntheticComponentPathItem,
   isSyntheticInternalOperation,
-  isSyntheticInternalPathItem,
   JSON_MEDIA_TYPE_RE,
   resolvePathItemWithLocation,
+  type SyntheticComponentPathItemIndex,
 } from "../../src/openapi-utils.js";
 import {
   extractComponentSchemaName,
@@ -563,9 +564,7 @@ export const ads0001PathParamNaming: RedoclyOas3Rule = (options = {}) => {
       PathItem: {
         enter(pathItem, ctx) {
           const pathTemplate = String(ctx.key);
-          const allOpsIgnored =
-            isSyntheticInternalPathItem(pathTemplate, pathItem) ||
-            ignoreMatcher.areAllPathOperationsIgnored(pathTemplate, pathItem);
+          const allOpsIgnored = isPathItemSkippedOrIgnored(pathTemplate, pathItem, ignoreMatcher);
           pathStack.push({ path: pathTemplate, allOpsIgnored });
           if (isRecord(pathItem)) {
             recordReusableParamRefs(pathItem.parameters, ctx, allOpsIgnored);
@@ -706,10 +705,7 @@ export const ads0001PathParamConsistency: RedoclyOas3Rule = (options = {}) => {
             ctx.location.child([pathTemplate]),
           );
           const pathItem: unknown = resolvedEntry.pathItem ?? rawPathItem;
-          if (
-            isSyntheticInternalPathItem(pathTemplate, pathItem) ||
-            ignoreMatcher.areAllPathOperationsIgnored(pathTemplate, pathItem)
-          ) {
+          if (isPathItemSkippedOrIgnored(pathTemplate, pathItem, ignoreMatcher)) {
             continue;
           }
           for (const { prefixKey, paramName } of extractPathParamSlots(pathTemplate)) {
@@ -777,7 +773,10 @@ export const ads0001ResourcePrimaryId: RedoclyOas3Rule = (options = {}) => {
   const syntheticOpStack: boolean[] = [];
   let syntheticInternalDepth = 0;
   let rootNode: UnknownRecord | null = null;
-  let internalOnlyComponentPathItems: ReadonlySet<string> = new Set();
+  let internalOnlyComponentPathItems: SyntheticComponentPathItemIndex = {
+    internalOnlyNames: new Set(),
+    exemptParameterIndicesByComponent: new Map(),
+  };
 
   const reportPrimaryIdOnce = (
     ctx: RedoclyUserContext,

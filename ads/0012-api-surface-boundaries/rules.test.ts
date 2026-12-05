@@ -1559,7 +1559,17 @@ describe("ADS-0012 unified Gate OpenAPI mode (parameterized origins & Tier 3 stu
     expect(problemsByRule(malformedResult.report, NO_INTERNAL_RULE_ID)).toHaveLength(1);
     expect(problemsByRule(malformedResult.report, SURFACE_BOUNDARIES_RULE_ID)).toEqual([]);
 
-    // Warn / off severity overrides on ads-0012-surface-boundaries
+    // Warn / off severity overrides on ads-0012-surface-boundaries (reusing identical fixture & origin options)
+    const severityOverrideDoc = baseOpenApi({
+      paths: {
+        "/v1/session-warn": {
+          get: okGet("getSessionWarn", {
+            servers: [{ url: API_ORIGIN }],
+            security: [{ sessionCookie: [] }],
+          }),
+        },
+      },
+    });
     const warnConfig = await writeGateRedoclyConfig({
       [SURFACE_BOUNDARIES_RULE_ID]: {
         severity: "warn",
@@ -1567,39 +1577,232 @@ describe("ADS-0012 unified Gate OpenAPI mode (parameterized origins & Tier 3 stu
         dashboardOrigins: [DASHBOARD_ORIGIN],
       },
     });
-    const warnResult = await lintOpenApi(
-      baseOpenApi({
-        paths: {
-          "/v1/session-warn": {
-            get: okGet("getSessionWarn", {
-              servers: [{ url: API_ORIGIN }],
-              security: [{ sessionCookie: [] }],
-            }),
-          },
-        },
-      }),
-      warnConfig,
-    );
+    const warnResult = await lintOpenApi(severityOverrideDoc, warnConfig);
     const warnProblems = problemsByRule(warnResult.report, SURFACE_BOUNDARIES_RULE_ID);
     expect(warnProblems).toHaveLength(1);
     expect(warnProblems[0]?.severity).toBe("warn");
 
     const offConfig = await writeGateRedoclyConfig({
-      [SURFACE_BOUNDARIES_RULE_ID]: "off",
+      [SURFACE_BOUNDARIES_RULE_ID]: {
+        severity: "off",
+        apiOrigins: [API_ORIGIN],
+        dashboardOrigins: [DASHBOARD_ORIGIN],
+      },
     });
-    const offResult = await lintOpenApi(
+    const offResult = await lintOpenApi(severityOverrideDoc, offConfig);
+    expect(problemsByRule(offResult.report, SURFACE_BOUNDARIES_RULE_ID)).toEqual([]);
+  });
+
+  it("preserves component alias checks, inherited parameter checks, and mixed synthetic-plus-waived path exclusions", async () => {
+    const gateConfig = await writeGateRedoclyConfig();
+
+    // 1. File-qualified alias $ref from a documented route must keep the alias non-internal.
+    const aliasFileName = "file-qualified-alias.yaml";
+    const aliasSpecPath = join(tempDir, aliasFileName);
+    const projectSchema = {
+      "x-photon-resource": { type: "projects.project" },
+      type: "object",
+      required: ["id"],
+      properties: { id: { type: "string", readOnly: true } },
+    };
+    const aliasDoc = baseOpenApi({
+      paths: {
+        "/v1/internal/provider/events": {
+          $ref: "#/components/pathItems/AliasPath",
+        },
+        "/v1/projects/public-alias": {
+          $ref: `./${aliasFileName}#/components/pathItems/AliasPath`,
+        },
+      },
+      components: {
+        schemas: { Project: projectSchema },
+        pathItems: {
+          AliasPath: {
+            $ref: "#/components/pathItems/TargetPath",
+            post: {
+              operationId: "postAliasStub",
+              "x-photon-documented": false,
+              servers: [{ url: API_ORIGIN }],
+              responses: {
+                "200": {
+                  description: "Bad polymorphic schema on aliased component",
+                  content: {
+                    "application/json": {
+                      schema: {
+                        type: "object",
+                        properties: {
+                          project: {
+                            oneOf: [{ type: "string" }, { $ref: "#/components/schemas/Project" }],
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          TargetPath: {
+            get: okGet("getTargetPath"),
+          },
+        },
+      },
+    });
+    await writeFile(aliasSpecPath, stringifyYaml(aliasDoc), "utf8");
+    const aliasResult = runRedoclyLint(aliasSpecPath, gateConfig);
+    expect(
+      problemsByRule(aliasResult.report, "photon-ads/ads-0007-no-polymorphic-expand").some((p) =>
+        p.location?.[0]?.pointer?.startsWith("#/components/pathItems/AliasPath/post/"),
+      ),
+    ).toBe(true);
+
+    // 2. Inherited component path-level parameter stays checked when a documented operation inherits it,
+    //    and stays exempt when every documented operation overrides it.
+    const inheritedParamResult = await lintOpenApi(
       baseOpenApi({
         paths: {
-          "/v1/session-off": {
-            get: okGet("getSessionOff", {
-              servers: [{ url: API_ORIGIN }],
-              security: [{ sessionCookie: [] }],
+          "/v1/internal/provider/inherited": {
+            $ref: "#/components/pathItems/SharedInternalParams",
+            get: okGet("getInheritedParam", {
+              parameters: [
+                {
+                  name: "overriddenFilter",
+                  in: "query",
+                  description: "Valid overriding filter parameter.",
+                  schema: { type: "string" },
+                },
+              ],
             }),
           },
         },
+        components: {
+          schemas: { Project: projectSchema },
+          pathItems: {
+            SharedInternalParams: {
+              parameters: [
+                {
+                  name: "inheritedFilter",
+                  in: "query",
+                  description: "Inherited parameter with invalid schema.",
+                  schema: {
+                    type: "object",
+                    properties: {
+                      user_id: { type: "string" },
+                      project: {
+                        oneOf: [{ type: "string" }, { $ref: "#/components/schemas/Project" }],
+                      },
+                    },
+                  },
+                },
+                {
+                  name: "overriddenFilter",
+                  in: "query",
+                  description: "Overridden by documented GET; inherited only by synthetic POST.",
+                  schema: {
+                    type: "object",
+                    properties: {
+                      legacy_id: { type: "string" },
+                      project: {
+                        oneOf: [{ type: "string" }, { $ref: "#/components/schemas/Project" }],
+                      },
+                    },
+                  },
+                },
+              ],
+              post: syntheticStub("postInheritedParams", [API_ORIGIN]),
+            },
+          },
+        },
       }),
-      offConfig,
+      gateConfig,
     );
-    expect(problemsByRule(offResult.report, SURFACE_BOUNDARIES_RULE_ID)).toEqual([]);
+
+    const ads0007Pointers = problemsByRule(
+      inheritedParamResult.report,
+      "photon-ads/ads-0007-no-polymorphic-expand",
+    ).map((p) => p.location?.[0]?.pointer);
+    expect(
+      ads0007Pointers.some((ptr) =>
+        ptr?.startsWith("#/components/pathItems/SharedInternalParams/parameters/0/"),
+      ),
+    ).toBe(true);
+    expect(
+      ads0007Pointers.some((ptr) =>
+        ptr?.startsWith("#/components/pathItems/SharedInternalParams/parameters/1/"),
+      ),
+    ).toBe(false);
+
+    const ads0001IdPointers = problemsByRule(
+      inheritedParamResult.report,
+      "photon-ads/ads-0001-resource-primary-id",
+    ).map((p) => p.location?.[0]?.pointer);
+    expect(
+      ads0001IdPointers.some((ptr) =>
+        ptr?.startsWith("#/components/pathItems/SharedInternalParams/parameters/0/"),
+      ),
+    ).toBe(true);
+    expect(
+      ads0001IdPointers.some((ptr) =>
+        ptr?.startsWith("#/components/pathItems/SharedInternalParams/parameters/1/"),
+      ),
+    ).toBe(false);
+
+    // 3. Mixed route (synthetic POST + waived documented GET) is excluded from ads-0001-path-param-consistency,
+    //    whereas removing the waiver keeps the route in the consistency check.
+    const mixedConsistencyDoc = baseOpenApi({
+      paths: {
+        "/v1/internal/providers/{providerId}": {
+          get: okGet("getProviderPrimary", {
+            parameters: [
+              {
+                name: "providerId",
+                in: "path",
+                required: true,
+                description: "Provider identifier.",
+                schema: { type: "string" },
+              },
+            ],
+          }),
+        },
+        "/v1/internal/providers/{integrationId}/events": {
+          post: syntheticStub("postMixedConsistency", [API_ORIGIN]),
+          get: okGet("getMixedConsistency", {
+            parameters: [
+              {
+                name: "integrationId",
+                in: "path",
+                required: true,
+                description: "Integration identifier.",
+                schema: { type: "string" },
+              },
+            ],
+          }),
+        },
+      },
+    });
+    const waivedConsistencyConfig = await writeGateRedoclyConfig({
+      "photon-ads/ads-0001-path-param-consistency": {
+        severity: "error",
+        ignore: [
+          {
+            path: "/v1/internal/providers/{integrationId}/events",
+            method: "get",
+            reason: "Waived documented GET alongside synthetic POST",
+          },
+        ],
+      },
+    });
+    const waivedConsistencyResult = await lintOpenApi(mixedConsistencyDoc, waivedConsistencyConfig);
+    expect(
+      problemsByRule(waivedConsistencyResult.report, "photon-ads/ads-0001-path-param-consistency"),
+    ).toEqual([]);
+
+    const unwaivedConsistencyResult = await lintOpenApi(mixedConsistencyDoc, gateConfig);
+    expect(
+      problemsByRule(
+        unwaivedConsistencyResult.report,
+        "photon-ads/ads-0001-path-param-consistency",
+      ),
+    ).toHaveLength(1);
   });
 });

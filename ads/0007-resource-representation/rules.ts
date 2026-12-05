@@ -1371,18 +1371,26 @@ function forEachDocumentSchema(
     loc: RedoclyLocation,
     pathTemplate?: string,
     effectivePathItem: unknown = pathItem,
+    exemptParamIndices?: ReadonlySet<number>,
   ): void => {
     if (!isRecord(pathItem)) {
       return;
     }
     if (
       pathTemplate !== undefined &&
+      exemptParamIndices === undefined &&
       isSyntheticInternalPathItem(pathTemplate, effectivePathItem)
     ) {
       return;
     }
-    if (pathItem.parameters !== undefined) {
-      walkParameters(pathItem.parameters, loc.child(["parameters"]));
+    if (Array.isArray(pathItem.parameters)) {
+      const paramsLoc = loc.child(["parameters"]);
+      for (const [index, param] of pathItem.parameters.entries()) {
+        if (exemptParamIndices?.has(index)) {
+          continue;
+        }
+        walkParameter(param, paramsLoc.child([index]));
+      }
     }
     for (const method of HTTP_METHODS) {
       const op = pathItem[method];
@@ -1447,14 +1455,21 @@ function forEachDocumentSchema(
       walkHeaders(root.components.headers, compLoc.child(["headers"]));
     }
     if (isRecord(root.components.pathItems)) {
-      const internalOnlyPathItems = collectInternalOnlyComponentPathItems(root, ctx);
+      const syntheticComponents = collectInternalOnlyComponentPathItems(root, ctx);
+      const emptyIndexSet: ReadonlySet<number> = new Set();
       const itemsLoc = compLoc.child(["pathItems"]);
       for (const [name, pathItem] of Object.entries(root.components.pathItems)) {
-        walkPathItem(
-          pathItem,
-          itemsLoc.child([name]),
-          internalOnlyPathItems.has(name) ? "/v1/internal/_" : undefined,
-        );
+        if (syntheticComponents.internalOnlyNames.has(name)) {
+          walkPathItem(
+            pathItem,
+            itemsLoc.child([name]),
+            "/v1/internal/_",
+            pathItem,
+            syntheticComponents.exemptParameterIndicesByComponent.get(name) ?? emptyIndexSet,
+          );
+        } else {
+          walkPathItem(pathItem, itemsLoc.child([name]));
+        }
       }
     }
     if (root.components.callbacks !== undefined) {
