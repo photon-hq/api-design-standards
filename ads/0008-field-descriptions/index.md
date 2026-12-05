@@ -206,6 +206,14 @@ components:
           description: An integer.
         retryPolicy:
           $ref: "#/components/schemas/RetryPolicy"
+    RetryPolicy:
+      type: object
+      properties:
+        maxAttempts:
+          type: integer
+          minimum: 1
+          maximum: 10
+          description: Maximum number of delivery attempts, including the first. Defaults to 5.
 ```
 
 ## Lint Rules

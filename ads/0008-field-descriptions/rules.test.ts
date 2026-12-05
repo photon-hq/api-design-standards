@@ -783,6 +783,66 @@ describe("ADS-0008 end-to-end Redocly CLI enforcement", () => {
     ]);
   });
 
+  it("ignores $ref sibling readOnly and body properties on OpenAPI 3.0 but honors them on 3.1", async () => {
+    const paths = {
+      "/v1/items": {
+        post: op("createItem", {
+          requestBody: jsonBody({
+            ...schemaRef("BaseBody"),
+            properties: {
+              code: { type: "string", description: "Sibling description next to body $ref." },
+            },
+          }),
+        }),
+        put: op("replaceItem", {
+          requestBody: jsonBody({
+            type: "object",
+            properties: {
+              siblingReadOnly: { ...schemaRef("PlainCode"), readOnly: true },
+              targetReadOnly: schemaRef("ReadOnlyCode"),
+              wrappedReadOnly: { allOf: [schemaRef("PlainCode")], readOnly: true },
+            },
+          }),
+        }),
+      },
+    };
+    const components = {
+      schemas: {
+        BaseBody: { type: "object", properties: { code: { type: "string" } } },
+        PlainCode: { type: "string" },
+        ReadOnlyCode: { type: "string", readOnly: true },
+      },
+    };
+    expect(await lintAds0008(paths, components)).toEqual([]);
+    expect(await lintAds0008(paths, components, { openapi: "3.0.3" })).toEqual([
+      propertyAt("#/components/schemas/BaseBody/properties/code"),
+      propertyAt(
+        "#/paths/~1v1~1items/put/requestBody/content/application~1json/schema/properties/siblingReadOnly",
+      ),
+    ]);
+  });
+
+  it("preserves allowed types when deduplicating property-less union branches inside allOf", async () => {
+    expect(
+      await lintAds0008({
+        "/v1/typed": {
+          post: op("createTyped", {
+            requestBody: jsonBody({
+              allOf: [
+                { oneOf: [{ type: "string" }, { type: "object" }] },
+                { type: "object", properties: { name: { type: "string" } } },
+              ],
+            }),
+          }),
+        },
+      }),
+    ).toEqual([
+      propertyAt(
+        "#/paths/~1v1~1typed/post/requestBody/content/application~1json/schema/allOf/1/properties/name",
+      ),
+    ]);
+  });
+
   it("resolves parameters and property schemas against the document that declares them", async () => {
     await writeFile(
       join(tempDir, "common.yaml"),

@@ -7,6 +7,7 @@ import {
   resolveOperationParameters,
 } from "../../src/openapi-utils.js";
 import {
+  formatAllowedTypes,
   getRefIntermediateHops,
   isRecord,
   isTrackedPropertyReadOnly,
@@ -243,14 +244,15 @@ const parameterDescriptionRule: RedoclyOas3Rule = createRootRule(
 );
 
 const declarationSignature = (variant: FlattenedObjectVariant): string =>
-  JSON.stringify(
+  JSON.stringify([
+    formatAllowedTypes(variant.typeConstraint.allowed, ","),
     [...variant.properties.values()].map((prop) => [
       prop.name,
       prop.fragments.map((frag) =>
         frag.location ? locationKey(frag.location) : schemaNodeIdentity(frag.node),
       ),
     ]),
-  );
+  ]);
 
 function isUndescribedRequestField(
   prop: TrackedProperty,
@@ -260,7 +262,7 @@ function isUndescribedRequestField(
   if (prop.fragments.some((frag) => frag.node === false)) {
     return false;
   }
-  if (isTrackedPropertyReadOnly(prop, resolve)) {
+  if (isTrackedPropertyReadOnly(prop, resolve, { refSiblings })) {
     return false;
   }
   return !prop.fragments.some((frag) =>
@@ -294,7 +296,7 @@ const requestBodyPropertyDescriptionRule: RedoclyOas3Rule = createRootRule(
             media.schema,
             ctx.resolve,
             media.schemaLocation,
-            { variantSignature: declarationSignature },
+            { variantSignature: declarationSignature, refSiblings },
           );
           if (truncated) {
             reportOnce(
