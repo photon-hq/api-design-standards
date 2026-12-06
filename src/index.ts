@@ -8,6 +8,8 @@ export {
 } from "./catalog.js";
 export { createPhotonAdsPlugin, default } from "./plugin.js";
 export type {
+  Ads0012NoInternalPathsOptions,
+  Ads0012SurfaceBoundariesOptions,
   AdsIgnoreEntry,
   AdsRuleConfig,
   AdsRuleMetadata,

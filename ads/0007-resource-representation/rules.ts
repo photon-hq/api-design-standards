@@ -5,10 +5,14 @@ import {
   type RuleIgnoreMatcher,
 } from "../../src/ignore.js";
 import {
+  collectInternalOnlyComponentPathItems,
   createRootRule,
   extractOperationJsonResponseSchemas,
   extractRequestBodyMediaSchemas,
+  isSyntheticInternalOperation,
+  isSyntheticInternalPathItem,
   type ResponseJsonSchemaEntry,
+  resolvePathItemWithLocation,
 } from "../../src/openapi-utils.js";
 import {
   areComponentRefsSame,
@@ -47,6 +51,7 @@ import {
   formatTypeSummary,
   isRecord,
   isStrictlyNullConstraint,
+  locationKey,
   MAX_OBJECT_VARIANTS,
   propertyTypeConstraint,
   type ResolverFn,
@@ -1227,6 +1232,8 @@ function forEachDocumentSchema(
   visit: (node: UnknownRecord, loc: RedoclyLocation, componentSchemaName?: string) => void,
 ): void {
   const visitedSchemas = new Set<object>();
+  const seenCallbackObjs = new Set<object>();
+  const seenCallbackPathItems = new Set<string>();
 
   const walkSchema = (node: unknown, loc: RedoclyLocation, componentSchemaName?: string): void => {
     if (!isRecord(node) || visitedSchemas.has(node)) {
@@ -1333,19 +1340,29 @@ function forEachDocumentSchema(
   };
 
   const walkCallbacks = (callbacks: unknown, loc: RedoclyLocation): void => {
-    if (!isRecord(callbacks)) {
+    if (!isRecord(callbacks) || seenCallbackObjs.has(callbacks)) {
       return;
     }
+    seenCallbackObjs.add(callbacks);
     for (const [cbName, cbObj] of Object.entries(callbacks)) {
       if (!isRecord(cbObj)) {
         continue;
       }
       const cbLoc = loc.child([cbName]);
       for (const [expr, cbPathItem] of Object.entries(cbObj)) {
-        if (expr.startsWith("x-")) {
+        if (expr.startsWith("x-") || !isRecord(cbPathItem)) {
           continue;
         }
-        walkPathItem(cbPathItem, cbLoc.child([expr]));
+        const exprLoc = cbLoc.child([expr]);
+        walkPathItem(cbPathItem, exprLoc);
+        if (typeof cbPathItem.$ref === "string") {
+          const resolvedEntry = resolvePathItemWithLocation(ctx.resolve, expr, cbPathItem, exprLoc);
+          const targetKey = locationKey(resolvedEntry.pathItemLocation);
+          if (resolvedEntry.pathItem && !seenCallbackPathItems.has(targetKey)) {
+            seenCallbackPathItems.add(targetKey);
+            walkPathItem(resolvedEntry.pathItem, resolvedEntry.pathItemLocation);
+          }
+        }
       }
     }
   };
@@ -1362,16 +1379,38 @@ function forEachDocumentSchema(
     }
   };
 
-  const walkPathItem = (pathItem: unknown, loc: RedoclyLocation): void => {
+  const walkPathItem = (
+    pathItem: unknown,
+    loc: RedoclyLocation,
+    pathTemplate?: string,
+    effectivePathItem: unknown = pathItem,
+    exemptParamIndices?: ReadonlySet<number>,
+  ): void => {
     if (!isRecord(pathItem)) {
       return;
     }
-    if (pathItem.parameters !== undefined) {
-      walkParameters(pathItem.parameters, loc.child(["parameters"]));
+    if (
+      pathTemplate !== undefined &&
+      exemptParamIndices === undefined &&
+      isSyntheticInternalPathItem(pathTemplate, effectivePathItem)
+    ) {
+      return;
+    }
+    if (Array.isArray(pathItem.parameters)) {
+      const paramsLoc = loc.child(["parameters"]);
+      for (const [index, param] of pathItem.parameters.entries()) {
+        if (exemptParamIndices?.has(index)) {
+          continue;
+        }
+        walkParameter(param, paramsLoc.child([index]));
+      }
     }
     for (const method of HTTP_METHODS) {
       const op = pathItem[method];
       if (!isRecord(op)) {
+        continue;
+      }
+      if (pathTemplate !== undefined && isSyntheticInternalOperation(pathTemplate, op)) {
         continue;
       }
       const opLoc = loc.child([method]);
@@ -1429,9 +1468,21 @@ function forEachDocumentSchema(
       walkHeaders(root.components.headers, compLoc.child(["headers"]));
     }
     if (isRecord(root.components.pathItems)) {
+      const syntheticComponents = collectInternalOnlyComponentPathItems(root, ctx);
+      const emptyIndexSet: ReadonlySet<number> = new Set();
       const itemsLoc = compLoc.child(["pathItems"]);
       for (const [name, pathItem] of Object.entries(root.components.pathItems)) {
-        walkPathItem(pathItem, itemsLoc.child([name]));
+        if (syntheticComponents.internalOnlyNames.has(name)) {
+          walkPathItem(
+            pathItem,
+            itemsLoc.child([name]),
+            "/v1/internal/_",
+            pathItem,
+            syntheticComponents.exemptParameterIndicesByComponent.get(name) ?? emptyIndexSet,
+          );
+        } else {
+          walkPathItem(pathItem, itemsLoc.child([name]));
+        }
       }
     }
     if (root.components.callbacks !== undefined) {
@@ -1445,7 +1496,14 @@ function forEachDocumentSchema(
       if (!pathTemplate.startsWith("/")) {
         continue;
       }
-      walkPathItem(pathItem, pathsLoc.child([pathTemplate]));
+      const pathLoc = pathsLoc.child([pathTemplate]);
+      const effectivePathItem = resolvePathItemWithLocation(
+        ctx.resolve,
+        pathTemplate,
+        pathItem,
+        pathLoc,
+      ).pathItem;
+      walkPathItem(pathItem, pathLoc, pathTemplate, effectivePathItem ?? pathItem);
     }
   }
 

@@ -478,6 +478,12 @@ describe("docs-reference export", () => {
         summary:
           "Root paths in published public and dashboard OpenAPI specifications must not contain an exact static internal path segment (case-insensitive), including /v1/internal and /v1/internal/... routes.",
       },
+      {
+        id: "photon-ads/ads-0012-surface-boundaries",
+        severity: "error",
+        summary:
+          "Enforces ADS-0012 HTTP surface boundaries when apiOrigins or dashboardOrigins are configured: requires non-internal routed endpoints to be documented, forbids reserved internal paths on Dashboard origins, and forbids browser-session-only endpoints on programmatic API origins.",
+      },
     ]);
     expect(ads0012?.body).not.toMatch(/^---/);
     expect(ads0012?.body).not.toMatch(/^#\s+/);
