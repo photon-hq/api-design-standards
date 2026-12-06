@@ -389,31 +389,19 @@ interface TypedWalkContext extends RedoclyUserContext {
 export const ads0012NoAudienceExtensions: RedoclyOas3Rule = (options = {}) => {
   const ignoreMatcher = createRuleIgnoreMatcher(options);
   const names = parseAudienceExtensionNames(options);
-  const extensionValues = new WeakSet<object>();
   const reported = new Set<string>();
 
   const visit = (node: unknown, ctx: TypedWalkContext): void => {
-    if (!isRecord(node)) {
-      return;
-    }
-    const parent = ctx.parent;
     if (
-      extensionValues.has(node) ||
+      !isRecord(node) ||
       ctx.type?.name === SPEC_EXTENSION_TYPE ||
-      (typeof parent === "object" && parent !== null && extensionValues.has(parent))
+      ctx.type?.extensionsPrefix === undefined
     ) {
-      extensionValues.add(node);
       return;
     }
-    if (ctx.type?.extensionsPrefix === undefined) {
-      return;
-    }
-    for (const [key, value] of Object.entries(node)) {
+    for (const key of Object.keys(node)) {
       if (!key.toLowerCase().startsWith(EXTENSION_PREFIX)) {
         continue;
-      }
-      if (typeof value === "object" && value !== null) {
-        extensionValues.add(value);
       }
       if (!isAudienceExtension(key, names)) {
         continue;

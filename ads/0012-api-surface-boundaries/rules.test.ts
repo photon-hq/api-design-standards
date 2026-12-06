@@ -2050,6 +2050,10 @@ describe("ADS-0012 audience extensions end-to-end", () => {
             post: {
               ...okPost("createThing"),
               "x-photon-behavior": { readOnly: false, "x-internal": true },
+              "x-codegen": {
+                nested: { "x-hidden": true, items: [{ "x-audience": "partners" }] },
+                model: { $ref: "#/components/schemas/Thing", "x-internal": true },
+              },
             },
           },
         },
@@ -2097,6 +2101,32 @@ describe("ADS-0012 audience extensions end-to-end", () => {
         "#/components/parameters/Filter/x-ms-visibility",
       ].sort(),
     );
+  });
+
+  it("reports an audience flag on a component that another extension references", async () => {
+    const { report } = await lintOpenApi(
+      baseOpenApi({
+        paths: {
+          "/v1/things": {
+            get: {
+              ...okGet("listThings"),
+              "x-codegen-model": { $ref: "#/components/schemas/Thing" },
+            },
+          },
+        },
+        components: {
+          schemas: {
+            Thing: {
+              type: "object",
+              "x-internal": true,
+              properties: { name: { type: "string" } },
+            },
+          },
+        },
+      }),
+      await writeRedoclyConfig({}),
+    );
+    expect(audiencePointers(report)).toEqual(["#/components/schemas/Thing/x-internal"]);
   });
 
   it("does not apply to the x-photon-documented stubs of a unified verification document", async () => {
