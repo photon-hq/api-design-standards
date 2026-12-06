@@ -3,7 +3,16 @@ import {
   extractPointerContext,
   isPointerContextIgnored,
 } from "../../src/ignore.js";
-import { JSON_MEDIA_TYPE_RE } from "../../src/openapi-utils.js";
+import {
+  collectInternalOnlyComponentPathItems,
+  isPathItemSkippedOrIgnored,
+  isPointerInSyntheticComponentPathItem,
+  isSyntheticInternalOperation,
+  isSyntheticInternalPathItem,
+  JSON_MEDIA_TYPE_RE,
+  resolvePathItemWithLocation,
+  type SyntheticComponentPathItemIndex,
+} from "../../src/openapi-utils.js";
 import {
   extractComponentSchemaName,
   isExplicitlyNonObjectNode,
@@ -507,7 +516,7 @@ export const ads0001PathParamNaming: RedoclyOas3Rule = (options = {}) => {
   const reusableParamIgnored = new Set<string>();
   const reusableParamActive = new Set<string>();
   const pathStack: Array<{ path: string; allOpsIgnored: boolean }> = [];
-  const methodStack: string[] = [];
+  const methodStack: Array<{ method: string; ignored: boolean }> = [];
 
   const recordReusableParamRefs = (
     rawParams: unknown,
@@ -556,7 +565,7 @@ export const ads0001PathParamNaming: RedoclyOas3Rule = (options = {}) => {
       PathItem: {
         enter(pathItem, ctx) {
           const pathTemplate = String(ctx.key);
-          const allOpsIgnored = ignoreMatcher.areAllPathOperationsIgnored(pathTemplate, pathItem);
+          const allOpsIgnored = isPathItemSkippedOrIgnored(pathTemplate, pathItem, ignoreMatcher);
           pathStack.push({ path: pathTemplate, allOpsIgnored });
           if (isRecord(pathItem)) {
             recordReusableParamRefs(pathItem.parameters, ctx, allOpsIgnored);
@@ -581,10 +590,13 @@ export const ads0001PathParamNaming: RedoclyOas3Rule = (options = {}) => {
         Operation: {
           enter(operation, ctx) {
             const method = String(ctx.key).toLowerCase();
-            methodStack.push(method);
             const currentPathItem = pathStack[pathStack.length - 1];
+            const opIgnored =
+              currentPathItem !== undefined &&
+              (isSyntheticInternalOperation(currentPathItem.path, operation) ||
+                ignoreMatcher.isIgnored({ path: currentPathItem.path, method }));
+            methodStack.push({ method, ignored: opIgnored });
             if (currentPathItem !== undefined && isRecord(operation)) {
-              const opIgnored = ignoreMatcher.isIgnored({ path: currentPathItem.path, method });
               recordReusableParamRefs(operation.parameters, ctx, opIgnored);
             }
           },
@@ -613,10 +625,12 @@ export const ads0001PathParamNaming: RedoclyOas3Rule = (options = {}) => {
         if (pointerCtx.path !== undefined) {
           if (
             isPointerContextIgnored(ignoreMatcher, pointerCtx) ||
-            (pointerCtx.method === undefined &&
-              currentPathItem !== undefined &&
+            (currentPathItem !== undefined &&
               currentPathItem.path === pointerCtx.path &&
-              currentPathItem.allOpsIgnored)
+              (currentPathItem.allOpsIgnored ||
+                (pointerCtx.method !== undefined &&
+                  currentMethod?.method === pointerCtx.method &&
+                  currentMethod.ignored)))
           ) {
             return;
           }
@@ -636,9 +650,7 @@ export const ads0001PathParamNaming: RedoclyOas3Rule = (options = {}) => {
         }
         if (currentPathItem !== undefined) {
           const usageIgnored =
-            currentMethod !== undefined
-              ? ignoreMatcher.isIgnored({ path: currentPathItem.path, method: currentMethod })
-              : currentPathItem.allOpsIgnored;
+            currentMethod !== undefined ? currentMethod.ignored : currentPathItem.allOpsIgnored;
           if (usageIgnored) {
             reusableParamIgnored.add(dedupeKey);
           } else {
@@ -687,18 +699,14 @@ export const ads0001PathParamConsistency: RedoclyOas3Rule = (options = {}) => {
           if (!pathTemplate.startsWith("/")) {
             continue;
           }
-          let pathItem: unknown = rawPathItem;
-          if (isRecord(rawPathItem) && typeof rawPathItem.$ref === "string") {
-            const resolved = safeResolve(
-              ctx.resolve,
-              rawPathItem,
-              ctx.location.child([pathTemplate]).source?.absoluteRef,
-            );
-            if (resolved?.node) {
-              pathItem = resolved.node;
-            }
-          }
-          if (ignoreMatcher.areAllPathOperationsIgnored(pathTemplate, pathItem)) {
+          const resolvedEntry = resolvePathItemWithLocation(
+            ctx.resolve,
+            pathTemplate,
+            rawPathItem,
+            ctx.location.child([pathTemplate]),
+          );
+          const pathItem: unknown = resolvedEntry.pathItem ?? rawPathItem;
+          if (isPathItemSkippedOrIgnored(pathTemplate, pathItem, ignoreMatcher)) {
             continue;
           }
           for (const { prefixKey, paramName } of extractPathParamSlots(pathTemplate)) {
@@ -762,6 +770,14 @@ export const ads0001ResourcePrimaryId: RedoclyOas3Rule = (options = {}) => {
   const ignoreMatcher = createRuleIgnoreMatcher(options);
   const reportedCasing = new Set<string>();
   const reportedPrimaryIds = new Set<string>();
+  const pathStack: Array<{ path: string; isSyntheticPath: boolean }> = [];
+  const syntheticOpStack: boolean[] = [];
+  let syntheticInternalDepth = 0;
+  let rootNode: UnknownRecord | null = null;
+  let internalOnlyComponentPathItems: SyntheticComponentPathItemIndex = {
+    internalOnlyNames: new Set(),
+    exemptParameterIndicesByComponent: new Map(),
+  };
 
   const reportPrimaryIdOnce = (
     ctx: RedoclyUserContext,
@@ -780,9 +796,60 @@ export const ads0001ResourcePrimaryId: RedoclyOas3Rule = (options = {}) => {
   };
 
   return {
+    Paths: {
+      PathItem: {
+        enter(pathItem, ctx) {
+          const pathTemplate = String(ctx.key);
+          const rawPathItem = isRecord(rootNode?.paths) ? rootNode.paths[pathTemplate] : pathItem;
+          const effectivePathItem =
+            resolvePathItemWithLocation(
+              ctx.resolve,
+              pathTemplate,
+              rawPathItem,
+              ctx.rawLocation ?? ctx.location,
+            ).pathItem ?? pathItem;
+          const isSyntheticPath = isSyntheticInternalPathItem(pathTemplate, effectivePathItem);
+          pathStack.push({ path: pathTemplate, isSyntheticPath });
+          if (isSyntheticPath) {
+            syntheticInternalDepth += 1;
+          }
+        },
+        leave() {
+          if (pathStack.pop()?.isSyntheticPath) {
+            syntheticInternalDepth -= 1;
+          }
+        },
+        Operation: {
+          enter(operation) {
+            const pathTemplate = pathStack[pathStack.length - 1]?.path;
+            const isSynthetic =
+              pathTemplate !== undefined && isSyntheticInternalOperation(pathTemplate, operation);
+            syntheticOpStack.push(isSynthetic);
+            if (isSynthetic) {
+              syntheticInternalDepth += 1;
+            }
+          },
+          leave() {
+            if (syntheticOpStack.pop()) {
+              syntheticInternalDepth -= 1;
+            }
+          },
+        },
+      },
+    },
     Schema: {
       enter(schema, ctx) {
-        if (!isRecord(schema) || !isRecord(schema.properties)) {
+        const pointer = ctx.location.pointer;
+        if (
+          (syntheticInternalDepth > 0 && pointer.startsWith("#/paths/")) ||
+          isPointerInSyntheticComponentPathItem(
+            pointer,
+            rootNode,
+            internalOnlyComponentPathItems,
+          ) ||
+          !isRecord(schema) ||
+          !isRecord(schema.properties)
+        ) {
           return;
         }
         const pointerCtx = extractPointerContext(ctx.location.pointer);
@@ -809,6 +876,12 @@ export const ads0001ResourcePrimaryId: RedoclyOas3Rule = (options = {}) => {
       },
     },
     Root: {
+      enter(root, ctx) {
+        if (isRecord(root)) {
+          rootNode = root;
+          internalOnlyComponentPathItems = collectInternalOnlyComponentPathItems(root, ctx);
+        }
+      },
       leave(root, ctx) {
         if (!isRecord(root)) {
           return;
@@ -894,7 +967,7 @@ export const ads0001ResourcePrimaryId: RedoclyOas3Rule = (options = {}) => {
 
           const pathItemLocation = resolvedPathItem.location;
           const getOp = resolvedPathItem.node.get;
-          if (!isRecord(getOp.responses)) {
+          if (isSyntheticInternalOperation(pathTemplate, getOp) || !isRecord(getOp.responses)) {
             continue;
           }
 
