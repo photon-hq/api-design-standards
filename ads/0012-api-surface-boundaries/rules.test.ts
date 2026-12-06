@@ -2129,15 +2129,27 @@ describe("ADS-0012 audience extensions end-to-end", () => {
     expect(audiencePointers(report)).toEqual(["#/components/schemas/Thing/x-internal"]);
   });
 
-  it("does not apply to the x-photon-documented stubs of a unified verification document", async () => {
+  it("ignores x-photon-documented but reports listed extensions in a unified verification document", async () => {
+    const configPath = await writeGateRedoclyConfig();
+    const stubPath = "/v1/internal/telnyx/webhooks";
     const { report } = await lintOpenApi(
-      baseOpenApi({
-        paths: {
-          "/v1/internal/telnyx/webhooks": { post: syntheticStub("receiveTelnyxWebhook") },
-        },
-      }),
-      await writeGateRedoclyConfig(),
+      baseOpenApi({ paths: { [stubPath]: { post: syntheticStub("receiveTelnyxWebhook") } } }),
+      configPath,
     );
     expect(audiencePointers(report)).toEqual([]);
+
+    const { report: flagged } = await lintOpenApi(
+      baseOpenApi({
+        paths: {
+          [stubPath]: {
+            post: syntheticStub("receiveTelnyxWebhook", undefined, { "x-internal": true }),
+          },
+        },
+      }),
+      configPath,
+    );
+    expect(audiencePointers(flagged)).toEqual([
+      "#/paths/~1v1~1internal~1telnyx~1webhooks/post/x-internal",
+    ]);
   });
 });
