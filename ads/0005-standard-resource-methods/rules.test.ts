@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { stringify as stringifyYaml } from "yaml";
+import { isolateFromAds0013 } from "../0013-api-versioning/test-helpers.js";
 import {
   ADS_0005_METADATA,
   computeHoistedCollectionCandidates,
@@ -438,12 +439,14 @@ describe("ADS-0005 Redocly CLI end-to-end linting", () => {
   it("allows valid CRUD resources, hoisted canonical reads, summary projections, lookup lists, composites, singletons, and custom actions", async () => {
     // This ADS-0005 fixture intentionally includes legacy pagination fields (hasMore, nullable nextPageToken)
     // to verify ADS-0005 collection-envelope recognition independently of ADS-0006.
-    const ads0005Config = await writeRedoclyConfig({
-      "photon-ads/ads-0006-standard-pagination-params": "off",
-      "photon-ads/ads-0006-page-size-bounds": "off",
-      "photon-ads/ads-0006-pagination-response-shape": "off",
-      "photon-ads/ads-0007-canonical-resource-annotated": "off",
-    });
+    const ads0005Config = await writeRedoclyConfig(
+      isolateFromAds0013({
+        "photon-ads/ads-0006-standard-pagination-params": "off",
+        "photon-ads/ads-0006-page-size-bounds": "off",
+        "photon-ads/ads-0006-pagination-response-shape": "off",
+        "photon-ads/ads-0007-canonical-resource-annotated": "off",
+      }),
+    );
     const doc = baseOpenApi({
       paths: {
         // Scoped list paired with hoisted canonical GET via identical $ref
@@ -1799,12 +1802,14 @@ describe("ADS-0005 Redocly CLI end-to-end linting", () => {
       },
     });
 
-    const ads0005Oas30Config = await writeRedoclyConfig({
-      "photon-ads/ads-0006-standard-pagination-params": "off",
-      "photon-ads/ads-0006-page-size-bounds": "off",
-      "photon-ads/ads-0006-pagination-response-shape": "off",
-      "photon-ads/ads-0007-canonical-resource-annotated": "off",
-    });
+    const ads0005Oas30Config = await writeRedoclyConfig(
+      isolateFromAds0013({
+        "photon-ads/ads-0006-standard-pagination-params": "off",
+        "photon-ads/ads-0006-page-size-bounds": "off",
+        "photon-ads/ads-0006-pagination-response-shape": "off",
+        "photon-ads/ads-0007-canonical-resource-annotated": "off",
+      }),
+    );
     const { exitCode, report } = await lintOpenApi(validDoc, ads0005Oas30Config);
     expect(exitCode).toBe(0);
     expect(ads0005Problems(report)).toEqual([]);

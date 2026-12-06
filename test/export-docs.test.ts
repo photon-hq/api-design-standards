@@ -128,7 +128,7 @@ describe("docs-reference export", () => {
       expect(first.overview.body).not.toMatch(pattern);
     }
 
-    expect(first.standards).toHaveLength(9);
+    expect(first.standards).toHaveLength(10);
     expect(first.standards.map((standard) => standard.slug)).toEqual([
       "ads-0001",
       "ads-0002",
@@ -139,6 +139,7 @@ describe("docs-reference export", () => {
       "ads-0007",
       "ads-0008",
       "ads-0012",
+      "ads-0013",
     ]);
     const ads0001 = first.standards[0];
     expect(ads0001).toBeDefined();
@@ -495,6 +496,27 @@ describe("docs-reference export", () => {
       validateMintlifyMdxSafety("ads/0012-api-surface-boundaries/index.md", ads0012?.body ?? ""),
     ).not.toThrow();
 
+    const ads0013 = first.standards[9];
+    expect(ads0013).toBeDefined();
+    expect(ads0013?.ads).toBe("0013");
+    expect(ads0013?.slug).toBe("ads-0013");
+    expect(ads0013?.folder).toBe("0013-api-versioning");
+    expect(ads0013?.title).toBe("ADS-0013: API Versioning");
+    expect(ads0013?.sidebarTitle).toBe("ADS-0013 · API Versioning");
+    expect(ads0013?.status).toBe("Approved");
+    expect(ads0013?.updated).toBe("2026-12-05");
+    expect(ads0013?.rules).toHaveLength(8);
+    expect(ads0013?.body).not.toMatch(/^---/);
+    expect(ads0013?.body).not.toMatch(/^#\s+/);
+    expect(ads0013?.body).toContain("## Scope");
+    expect(ads0013?.body).toContain("## Normative Rules");
+    expect(ads0013?.body).toContain("## Examples");
+    expect(ads0013?.body).toContain("## Changelog");
+    expect(ads0013?.body).not.toMatch(/^##\s+(?:Deterministic\s+)?Lint\s+Rules\b/im);
+    expect(() =>
+      validateMintlifyMdxSafety("ads/0013-api-versioning/index.md", ads0013?.body ?? ""),
+    ).not.toThrow();
+
     for (const standard of first.standards) {
       expect(standard.status).toBe("Approved");
       for (const pattern of FORBIDDEN_DOCS_PATTERNS) {
@@ -675,6 +697,7 @@ describe("docs-reference export", () => {
         "ads-0007",
         "ads-0008",
         "ads-0012",
+        "ads-0013",
       ]);
       expect(exported.standards.every((standard) => standard.status === "Approved")).toBe(true);
     } finally {

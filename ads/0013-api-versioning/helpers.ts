@@ -1,0 +1,546 @@
+import { HTTP_METHODS, type RuleIgnoreMatcher } from "../../src/ignore.js";
+import { isUndocumentedOperation, iterateRootPathItems } from "../../src/openapi-utils.js";
+import {
+  computeTypeConstraint,
+  isRecord,
+  MAX_OBJECT_VARIANTS,
+  resolveRecordWithLocation,
+  safeResolveSchema,
+  type UnknownRecord,
+} from "../../src/schema-utils.js";
+import type { RedoclyLocation, RedoclyUserContext } from "../../src/types.js";
+
+export const CANONICAL_VERSION_HEADER = "Photon-Version";
+export const CANONICAL_VERSION_HEADER_LOWER = "photon-version";
+export const LEGACY_VERSION_HEADER_LOWER = "x-photon-version";
+export const PROBLEM_MEDIA_TYPE_RE = /^application\/problem\+json(?:\s*;|$)/i;
+export const JSON_OR_PROBLEM_MEDIA_TYPE_RE = /^application\/(?:[^;]+\+)?json(?:\s*;|$)/i;
+
+const CALENDAR_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+export function isValidCalendarDate(value: unknown): value is string {
+  if (typeof value !== "string") {
+    return false;
+  }
+  const match = CALENDAR_DATE_RE.exec(value);
+  if (!match) {
+    return false;
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) {
+    return false;
+  }
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+  );
+}
+
+export interface ParameterEntry {
+  readonly name: string;
+  readonly in: string;
+  readonly node: UnknownRecord;
+  readonly resolvedLocation: RedoclyLocation;
+  readonly reportLocation: RedoclyLocation;
+}
+
+export interface ResponseHeaderEntry {
+  readonly name: string;
+  readonly node: UnknownRecord;
+  readonly resolvedLocation: RedoclyLocation;
+  readonly reportLocation: RedoclyLocation;
+}
+
+export interface ResponseEntry {
+  readonly status: string;
+  readonly response: UnknownRecord;
+  readonly location: RedoclyLocation;
+  readonly reportLocation: RedoclyLocation;
+  readonly headers: readonly ResponseHeaderEntry[];
+}
+
+export interface OperationEntry {
+  readonly pathTemplate: string;
+  readonly method: string;
+  readonly operation: UnknownRecord;
+  readonly location: RedoclyLocation;
+  readonly reportAt: (location: RedoclyLocation) => RedoclyLocation;
+  readonly parameters: readonly ParameterEntry[];
+  readonly versionHeaders: readonly ParameterEntry[];
+  readonly browserSessionOnly: boolean;
+}
+
+/**
+ * Returns true only when an operation's effective OpenAPI `security` consists
+ * exclusively of cookie-based `apiKey` schemes (`type: apiKey`, `in: cookie` in
+ * `components.securitySchemes`), matching Dashboard-scoped browser-session-only
+ * routes under ADS-0012 §2.2. Anonymous, programmatic, and unresolved schemes
+ * return false (fail closed).
+ */
+export function isBrowserSessionOnlyOperation(
+  root: UnknownRecord,
+  operation: UnknownRecord,
+  ctx: RedoclyUserContext,
+): boolean {
+  const effectiveSecurity = operation.security !== undefined ? operation.security : root.security;
+  if (!Array.isArray(effectiveSecurity) || effectiveSecurity.length === 0) {
+    return false;
+  }
+  const components = root.components;
+  if (!isRecord(components) || !isRecord(components.securitySchemes)) {
+    return false;
+  }
+  const schemes = components.securitySchemes;
+  const schemesLoc = ctx.location.child(["components", "securitySchemes"]);
+
+  for (const requirement of effectiveSecurity) {
+    if (!isRecord(requirement)) {
+      return false;
+    }
+    const schemeNames = Object.keys(requirement);
+    if (schemeNames.length === 0) {
+      return false;
+    }
+    for (const schemeName of schemeNames) {
+      if (!Object.hasOwn(schemes, schemeName)) {
+        return false;
+      }
+      const resolved = resolveRecordWithLocation(
+        ctx.resolve,
+        schemes[schemeName],
+        schemesLoc.child([schemeName]),
+      );
+      if (resolved?.node.type !== "apiKey" || resolved.node.in !== "cookie") {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+const NO_OP_IGNORE_MATCHER: RuleIgnoreMatcher = {
+  entries: [],
+  isIgnored: () => false,
+  areAllPathOperationsIgnored: () => false,
+};
+
+/**
+ * Returns true only when a document contains at least one operation under root
+ * `paths`, every operation is browser-session-only without `Photon-Version`,
+ * and the document declares neither root `x-photon-versions` nor root
+ * `webhooks` (a pure unversioned Dashboard-scoped service document).
+ */
+export function isBrowserSessionOnlyDocument(
+  root: UnknownRecord,
+  ctx: RedoclyUserContext,
+): boolean {
+  if (root["x-photon-versions"] !== undefined || root.webhooks !== undefined) {
+    return false;
+  }
+  const operations = collectVersionedOperations(root, ctx, NO_OP_IGNORE_MATCHER);
+  return (
+    operations.length > 0 &&
+    operations.every((entry) => entry.browserSessionOnly && entry.versionHeaders.length === 0)
+  );
+}
+
+export function operationLabel(entry: Pick<OperationEntry, "method" | "pathTemplate">): string {
+  return `${entry.method.toUpperCase()} "${entry.pathTemplate}"`;
+}
+
+export function isHeaderNamed(
+  param: Pick<ParameterEntry, "in" | "name">,
+  targetLower: string,
+): boolean {
+  return param.in === "header" && param.name.trim().toLowerCase() === targetLower;
+}
+
+function resolveParameters(
+  rawParams: unknown,
+  listLocation: RedoclyLocation,
+  reportAt: (location: RedoclyLocation) => RedoclyLocation,
+  ctx: RedoclyUserContext,
+): ParameterEntry[] {
+  if (!Array.isArray(rawParams)) {
+    return [];
+  }
+  const entries: ParameterEntry[] = [];
+  for (const [index, rawParam] of rawParams.entries()) {
+    const usageLocation = listLocation.child([index]);
+    const resolved = resolveRecordWithLocation(ctx.resolve, rawParam, usageLocation);
+    if (
+      !resolved ||
+      typeof resolved.node.name !== "string" ||
+      typeof resolved.node.in !== "string"
+    ) {
+      continue;
+    }
+    entries.push({
+      name: resolved.node.name,
+      in: resolved.node.in,
+      node: resolved.node,
+      resolvedLocation: resolved.location,
+      reportLocation: reportAt(usageLocation),
+    });
+  }
+  return entries;
+}
+
+const exactParamIdentity = (entry: ParameterEntry): string => `${entry.in}:${entry.name}`;
+
+export function collectVersionedOperations(
+  root: UnknownRecord,
+  ctx: RedoclyUserContext,
+  ignoreMatcher: RuleIgnoreMatcher,
+): OperationEntry[] {
+  const operations: OperationEntry[] = [];
+  for (const pathEntry of iterateRootPathItems(root, ctx)) {
+    const { pathItem } = pathEntry;
+    if (!pathItem) {
+      continue;
+    }
+    const reportAtField =
+      (field: string) =>
+      (location: RedoclyLocation): RedoclyLocation =>
+        pathEntry.isOperationFromRef(field) ? pathEntry.pathUsageLocation.key() : location;
+
+    const pathLevel = resolveParameters(
+      pathItem.parameters,
+      pathEntry.fieldLocation("parameters"),
+      reportAtField("parameters"),
+      ctx,
+    );
+
+    for (const method of HTTP_METHODS) {
+      const operation = pathItem[method];
+      if (!isRecord(operation) || isUndocumentedOperation(operation)) {
+        continue;
+      }
+      if (ignoreMatcher.isIgnored({ path: pathEntry.pathTemplate, method })) {
+        continue;
+      }
+      const location = pathEntry.operationLocation(method);
+      const reportAt = reportAtField(method);
+      const opLevel = resolveParameters(
+        operation.parameters,
+        location.child(["parameters"]),
+        reportAt,
+        ctx,
+      );
+      const overridden = new Set(opLevel.map(exactParamIdentity));
+      const effective = [
+        ...opLevel,
+        ...pathLevel.filter((param) => !overridden.has(exactParamIdentity(param))),
+      ];
+      operations.push({
+        pathTemplate: pathEntry.pathTemplate,
+        method,
+        operation,
+        location,
+        reportAt,
+        parameters: effective,
+        versionHeaders: effective.filter((param) =>
+          isHeaderNamed(param, CANONICAL_VERSION_HEADER_LOWER),
+        ),
+        browserSessionOnly: isBrowserSessionOnlyOperation(root, operation, ctx),
+      });
+    }
+  }
+  return operations;
+}
+
+export function resolveOperationResponses(
+  entry: OperationEntry,
+  ctx: RedoclyUserContext,
+): ResponseEntry[] {
+  const responses = entry.operation.responses;
+  if (!isRecord(responses)) {
+    return [];
+  }
+  const results: ResponseEntry[] = [];
+  for (const [status, rawResponse] of Object.entries(responses)) {
+    const usageLocation = entry.location.child(["responses", status]);
+    const resolved = resolveRecordWithLocation(ctx.resolve, rawResponse, usageLocation);
+    if (!resolved) {
+      continue;
+    }
+    const headersByName = new Map<string, ResponseHeaderEntry>();
+    const sources: ReadonlyArray<readonly [unknown, RedoclyLocation]> = resolved.resolvedFromRef
+      ? [
+          [resolved.node, resolved.location],
+          [rawResponse, usageLocation],
+        ]
+      : [[resolved.node, resolved.location]];
+    for (const [node, baseLocation] of sources) {
+      if (!isRecord(node) || !isRecord(node.headers)) {
+        continue;
+      }
+      for (const [headerName, rawHeader] of Object.entries(node.headers)) {
+        const headerUsageLoc = baseLocation.child(["headers", headerName]);
+        const resolvedHeader = resolveRecordWithLocation(ctx.resolve, rawHeader, headerUsageLoc);
+        if (!resolvedHeader) {
+          continue;
+        }
+        headersByName.set(headerName, {
+          name: headerName,
+          node: resolvedHeader.node,
+          resolvedLocation: resolvedHeader.location,
+          reportLocation: entry.reportAt(headerUsageLoc),
+        });
+      }
+    }
+    results.push({
+      status,
+      response: resolved.node,
+      location: resolved.location,
+      reportLocation: entry.reportAt(usageLocation),
+      headers: [...headersByName.values()],
+    });
+  }
+  return results;
+}
+
+export type SingleDateSchemaCheck =
+  | { readonly ok: true; readonly date: string }
+  | { readonly ok: false; readonly reason: string };
+
+function collectEffectiveStringLiterals(
+  schema: unknown,
+  ctx: RedoclyUserContext,
+  from: string | undefined,
+  seen = new Set<unknown>(),
+): { readonly typeOk: boolean; readonly values: readonly string[] | null } {
+  if (!isRecord(schema) || seen.has(schema)) {
+    return { typeOk: false, values: null };
+  }
+  seen.add(schema);
+
+  const constraint = computeTypeConstraint(schema, ctx.resolve, from);
+  const typeOk = constraint.allowed.size === 1 && constraint.allowed.has("string");
+
+  const candidates: Array<Set<string>> = [];
+  if (typeof schema.const === "string") {
+    candidates.push(new Set([schema.const]));
+  } else if (schema.const !== undefined) {
+    return { typeOk: false, values: [] };
+  }
+
+  if (Array.isArray(schema.enum)) {
+    const enumStrings = new Set<string>();
+    for (const item of schema.enum) {
+      if (typeof item !== "string") {
+        return { typeOk: false, values: [] };
+      }
+      enumStrings.add(item);
+    }
+    candidates.push(enumStrings);
+  }
+
+  if (typeof schema.$ref === "string") {
+    const resolved = safeResolveSchema(ctx.resolve, schema, from);
+    if (resolved && isRecord(resolved.node)) {
+      const refRes = collectEffectiveStringLiterals(
+        resolved.node,
+        ctx,
+        resolved.location?.source?.absoluteRef ?? from,
+        seen,
+      );
+      if (refRes.values !== null) {
+        candidates.push(new Set(refRes.values));
+      }
+    }
+  }
+
+  if (Array.isArray(schema.allOf)) {
+    for (const branch of schema.allOf) {
+      const branchRes = collectEffectiveStringLiterals(branch, ctx, from, new Set(seen));
+      if (branchRes.values !== null) {
+        candidates.push(new Set(branchRes.values));
+      }
+    }
+  }
+
+  if (candidates.length === 0) {
+    return { typeOk, values: null };
+  }
+
+  let intersected = new Set(candidates[0]);
+  for (const next of candidates.slice(1)) {
+    intersected = new Set([...intersected].filter((value) => next.has(value)));
+  }
+  return { typeOk, values: [...intersected] };
+}
+
+export function checkSingleDateSchema(
+  rawSchema: unknown,
+  ctx: RedoclyUserContext,
+  from: string | undefined,
+): SingleDateSchemaCheck {
+  if (!isRecord(rawSchema)) {
+    return { ok: false, reason: "must define a string schema constrained to one YYYY-MM-DD date" };
+  }
+  const { typeOk, values } = collectEffectiveStringLiterals(rawSchema, ctx, from);
+  if (!typeOk) {
+    return { ok: false, reason: 'must resolve strictly to type "string"' };
+  }
+  if (values === null) {
+    return {
+      ok: false,
+      reason:
+        "must constrain the value to a single YYYY-MM-DD date via const or a one-element enum",
+    };
+  }
+  if (values.length !== 1) {
+    return {
+      ok: false,
+      reason: `must allow exactly one API version date, found ${values.length} allowed values`,
+    };
+  }
+  const [date] = values;
+  if (!isValidCalendarDate(date)) {
+    return {
+      ok: false,
+      reason: `constrains to "${String(date)}", which is not a valid YYYY-MM-DD calendar date`,
+    };
+  }
+  return { ok: true, date };
+}
+
+export interface FlattenedObjectBranch {
+  readonly properties: ReadonlyMap<string, { readonly schema: unknown; readonly from?: string }>;
+}
+
+function mergePropertyMaps(
+  target: Map<string, { readonly schema: unknown; readonly from?: string }>,
+  source: ReadonlyMap<string, { readonly schema: unknown; readonly from?: string }>,
+): void {
+  for (const [key, value] of source.entries()) {
+    target.set(key, value);
+  }
+}
+
+export function flattenObjectBranches(
+  schema: unknown,
+  ctx: RedoclyUserContext,
+  from: string | undefined,
+  seen = new Set<unknown>(),
+): FlattenedObjectBranch[] {
+  if (!isRecord(schema) || seen.has(schema)) {
+    return [];
+  }
+  const nextSeen = new Set(seen);
+  nextSeen.add(schema);
+
+  let baseBranches: FlattenedObjectBranch[] = [{ properties: new Map() }];
+
+  const combineAllOf = (incoming: FlattenedObjectBranch[]): void => {
+    if (incoming.length === 0) {
+      return;
+    }
+    const combined: FlattenedObjectBranch[] = [];
+    for (const left of baseBranches) {
+      for (const right of incoming) {
+        if (combined.length >= MAX_OBJECT_VARIANTS) {
+          break;
+        }
+        const merged = new Map(left.properties);
+        mergePropertyMaps(merged, right.properties);
+        combined.push({ properties: merged });
+      }
+      if (combined.length >= MAX_OBJECT_VARIANTS) {
+        break;
+      }
+    }
+    baseBranches = combined;
+  };
+
+  if (typeof schema.$ref === "string") {
+    const resolved = safeResolveSchema(ctx.resolve, schema, from);
+    if (resolved && isRecord(resolved.node)) {
+      combineAllOf(
+        flattenObjectBranches(
+          resolved.node,
+          ctx,
+          resolved.location?.source?.absoluteRef ?? from,
+          nextSeen,
+        ),
+      );
+    }
+  }
+
+  if (Array.isArray(schema.allOf)) {
+    for (const part of schema.allOf) {
+      combineAllOf(flattenObjectBranches(part, ctx, from, nextSeen));
+    }
+  }
+
+  for (const unionKey of ["oneOf", "anyOf"] as const) {
+    const union = schema[unionKey];
+    if (Array.isArray(union) && union.length > 0) {
+      const unionBranches: FlattenedObjectBranch[] = [];
+      for (const part of union) {
+        unionBranches.push(...flattenObjectBranches(part, ctx, from, nextSeen));
+      }
+      combineAllOf(unionBranches);
+    }
+  }
+
+  if (isRecord(schema.properties)) {
+    const localProps = new Map<string, { readonly schema: unknown; readonly from?: string }>();
+    for (const [propName, propSchema] of Object.entries(schema.properties)) {
+      localProps.set(propName, {
+        schema: propSchema,
+        ...(from !== undefined ? { from } : {}),
+      });
+    }
+    combineAllOf([{ properties: localProps }]);
+  }
+
+  return baseBranches.filter((branch) => branch.properties.size > 0);
+}
+
+export function extractBranchProblemCodes(
+  branch: FlattenedObjectBranch,
+  ctx: RedoclyUserContext,
+): readonly string[] {
+  const codeProp = branch.properties.get("code");
+  if (!codeProp) {
+    return [];
+  }
+  const { values } = collectEffectiveStringLiterals(codeProp.schema, ctx, codeProp.from);
+  return values ?? [];
+}
+
+export function isStringArraySchema(
+  rawSchema: unknown,
+  ctx: RedoclyUserContext,
+  from: string | undefined,
+  seen = new Set<unknown>(),
+): boolean {
+  if (!isRecord(rawSchema) || seen.has(rawSchema)) {
+    return false;
+  }
+  seen.add(rawSchema);
+  if (typeof rawSchema.$ref === "string") {
+    const resolved = safeResolveSchema(ctx.resolve, rawSchema, from);
+    if (resolved && isRecord(resolved.node)) {
+      return isStringArraySchema(
+        resolved.node,
+        ctx,
+        resolved.location?.source?.absoluteRef ?? from,
+        seen,
+      );
+    }
+  }
+  const arrayType = computeTypeConstraint(rawSchema, ctx.resolve, from);
+  if (!(arrayType.allowed.size === 1 && arrayType.allowed.has("array"))) {
+    return false;
+  }
+  if (!isRecord(rawSchema.items)) {
+    return false;
+  }
+  const itemType = computeTypeConstraint(rawSchema.items, ctx.resolve, from);
+  return itemType.allowed.size === 1 && itemType.allowed.has("string");
+}

@@ -1,17 +1,21 @@
 openapi: 3.1.0
 info:
   title: Example Photon Resource API
-  version: 1.0.0
+  version: 2026-07-01
   description: Reference OpenAPI 3.1 contract conforming to Photon API Design Standards.
   license:
     name: Apache-2.0
     url: https://www.apache.org/licenses/LICENSE-2.0
+x-photon-versions:
+  - version: 2026-07-01
+    lifecycle: preview
 servers:
   - url: https://api.example.com
 paths:
   /v1/organizations/{organizationId}/projects:
     parameters:
       - $ref: "#/components/parameters/OrganizationId"
+      - $ref: "#/components/parameters/ApiVersionHeader"
     get:
       operationId: listOrganizationProjects
       summary: List organization projects
@@ -26,18 +30,35 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ProjectListResponse"
+          headers:
+            Photon-Version:
+              $ref: "#/components/headers/PhotonVersion"
         "400":
           description: Invalid pagination parameters or page token.
           content:
             application/problem+json:
               schema:
-                $ref: "#/components/schemas/ProblemDetails"
+                oneOf:
+                  - $ref: "#/components/schemas/InvalidApiVersionProblem"
+                  - $ref: "#/components/schemas/ProblemDetails"
         "404":
           description: Organization not found.
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
+        "410":
+          description: Retired API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/RetiredApiVersionProblem"
+        "502":
+          description: Upstream failure while rendering the selected API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/UpstreamFailureProblem"
     post:
       operationId: createProject
       summary: Create a project
@@ -52,6 +73,8 @@ paths:
         "201":
           description: Created project.
           headers:
+            Photon-Version:
+              $ref: "#/components/headers/PhotonVersion"
             Location:
               description: Canonical URL for the created project.
               schema:
@@ -66,10 +89,25 @@ paths:
           content:
             application/problem+json:
               schema:
-                $ref: "#/components/schemas/ProblemDetails"
+                oneOf:
+                  - $ref: "#/components/schemas/InvalidApiVersionProblem"
+                  - $ref: "#/components/schemas/ProblemDetails"
+        "410":
+          description: Retired API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/RetiredApiVersionProblem"
+        "502":
+          description: Upstream failure while rendering the selected API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/UpstreamFailureProblem"
   /v1/projects/{projectId}:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/ApiVersionHeader"
     get:
       operationId: getProject
       summary: Get a project
@@ -81,12 +119,33 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Project"
+          headers:
+            Photon-Version:
+              $ref: "#/components/headers/PhotonVersion"
+        "400":
+          description: Invalid or missing API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/InvalidApiVersionProblem"
         "404":
           description: Project not found.
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
+        "410":
+          description: Retired API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/RetiredApiVersionProblem"
+        "502":
+          description: Upstream failure while rendering the selected API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/UpstreamFailureProblem"
     patch:
       operationId: updateProject
       summary: Update a project
@@ -104,12 +163,33 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Project"
+          headers:
+            Photon-Version:
+              $ref: "#/components/headers/PhotonVersion"
+        "400":
+          description: Invalid or missing API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/InvalidApiVersionProblem"
         "404":
           description: Project not found.
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
+        "410":
+          description: Retired API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/RetiredApiVersionProblem"
+        "502":
+          description: Upstream failure while rendering the selected API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/UpstreamFailureProblem"
     delete:
       operationId: deleteProject
       summary: Delete a project
@@ -117,15 +197,37 @@ paths:
       responses:
         "204":
           description: Project deleted.
+          headers:
+            Photon-Version:
+              $ref: "#/components/headers/PhotonVersion"
+        "400":
+          description: Invalid or missing API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/InvalidApiVersionProblem"
         "404":
           description: Project not found.
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
+        "410":
+          description: Retired API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/RetiredApiVersionProblem"
+        "502":
+          description: Upstream failure while rendering the selected API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/UpstreamFailureProblem"
   /v1/projects/{projectId}/usage:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/ApiVersionHeader"
     get:
       operationId: getProjectUsage
       summary: Get project usage
@@ -137,15 +239,37 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ProjectUsage"
+          headers:
+            Photon-Version:
+              $ref: "#/components/headers/PhotonVersion"
+        "400":
+          description: Invalid or missing API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/InvalidApiVersionProblem"
         "404":
           description: Project not found.
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
+        "410":
+          description: Retired API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/RetiredApiVersionProblem"
+        "502":
+          description: Upstream failure while rendering the selected API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/UpstreamFailureProblem"
   /v1/projects/{projectId}/api-keys:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/ApiVersionHeader"
     get:
       operationId: listApiKeys
       summary: List project API keys
@@ -157,12 +281,33 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiKeyListResponse"
+          headers:
+            Photon-Version:
+              $ref: "#/components/headers/PhotonVersion"
+        "400":
+          description: Invalid or missing API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/InvalidApiVersionProblem"
         "404":
           description: Project not found.
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
+        "410":
+          description: Retired API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/RetiredApiVersionProblem"
+        "502":
+          description: Upstream failure while rendering the selected API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/UpstreamFailureProblem"
     post:
       operationId: createApiKey
       summary: Create a project API key
@@ -180,12 +325,29 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CreatedApiKey"
+          headers:
+            Photon-Version:
+              $ref: "#/components/headers/PhotonVersion"
         "400":
           description: Invalid request.
           content:
             application/problem+json:
               schema:
-                $ref: "#/components/schemas/ProblemDetails"
+                oneOf:
+                  - $ref: "#/components/schemas/InvalidApiVersionProblem"
+                  - $ref: "#/components/schemas/ProblemDetails"
+        "410":
+          description: Retired API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/RetiredApiVersionProblem"
+        "502":
+          description: Upstream failure while rendering the selected API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/UpstreamFailureProblem"
   /v1/projects/{projectId}/api-keys/{apiKeyId}:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
@@ -195,6 +357,7 @@ paths:
         description: Unique identifier of the API key.
         schema:
           type: string
+      - $ref: "#/components/parameters/ApiVersionHeader"
     get:
       operationId: getApiKey
       summary: Get an API key
@@ -206,12 +369,33 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiKey"
+          headers:
+            Photon-Version:
+              $ref: "#/components/headers/PhotonVersion"
+        "400":
+          description: Invalid or missing API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/InvalidApiVersionProblem"
         "404":
           description: API key not found.
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
+        "410":
+          description: Retired API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/RetiredApiVersionProblem"
+        "502":
+          description: Upstream failure while rendering the selected API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/UpstreamFailureProblem"
   /v1/projects/{projectId}/api-keys/{apiKeyId}/revoke:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
@@ -221,6 +405,7 @@ paths:
         description: Unique identifier of the API key.
         schema:
           type: string
+      - $ref: "#/components/parameters/ApiVersionHeader"
     post:
       operationId: revokeApiKey
       summary: Revoke an API key
@@ -232,15 +417,37 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiKey"
+          headers:
+            Photon-Version:
+              $ref: "#/components/headers/PhotonVersion"
+        "400":
+          description: Invalid or missing API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/InvalidApiVersionProblem"
         "404":
           description: API key not found.
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
+        "410":
+          description: Retired API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/RetiredApiVersionProblem"
+        "502":
+          description: Upstream failure while rendering the selected API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/UpstreamFailureProblem"
   /v1/projects/{projectId}/webhooks:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/ApiVersionHeader"
     get:
       operationId: listWebhooks
       summary: List project webhooks
@@ -255,18 +462,35 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/WebhookListResponse"
+          headers:
+            Photon-Version:
+              $ref: "#/components/headers/PhotonVersion"
         "400":
           description: Invalid pagination parameters or page token.
           content:
             application/problem+json:
               schema:
-                $ref: "#/components/schemas/ProblemDetails"
+                oneOf:
+                  - $ref: "#/components/schemas/InvalidApiVersionProblem"
+                  - $ref: "#/components/schemas/ProblemDetails"
         "404":
           description: Project not found.
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
+        "410":
+          description: Retired API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/RetiredApiVersionProblem"
+        "502":
+          description: Upstream failure while rendering the selected API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/UpstreamFailureProblem"
     post:
       operationId: createWebhook
       summary: Create a project webhook
@@ -281,6 +505,8 @@ paths:
         "201":
           description: Created webhook.
           headers:
+            Photon-Version:
+              $ref: "#/components/headers/PhotonVersion"
             Location:
               description: Canonical URL for the created webhook.
               schema:
@@ -295,11 +521,26 @@ paths:
           content:
             application/problem+json:
               schema:
-                $ref: "#/components/schemas/ProblemDetails"
+                oneOf:
+                  - $ref: "#/components/schemas/InvalidApiVersionProblem"
+                  - $ref: "#/components/schemas/ProblemDetails"
+        "410":
+          description: Retired API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/RetiredApiVersionProblem"
+        "502":
+          description: Upstream failure while rendering the selected API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/UpstreamFailureProblem"
   /v1/projects/{projectId}/webhooks/{webhookId}:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
       - $ref: "#/components/parameters/WebhookId"
+      - $ref: "#/components/parameters/ApiVersionHeader"
     get:
       operationId: getWebhook
       summary: Get a project webhook
@@ -311,12 +552,33 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Webhook"
+          headers:
+            Photon-Version:
+              $ref: "#/components/headers/PhotonVersion"
+        "400":
+          description: Invalid or missing API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/InvalidApiVersionProblem"
         "404":
           description: Webhook not found.
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
+        "410":
+          description: Retired API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/RetiredApiVersionProblem"
+        "502":
+          description: Upstream failure while rendering the selected API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/UpstreamFailureProblem"
     patch:
       operationId: updateWebhook
       summary: Update a project webhook
@@ -334,12 +596,33 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Webhook"
+          headers:
+            Photon-Version:
+              $ref: "#/components/headers/PhotonVersion"
+        "400":
+          description: Invalid or missing API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/InvalidApiVersionProblem"
         "404":
           description: Webhook not found.
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
+        "410":
+          description: Retired API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/RetiredApiVersionProblem"
+        "502":
+          description: Upstream failure while rendering the selected API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/UpstreamFailureProblem"
     delete:
       operationId: deleteWebhook
       summary: Delete a project webhook
@@ -347,15 +630,37 @@ paths:
       responses:
         "204":
           description: Webhook deleted.
+          headers:
+            Photon-Version:
+              $ref: "#/components/headers/PhotonVersion"
+        "400":
+          description: Invalid or missing API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/InvalidApiVersionProblem"
         "404":
           description: Webhook not found.
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
+        "410":
+          description: Retired API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/RetiredApiVersionProblem"
+        "502":
+          description: Upstream failure while rendering the selected API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/UpstreamFailureProblem"
   /v1/projects/{projectId}/agent-profile:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/ApiVersionHeader"
     get:
       operationId: getAgentProfile
       summary: Get project agent profile
@@ -367,12 +672,33 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AgentProfile"
+          headers:
+            Photon-Version:
+              $ref: "#/components/headers/PhotonVersion"
+        "400":
+          description: Invalid or missing API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/InvalidApiVersionProblem"
         "404":
           description: Project not found.
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
+        "410":
+          description: Retired API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/RetiredApiVersionProblem"
+        "502":
+          description: Upstream failure while rendering the selected API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/UpstreamFailureProblem"
     patch:
       operationId: updateAgentProfile
       summary: Update project agent profile
@@ -390,15 +716,37 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AgentProfile"
+          headers:
+            Photon-Version:
+              $ref: "#/components/headers/PhotonVersion"
+        "400":
+          description: Invalid or missing API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/InvalidApiVersionProblem"
         "404":
           description: Project not found.
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
+        "410":
+          description: Retired API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/RetiredApiVersionProblem"
+        "502":
+          description: Upstream failure while rendering the selected API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/UpstreamFailureProblem"
   /v1/projects/{projectId}/plan-changes:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/ApiVersionHeader"
     post:
       operationId: startPlanChange
       summary: Start a project plan change
@@ -413,6 +761,8 @@ paths:
         "202":
           description: Plan change accepted for asynchronous processing.
           headers:
+            Photon-Version:
+              $ref: "#/components/headers/PhotonVersion"
             Location:
               required: true
               description: Canonical poll URL for the operation.
@@ -432,10 +782,25 @@ paths:
           content:
             application/problem+json:
               schema:
-                $ref: "#/components/schemas/ProblemDetails"
+                oneOf:
+                  - $ref: "#/components/schemas/InvalidApiVersionProblem"
+                  - $ref: "#/components/schemas/ProblemDetails"
+        "410":
+          description: Retired API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/RetiredApiVersionProblem"
+        "502":
+          description: Upstream failure while rendering the selected API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/UpstreamFailureProblem"
   /v1/projects/{projectId}/operations:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/ApiVersionHeader"
     get:
       operationId: listProjectOperations
       summary: List project operations
@@ -450,22 +815,40 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/OperationListResponse"
+          headers:
+            Photon-Version:
+              $ref: "#/components/headers/PhotonVersion"
         "400":
           description: Invalid pagination parameters or page token.
           content:
             application/problem+json:
               schema:
-                $ref: "#/components/schemas/ProblemDetails"
+                oneOf:
+                  - $ref: "#/components/schemas/InvalidApiVersionProblem"
+                  - $ref: "#/components/schemas/ProblemDetails"
         "404":
           description: Project not found.
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
+        "410":
+          description: Retired API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/RetiredApiVersionProblem"
+        "502":
+          description: Upstream failure while rendering the selected API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/UpstreamFailureProblem"
   /v1/projects/{projectId}/operations/{operationId}:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
       - $ref: "#/components/parameters/OperationId"
+      - $ref: "#/components/parameters/ApiVersionHeader"
     get:
       operationId: getProjectOperation
       summary: Get a project operation
@@ -477,16 +860,38 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PlanChangeOperation"
+          headers:
+            Photon-Version:
+              $ref: "#/components/headers/PhotonVersion"
+        "400":
+          description: Invalid or missing API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/InvalidApiVersionProblem"
         "404":
           description: Operation not found.
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
+        "410":
+          description: Retired API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/RetiredApiVersionProblem"
+        "502":
+          description: Upstream failure while rendering the selected API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/UpstreamFailureProblem"
   /v1/projects/{projectId}/operations/{operationId}/cancel:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
       - $ref: "#/components/parameters/OperationId"
+      - $ref: "#/components/parameters/ApiVersionHeader"
     post:
       operationId: cancelProjectOperation
       summary: Cancel a project operation
@@ -498,12 +903,33 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PlanChangeOperation"
+          headers:
+            Photon-Version:
+              $ref: "#/components/headers/PhotonVersion"
+        "400":
+          description: Invalid or missing API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/InvalidApiVersionProblem"
         "409":
           description: Operation is not cancellable.
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
+        "410":
+          description: Retired API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/RetiredApiVersionProblem"
+        "502":
+          description: Upstream failure while rendering the selected API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/UpstreamFailureProblem"
   /v1/events/{eventType}:
     parameters:
       - name: eventType
@@ -512,6 +938,7 @@ paths:
         description: Event type name in lowerCamelCase.
         schema:
           type: string
+      - $ref: "#/components/parameters/ApiVersionHeader"
     get:
       operationId: getEventTypeSchema
       summary: Get event type metadata
@@ -523,14 +950,42 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/EventType"
+          headers:
+            Photon-Version:
+              $ref: "#/components/headers/PhotonVersion"
+        "400":
+          description: Invalid or missing API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/InvalidApiVersionProblem"
         "404":
           description: Event type not found.
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
+        "410":
+          description: Retired API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/RetiredApiVersionProblem"
+        "502":
+          description: Upstream failure while rendering the selected API version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/UpstreamFailureProblem"
 components:
   parameters:
+    ApiVersionHeader:
+      name: Photon-Version
+      in: header
+      required: true
+      description: Selects the API version for this request.
+      schema:
+        $ref: "#/components/schemas/ApiVersion"
     OrganizationId:
       name: organizationId
       in: path
@@ -575,6 +1030,10 @@ components:
         type: string
         minLength: 1
   schemas:
+    ApiVersion:
+      type: string
+      enum:
+        - 2026-07-01
     BaseResource:
       type: object
       required:
@@ -1051,3 +1510,48 @@ components:
           type: string
           minLength: 1
           description: Opaque continuation token for the next page. Omitted on the final page.
+    InvalidApiVersionProblem:
+      allOf:
+        - $ref: "#/components/schemas/ProblemDetails"
+        - type: object
+          required:
+            - code
+            - supportedVersions
+          properties:
+            code:
+              type: string
+              const: INVALID_API_VERSION
+            supportedVersions:
+              type: array
+              items:
+                type: string
+    RetiredApiVersionProblem:
+      allOf:
+        - $ref: "#/components/schemas/ProblemDetails"
+        - type: object
+          required:
+            - code
+            - supportedVersions
+          properties:
+            code:
+              type: string
+              const: RETIRED_API_VERSION
+            supportedVersions:
+              type: array
+              items:
+                type: string
+    UpstreamFailureProblem:
+      allOf:
+        - $ref: "#/components/schemas/ProblemDetails"
+        - type: object
+          required:
+            - code
+          properties:
+            code:
+              type: string
+              const: UPSTREAM_FAILURE
+  headers:
+    PhotonVersion:
+      description: API version that shaped this response.
+      schema:
+        $ref: "#/components/schemas/ApiVersion"

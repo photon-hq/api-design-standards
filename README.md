@@ -17,6 +17,7 @@ Each standard in **Photon API Design Standards (ADS)** defines a service-agnosti
 | [ADS-0007](./ads/0007-resource-representation/index.md) | Resource Representation Consistency | Approved | `photon-ads/ads-0007-response-representation-consistency`, `photon-ads/ads-0007-collection-slice-subset`, `photon-ads/ads-0007-mutation-input-symmetry`, `photon-ads/ads-0007-resource-annotation-valid`, `photon-ads/ads-0007-derived-schema-compatibility`, `photon-ads/ads-0007-no-polymorphic-expand`, `photon-ads/ads-0007-canonical-resource-annotated` |
 | [ADS-0008](./ads/0008-field-descriptions/index.md) | Parameter and Request Field Descriptions | Approved | `photon-ads/ads-0008-parameter-description`, `photon-ads/ads-0008-request-body-property-description` |
 | [ADS-0012](./ads/0012-api-surface-boundaries/index.md) | API-First Principle and HTTP Surface Boundaries | Approved | `photon-ads/ads-0012-no-internal-paths`, `photon-ads/ads-0012-surface-boundaries` |
+| [ADS-0013](./ads/0013-api-versioning/index.md) | API Versioning | Approved | `photon-ads/ads-0013-no-legacy-version-header`, `photon-ads/ads-0013-dated-info-version`, `photon-ads/ads-0013-x-photon-versions-valid`, `photon-ads/ads-0013-photon-version-schema`, `photon-ads/ads-0013-operation-version-header`, `photon-ads/ads-0013-version-response-header`, `photon-ads/ads-0013-version-error-problems`, `photon-ads/ads-0013-webhook-api-version` |
 
 ### Status Lifecycle
 
@@ -105,6 +106,14 @@ rules:
   photon-ads/ads-0008-request-body-property-description: error
   photon-ads/ads-0012-no-internal-paths: error
   photon-ads/ads-0012-surface-boundaries: error
+  photon-ads/ads-0013-no-legacy-version-header: error
+  photon-ads/ads-0013-dated-info-version: error
+  photon-ads/ads-0013-x-photon-versions-valid: error
+  photon-ads/ads-0013-photon-version-schema: error
+  photon-ads/ads-0013-operation-version-header: error
+  photon-ads/ads-0013-version-response-header: error
+  photon-ads/ads-0013-version-error-problems: error
+  photon-ads/ads-0013-webhook-api-version: error
 ```
 
 Each `ignore` entry accepts `path`, `method`, `schema`, and an optional `reason` string:
@@ -169,6 +178,10 @@ ads/
   0012-api-surface-boundaries/
     index.md       # Authoritative Markdown specification and rule table
     rules.ts       # Deterministic Redocly OpenAPI 3 rules
+    rules.test.ts  # Unit and end-to-end Redocly CLI tests
+  0013-api-versioning/
+    index.md       # Authoritative Markdown specification and rule table
+    rules.ts       # Deterministic Redocly OpenAPI 3 rules (split by rule group)
     rules.test.ts  # Unit and end-to-end Redocly CLI tests
 ```
 
