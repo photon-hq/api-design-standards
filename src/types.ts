@@ -13,6 +13,16 @@ export interface AdsRuleOptions {
   readonly ignore?: readonly AdsIgnoreEntry[];
 }
 
+export interface Ads0012NoInternalPathsOptions extends AdsRuleOptions {
+  readonly allowUndocumentedInternal?: boolean;
+}
+
+export interface Ads0012SurfaceBoundariesOptions extends AdsRuleOptions {
+  readonly apiOrigins?: readonly string[];
+  readonly dashboardOrigins?: readonly string[];
+  readonly sessionSecuritySchemes?: readonly string[];
+}
+
 export type AdsRuleConfig =
   | AdsRuleSeverity
   | ({

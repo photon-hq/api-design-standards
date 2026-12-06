@@ -17,7 +17,7 @@ Each standard in **Photon API Design Standards (ADS)** defines a service-agnosti
 | [ADS-0007](./ads/0007-resource-representation/index.md) | Resource Representation Consistency | Approved | `photon-ads/ads-0007-response-representation-consistency`, `photon-ads/ads-0007-collection-slice-subset`, `photon-ads/ads-0007-mutation-input-symmetry`, `photon-ads/ads-0007-resource-annotation-valid`, `photon-ads/ads-0007-derived-schema-compatibility`, `photon-ads/ads-0007-no-polymorphic-expand`, `photon-ads/ads-0007-canonical-resource-annotated` |
 | [ADS-0008](./ads/0008-field-descriptions/index.md) | Parameter and Request Field Descriptions | Approved | `photon-ads/ads-0008-parameter-description`, `photon-ads/ads-0008-request-body-property-description` |
 | [ADS-0010](./ads/0010-error-reasons/index.md) | Error Reasons | Draft | `photon-ads/ads-0010-problem-reason`, `photon-ads/ads-0010-reason-shape` |
-| [ADS-0012](./ads/0012-api-surface-boundaries/index.md) | API-First Principle and HTTP Surface Boundaries | Approved | `photon-ads/ads-0012-no-internal-paths` |
+| [ADS-0012](./ads/0012-api-surface-boundaries/index.md) | API-First Principle and HTTP Surface Boundaries | Approved | `photon-ads/ads-0012-no-internal-paths`, `photon-ads/ads-0012-surface-boundaries` |
 
 ### Status Lifecycle
 
@@ -111,6 +111,7 @@ rules:
       - PROMOTION_CODE_REJECTED
   photon-ads/ads-0010-reason-shape: warn
   photon-ads/ads-0012-no-internal-paths: error
+  photon-ads/ads-0012-surface-boundaries: error
 ```
 
 `photon-ads/ads-0010-problem-reason` also takes a `codes` list: the problem codes that cover several fixes, so their problems must carry a `reason` (ADS-0010). The list is empty by default.
