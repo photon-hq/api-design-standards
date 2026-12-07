@@ -280,6 +280,48 @@ describe("ADS-0010 end-to-end Redocly CLI enforcement", () => {
     expect(await lintAds0010(paths, components)).toEqual([]);
   });
 
+  it("accepts a parent minLength over anyOf branches without length constraints", async () => {
+    const components = {
+      schemas: {
+        PlanChangeRejectedProblem: problem(
+          { type: "string", const: "PLAN_CHANGE_REJECTED" },
+          {
+            reason: {
+              type: "string",
+              minLength: 1,
+              description: "Known values: plan_locked.",
+              anyOf: [{ type: "string" }, { type: "string", pattern: "^[a-z_]+$" }],
+            },
+          },
+          ["type", "title", "status", "code", "reason"],
+        ),
+      },
+    };
+    const paths = {
+      "/v1/projects/{projectId}/plan": {
+        post: op("changePlan", { "409": problemResponse(schemaRef("PlanChangeRejectedProblem")) }),
+      },
+    };
+    expect(await lintAds0010(paths, components)).toEqual([]);
+  });
+
+  it("reports a problem union past the variant cap as not fully checked", async () => {
+    const branches = Array.from({ length: 260 }, (_, index) =>
+      problem({ type: "string", const: `CODE_${index}` }),
+    );
+    const paths = {
+      "/v1/projects/{projectId}/plan": {
+        post: op("changePlan", { "409": problemResponse({ oneOf: branches }) }),
+      },
+    };
+    const findings = await lintAds0010(paths);
+    const capped = findings.filter(({ message }) => message.includes("variant union analysis cap"));
+    expect(capped.map(({ rule }) => rule)).toEqual([
+      "ads-0010-problem-reason",
+      "ads-0010-reason-shape",
+    ]);
+  });
+
   it("skips synthetic /v1/internal/ callback stubs and checks the same operation when documented", async () => {
     const components = {
       schemas: {

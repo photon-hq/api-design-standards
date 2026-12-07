@@ -9,6 +9,7 @@ import {
   isNonNullStringConstraint,
   isRecord,
   locationKey,
+  MAX_OBJECT_VARIANTS,
   propertyTypeConstraint,
   type ResolverFn,
   type SchemaFragment,
@@ -81,6 +82,16 @@ interface ProblemEntry {
   readonly schemaLocation: RedoclyLocation;
 }
 
+interface TruncatedSchema {
+  readonly label: string;
+  readonly schemaLocation: RedoclyLocation;
+}
+
+interface CollectedProblems {
+  readonly problems: readonly ProblemEntry[];
+  readonly truncated: readonly TruncatedSchema[];
+}
+
 export function isValidReasonValue(value: string): boolean {
   return REASON_VALUE_RE.test(value) && value.length <= MAX_REASON_LENGTH;
 }
@@ -112,8 +123,9 @@ function collectProblems(
   root: UnknownRecord,
   ctx: RedoclyUserContext,
   ignoreMatcher: RuleIgnoreMatcher,
-): ProblemEntry[] {
+): CollectedProblems {
   const problems: ProblemEntry[] = [];
+  const truncated: TruncatedSchema[] = [];
   for (const pathEntry of iterateRootPathItems(root, ctx)) {
     const { pathTemplate, pathItem } = pathEntry;
     if (!pathItem) {
@@ -141,29 +153,42 @@ function collectProblems(
           { mediaTypes: JSON_OR_PROBLEM_MEDIA_TYPE_RE },
         );
         for (const entry of entries) {
-          const { variants } = collectFlattenedObjectVariants(
+          const label = `${method.toUpperCase()} "${pathTemplate}" ${status} response`;
+          const collected = collectFlattenedObjectVariants(
             entry.schema,
             ctx.resolve,
             entry.schemaLocation,
             PROBLEM_VARIANT_OPTIONS,
           );
-          for (const variant of variants) {
+          if (collected.truncated) {
+            truncated.push({ label, schemaLocation: entry.schemaLocation });
+          }
+          for (const variant of collected.variants) {
             if (
               variant.typeConstraint.allowed.has("object") &&
               !isVariantIgnored(variant, pathTemplate, method, ignoreMatcher)
             ) {
-              problems.push({
-                label: `${method.toUpperCase()} "${pathTemplate}" ${status} response`,
-                variant,
-                schemaLocation: entry.schemaLocation,
-              });
+              problems.push({ label, variant, schemaLocation: entry.schemaLocation });
             }
           }
         }
       }
     }
   }
-  return problems;
+  return { problems, truncated };
+}
+
+function reportTruncated(
+  truncated: readonly TruncatedSchema[],
+  reportOnce: (dedupeTag: string, location: RedoclyLocation, message: string) => void,
+): void {
+  for (const { label, schemaLocation } of truncated) {
+    reportOnce(
+      "variant-cap-exceeded",
+      schemaLocation,
+      `The ${label} schema exceeds the ${MAX_OBJECT_VARIANTS}-variant union analysis cap and could not be fully checked (ADS-0010).`,
+    );
+  }
 }
 
 function describeProblem(problem: ProblemEntry, location: RedoclyLocation): string {
@@ -201,7 +226,9 @@ const problemReasonRule: RedoclyOas3Rule = createRootRule(
     if (codes.size === 0) {
       return;
     }
-    for (const problem of collectProblems(root, ctx, ignoreMatcher)) {
+    const { problems, truncated } = collectProblems(root, ctx, ignoreMatcher);
+    reportTruncated(truncated, reportOnce);
+    for (const problem of problems) {
       const { variant } = problem;
       const pinned = pinnedCode(variant, ctx.resolve);
       if (!(pinned && codes.has(pinned.code))) {
@@ -295,7 +322,9 @@ function reasonAllowsEmptyString(prop: TrackedProperty, resolve: ResolverFn): bo
 
 const reasonShapeRule: RedoclyOas3Rule = createRootRule(
   ({ root, ctx, ignoreMatcher, reportOnce }) => {
-    for (const problem of collectProblems(root, ctx, ignoreMatcher)) {
+    const { problems, truncated } = collectProblems(root, ctx, ignoreMatcher);
+    reportTruncated(truncated, reportOnce);
+    for (const problem of problems) {
       const { variant } = problem;
       const reason = variant.properties.get("reason");
       if (!reason) {
