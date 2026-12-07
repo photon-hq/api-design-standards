@@ -1,17 +1,17 @@
 ---
 name: photon-api-design
-description: Design or review a Photon public HTTP API against the approved Photon API Design Standards, its generated OpenAPI contract, and existing endpoints. Use for endpoint proposals, redesigns, and API pull request reviews.
+description: Design or review a Photon public HTTP API against Photon API Design Standards, its generated OpenAPI contract, and existing endpoints. Use for endpoint proposals, redesigns, and API pull request reviews.
 ---
 
 # Photon public HTTP API design and review
 
 Start with the external caller's task. Identify the affected method and path, the resource the caller can address, and the version of the API that existing clients use.
 
-Use the [standards index](https://github.com/photon-hq/api-design-standards#standards-index) to find the applicable **Approved** ADS. Read their normative sections and exceptions. Record the standards revision separately from the service revision. A checkout of the standards repository has the same index in its root README. Keep MUST, SHOULD and MAY distinct. Check the consuming repository's pinned plugin version and rule overrides when interpreting CI results.
+Use the [standards index](https://github.com/photon-hq/api-design-standards#standards-index) to find the applicable ADS (every standard merged to `main` is active). Read their normative sections and exceptions. Record the standards revision separately from the service revision. A checkout of the standards repository has the same index in its root README. Keep MUST, SHOULD and MAY distinct. Check the consuming repository's pinned plugin version and rule overrides when interpreting CI results.
 
-Find the closest existing public endpoints in the target service. Read their handlers, shared middleware and generated schemas. Cite the method, path and source for any precedent that informs the decision. If precedent and an approved standard disagree, explain the client-visible difference and account for compatibility with existing callers.
+Find the closest existing public endpoints in the target service. Read their handlers, shared middleware and generated schemas. Cite the method, path and source for any precedent that informs the decision. If precedent and an active standard disagree, explain the client-visible difference and account for compatibility with existing callers.
 
-For a worked design and a repeatable review exercise, see [Design and review examples](references/examples.md). In a separate service checkout, use that service's artifact and run lint with the approved plugin; the exercise uses the standards repository's public fixture.
+For a worked design and a repeatable review exercise, see [Design and review examples](references/examples.md). In a separate service checkout, use that service's artifact and run lint with the published plugin; the exercise uses the standards repository's public fixture.
 
 ## Design a contract
 

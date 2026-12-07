@@ -3,13 +3,11 @@ title: "ADS-0001: Resource Identifiers and Path Parameter Naming"
 sidebarTitle: "ADS-0001 · Resource Identifiers"
 description: "Consistent primary identifier fields, qualified foreign keys, and URL path parameter naming across Photon public HTTP APIs."
 ads: "0001"
-status: "Approved"
 updated: "2026-11-21"
 ---
 
 # ADS-0001: Resource Identifiers and Path Parameter Naming
 
-- **Status**: Approved
 - **Updated**: 2026-11-21
 
 Consistent identifier naming across Photon public HTTP APIs lets callers, generated SDKs, and agents predict field names and URL templates without memorizing per-endpoint conventions. This standard is part of Photon API Design Standards and uses the keywords **MUST**, **MUST NOT**, **SHOULD**, and **MAY** as described in RFC 2119.
