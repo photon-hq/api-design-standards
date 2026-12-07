@@ -331,7 +331,7 @@ The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS
 1. The schema shares a resolved component schema (or direct union branch) with a `GET .../operations/{param}` or `POST .../operations/{param}/cancel` endpoint in the same document.
 2. The referenced component schema (or direct union branch) is named `*Operation`, `*OperationResponse`, `*OperationStatus`, or `*OperationResource`.
 3. The schema is a single-key `{ operation: <object> }` wrapper.
-4. The schema carries an Operation structural fingerprint: `operationId` without `id`, or a `status`/`state` discriminator paired with operation lifecycle markers (`completedAt`, `resolvedAt`, `endedAt`, `submittedAt`, `nextAction`, `cancellable`, `response`/`result` alongside `error`/`failure`, or `error`/`failure` alongside `type`/`kind` and a timestamp).
+4. The schema carries an Operation structural fingerprint: `operationId` without `id`, or a `status`/`state` discriminator paired with operation lifecycle markers (`completedAt`, `resolvedAt`, `endedAt`, `submittedAt`, `nextAction`, `cancellable`, `response`/`result` alongside `error`/`failure`, or `error`/`failure` alongside `type`/`kind` and a timestamp). A schema, or a union branch, that comes from a component declaring a canonical `x-photon-resource` `type` other than an Operation (`<domain>.<entity>` with an entity other than `operation`, per `ADS-0007`) is a lifecycle-bearing resource, and its fields don't count toward this signal.
 
 Lifecycle-bearing resource `202` endpoints and fire-and-forget `202` endpoints that do not match these signals are ignored.
 
@@ -348,3 +348,4 @@ Lifecycle-bearing resource `202` endpoints and fire-and-forget `202` endpoints t
 
 - **2026-11-25**: Approved and published as `ADS-0004`.
 - **2026-12-01**: Clarified that Fire-and-Forget Requests include asynchronous mutations whose outcome is reported only through webhook or WebSocket events, and that mutations whose progress or outcome must be readable over HTTP use a Long-Running Operation or a Lifecycle-Bearing Resource.
+- **2026-12-07**: The structural-fingerprint signal of the `202 Accepted` targeting heuristic no longer applies to schemas or union branches from a component annotated as a canonical non-Operation resource (`x-photon-resource` `type`), so a lifecycle-bearing resource with fields such as `status` and `submittedAt` isn't checked as an Operation.

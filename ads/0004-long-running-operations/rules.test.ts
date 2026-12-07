@@ -1040,6 +1040,173 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
     expect(exitCode).toBe(0);
   });
 
+  it("does not fingerprint canonical non-Operation resources as Operations, but still fingerprints unannotated branches and annotated Operations", async () => {
+    const pathParam = (name: string) => ({
+      name,
+      in: "path",
+      required: true,
+      description: `${name} path parameter.`,
+      schema: { type: "string" },
+    });
+    const accepted = (schema: Record<string, unknown>) => ({
+      description: "Accepted",
+      headers: { Location: { schema: { type: "string", format: "uri" } } },
+      content: { "application/json": { schema } },
+    });
+    const lifecycleFields = {
+      status: { type: "string", enum: ["pending_verification", "verified", "failed"] },
+      submittedAt: { type: "string", format: "date-time" },
+      createdAt: { type: "string", format: "date-time" },
+      updatedAt: { type: "string", format: "date-time" },
+    };
+    const doc = baseOpenApi({
+      paths: {
+        "/v1/projects/{projectId}/domains/{domainId}": {
+          parameters: [pathParam("projectId"), pathParam("domainId")],
+          patch: {
+            operationId: "updateDomain",
+            summary: "Update a lifecycle-bearing domain that re-verifies asynchronously",
+            responses: {
+              "200": {
+                description: "Updated",
+                content: {
+                  "application/json": { schema: { $ref: "#/components/schemas/Domain" } },
+                },
+              },
+              "202": accepted({ $ref: "#/components/schemas/Domain" }),
+            },
+          },
+        },
+        "/v1/projects/{projectId}/domains/{domainId}/verify": {
+          parameters: [pathParam("projectId"), pathParam("domainId")],
+          post: {
+            operationId: "verifyDomain",
+            summary: "Return the domain, or a pending marker while billing confirms",
+            responses: {
+              "202": accepted({
+                oneOf: [
+                  { $ref: "#/components/schemas/DomainPending" },
+                  { $ref: "#/components/schemas/Domain" },
+                ],
+              }),
+            },
+          },
+        },
+        "/v1/projects/{projectId}/registrations": {
+          parameters: [pathParam("projectId")],
+          post: {
+            operationId: "createRegistration",
+            summary: "Create a canonical resource whose component is a discriminated union",
+            responses: {
+              "202": accepted({ $ref: "#/components/schemas/Registration" }),
+            },
+          },
+        },
+        "/v1/projects/{projectId}/imports": {
+          parameters: [pathParam("projectId")],
+          post: {
+            operationId: "startImport",
+            summary: "Union with an unannotated Operation-shaped branch",
+            responses: {
+              "202": accepted({
+                oneOf: [
+                  { $ref: "#/components/schemas/Domain" },
+                  { $ref: "#/components/schemas/ImportJob" },
+                ],
+              }),
+            },
+          },
+        },
+        "/v1/projects/{projectId}/builds": {
+          parameters: [pathParam("projectId")],
+          post: {
+            operationId: "startBuild",
+            summary: "Operation annotated as the service's canonical Operation resource",
+            responses: {
+              "202": accepted({ $ref: "#/components/schemas/Build" }),
+            },
+          },
+        },
+      },
+      components: {
+        schemas: {
+          Domain: {
+            type: "object",
+            "x-photon-resource": { type: "projects.domain" },
+            required: ["id", "projectId", "hostname", "status", "createdAt", "updatedAt"],
+            properties: {
+              id: { type: "string" },
+              projectId: { type: "string" },
+              hostname: { type: "string" },
+              ...lifecycleFields,
+            },
+          },
+          DomainPending: {
+            type: "object",
+            required: ["status", "retryAfterSeconds"],
+            properties: {
+              status: { type: "string", const: "pending" },
+              retryAfterSeconds: { type: "integer" },
+            },
+          },
+          Registration: {
+            "x-photon-resource": { type: "projects.registration" },
+            oneOf: [
+              {
+                type: "object",
+                required: ["id", "type", "status"],
+                properties: {
+                  id: { type: "string" },
+                  type: { type: "string", const: "organization" },
+                  companyName: { type: "string" },
+                  ...lifecycleFields,
+                },
+              },
+              {
+                type: "object",
+                required: ["id", "type", "status"],
+                properties: {
+                  id: { type: "string" },
+                  type: { type: "string", const: "individual" },
+                  lastName: { type: "string" },
+                  ...lifecycleFields,
+                },
+              },
+            ],
+          },
+          ImportJob: {
+            type: "object",
+            required: ["id", "status", "submittedAt"],
+            properties: {
+              id: { type: "string" },
+              status: { type: "string", enum: ["queued", "done"] },
+              submittedAt: { type: "string", format: "date-time" },
+            },
+          },
+          Build: {
+            type: "object",
+            "x-photon-resource": { type: "projects.operation" },
+            required: ["id", "status", "submittedAt"],
+            properties: {
+              id: { type: "string" },
+              status: { type: "string", enum: ["queued", "done"] },
+              submittedAt: { type: "string", format: "date-time" },
+            },
+          },
+        },
+      },
+    });
+
+    const { report } = await lintOpenApi(doc);
+    const flaggedPaths = new Set(
+      ads0004Problems(report).map((problem) => /"([^"]+)"/.exec(problem.message)?.[1]),
+    );
+    expect([...flaggedPaths].sort()).toEqual([
+      "/v1/projects/{projectId}/builds",
+      "/v1/projects/{projectId}/imports",
+    ]);
+  });
+
   it("enforces ads-0004-operation-resource-shape for wrappers, synonyms, status vocabulary, required fields, timestamps, error shape, and path params", async () => {
     const doc = baseOpenApi({
       paths: {

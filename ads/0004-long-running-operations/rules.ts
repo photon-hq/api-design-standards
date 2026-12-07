@@ -6,6 +6,7 @@ import {
   iterateRootPathItems,
   reportOnce,
 } from "../../src/openapi-utils.js";
+import { PHOTON_RESOURCE_EXTENSION } from "../../src/resource-compat.js";
 import {
   ALL_JSON_TYPE_SET,
   ALL_JSON_TYPES,
@@ -115,6 +116,7 @@ const RFC9457_CORE_FIELDS = ["type", "title", "status", "code"] as const;
 const OPERATION_ITEM_PATH_RE = /(?:^|\/)operations\/\{([^}]+)\}\/?$/;
 const OPERATION_CANCEL_PATH_RE = /(?:^|\/)operations\/\{([^}]+)\}\/cancel\/?$/;
 const OPERATION_DELETE_PATH_RE = /(?:^|\/)operations\/\{[^}]+\}(?:\/cancel)?\/?$/;
+const OPERATION_RESOURCE_ENTITY = "operation";
 const OPERATION_SCHEMA_NAME_RE =
   /^(?:[A-Za-z0-9._-]*Operation)(?:Response|Status|Resource)?$|^(?:[a-z0-9._-]*[_.-])?operation(?:[_.-](?:response|status|resource))?$/;
 const SNAKE_CASE_RE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
@@ -673,6 +675,7 @@ function collectFlattenedObjectVariants(
   schema: unknown,
   resolve: ResolverFn,
   baseLocation?: RedoclyLocation,
+  isFingerprintExempt: (variant: FlattenedObjectVariant) => boolean = () => false,
 ): {
   readonly variants: readonly FlattenedObjectVariant[];
   readonly truncated: boolean;
@@ -682,7 +685,11 @@ function collectFlattenedObjectVariants(
   const result = collectBaseFlattenedObjectVariants(schema, resolve, baseLocation, {
     ...ADS_0004_VARIANT_OPTIONS,
     onTruncatedVariant: (variant, res) => {
-      if (!sawOperationFingerprint && hasOperationStructuralFingerprint([variant], res)) {
+      if (
+        !sawOperationFingerprint &&
+        !isFingerprintExempt(variant) &&
+        hasOperationStructuralFingerprint([variant], res)
+      ) {
         sawOperationFingerprint = true;
       }
     },
@@ -781,6 +788,30 @@ function schemaHasOperationComponentName(
     },
     { combinators: ["oneOf", "anyOf"], requireRecordRefTarget: true },
   );
+}
+
+/**
+ * Names the component schemas annotated as a canonical resource other than an
+ * Operation (ADS-0007 §6), such as `projects.domain`. A `202` that returns
+ * one is a lifecycle-bearing resource, so its lifecycle fields are not an
+ * Operation structural fingerprint.
+ */
+function collectCanonicalNonOperationSchemaNames(root: UnknownRecord): ReadonlySet<string> {
+  const names = new Set<string>();
+  const schemas = isRecord(root.components) ? root.components.schemas : undefined;
+  if (!isRecord(schemas)) {
+    return names;
+  }
+  for (const [name, schema] of Object.entries(schemas)) {
+    const annotation = isRecord(schema) ? schema[PHOTON_RESOURCE_EXTENSION] : undefined;
+    if (!isRecord(annotation) || typeof annotation.type !== "string") {
+      continue;
+    }
+    if (annotation.type.split(".").at(-1) !== OPERATION_RESOURCE_ENTITY) {
+      names.add(name);
+    }
+  }
+  return names;
 }
 
 function isSingleKeyOperationWrapper(
@@ -927,6 +958,10 @@ function collectOperationResponses(
     }
   }
 
+  const canonicalResourceNames = collectCanonicalNonOperationSchemaNames(root);
+  const isCanonicalResourceVariant = (variant: FlattenedObjectVariant): boolean =>
+    [...variant.schemaNames].some((name) => canonicalResourceNames.has(name));
+
   const entries: OperationResponseEntry[] = [];
 
   for (const pathEntry of pathEntries) {
@@ -986,7 +1021,12 @@ function collectOperationResponses(
             continue;
           }
 
-          const collected = collectFlattenedObjectVariants(schema, ctx.resolve, schemaLocation);
+          const collected = collectFlattenedObjectVariants(
+            schema,
+            ctx.resolve,
+            schemaLocation,
+            isCanonicalResourceVariant,
+          );
           if (requireHeuristic) {
             const from = schemaLocation.source?.absoluteRef;
             const matches =
@@ -999,7 +1039,10 @@ function collectOperationResponses(
               ) ||
               schemaHasOperationComponentName(schema, ctx.resolve, from) ||
               collected.sawOperationFingerprint ||
-              hasOperationStructuralFingerprint(collected.variants, ctx.resolve);
+              hasOperationStructuralFingerprint(
+                collected.variants.filter((variant) => !isCanonicalResourceVariant(variant)),
+                ctx.resolve,
+              );
             if (!matches) {
               continue;
             }
