@@ -195,7 +195,7 @@ export function validateAsyncExtension(value: unknown): AsyncExtensionValidation
   }
   if (invalidNames.length > 0) {
     errors.push(
-      `"events" contains invalid event type name(s) ${invalidNames.map((n) => `"${n}"`).join(", ")}; each must match /^[a-z][a-z0-9_-]*(?:.[a-z0-9_-]+)+$/ (lowercase dot-delimited with at least two segments)`,
+      `"events" contains invalid event type name(s) ${invalidNames.map((n) => `"${n}"`).join(", ")}; each must match ${ASYNC_EVENT_NAME_RE} (lowercase dot-delimited with at least two segments)`,
     );
   }
   if (duplicates.length > 0) {
@@ -1165,6 +1165,7 @@ function collectOperationResponses(
         } else {
           inspectStatusResponse("2XX", "cancel", false);
         }
+        inspectStatusResponse("202", "accepted", true);
         continue;
       }
 

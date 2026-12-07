@@ -440,7 +440,12 @@ describe("ADS-0004 unit helpers", () => {
       expect(eventBadItems.errors.some((e) => e.includes('"extra"'))).toBe(true);
       expect(eventBadItems.errors.some((e) => e.includes("must be strings"))).toBe(true);
       expect(
-        eventBadItems.errors.some((e) => e.includes('"single"') && e.includes('"Bad.Event"')),
+        eventBadItems.errors.some(
+          (e) =>
+            e.includes('"single"') &&
+            e.includes('"Bad.Event"') &&
+            e.includes(ASYNC_EVENT_NAME_RE.toString()),
+        ),
       ).toBe(true);
       expect(eventBadItems.errors.some((e) => e.includes("duplicate event type name"))).toBe(true);
     }
@@ -1811,6 +1816,141 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
     expect(messages.some((m) => m.includes("/v1/projects/{projectId}/ref-response-ops"))).toBe(
       true,
     );
+  });
+
+  it("enforces ads-0004-accepted-location on every other 202 response, whatever its body", async () => {
+    const projectIdParam = {
+      name: "projectId",
+      in: "path",
+      required: true,
+      schema: { type: "string" },
+    };
+    const locationHeader = { schema: { type: "string", format: "uri" } };
+    const jsonBody = (schema: unknown) => ({ "application/json": { schema } });
+    const accepted = (operationId: string, response: Record<string, unknown>) => ({
+      parameters: [projectIdParam],
+      post: {
+        operationId,
+        summary: operationId,
+        responses: { "202": response, "400": { description: "Bad request" } },
+      },
+    });
+    const doc = baseOpenApi({
+      paths: {
+        "/v1/projects/{projectId}/plan-changes": accepted("startPlanChange", {
+          description: "Operation without Location",
+          content: jsonBody({ $ref: "#/components/schemas/PlanChangeOperation" }),
+        }),
+        "/v1/projects/{projectId}/domains": accepted("createDomain", {
+          description: "Lifecycle-bearing resource without Location",
+          content: jsonBody({ $ref: "#/components/schemas/Domain" }),
+        }),
+        "/v1/projects/{projectId}/exports": accepted("startExport", {
+          description: "Pending. Repeat the request after Retry-After.",
+          headers: { "Retry-After": { schema: { type: "integer" } } },
+          content: jsonBody({
+            type: "object",
+            required: ["status"],
+            properties: { status: { type: "string", enum: ["pending"] } },
+          }),
+        }),
+        "/v1/projects/{projectId}/syncs": accepted("startSync", {
+          description: "Accepted with no body",
+        }),
+        "/v1/projects/{projectId}/typing": accepted("sendTypingIndicator", {
+          description: "Fire-and-forget signal",
+        }),
+        "/v1/projects/{projectId}/verifications": accepted("startVerification", {
+          description: "Lowercase location header",
+          headers: { location: locationHeader },
+          content: jsonBody({ $ref: "#/components/schemas/Domain" }),
+        }),
+        "/v1/projects/{projectId}/imports": accepted("startImport", {
+          $ref: "#/components/responses/AcceptedWithoutLocation",
+        }),
+        "/v1/projects/{projectId}/rebuilds": accepted("startRebuild", {
+          $ref: "#/components/responses/AcceptedWithLocation",
+        }),
+        "/v1/projects/{projectId}/refreshes": { $ref: "#/components/pathItems/Refreshes" },
+        "/v1/projects/{projectId}/operations/{operationId}": {
+          parameters: [
+            projectIdParam,
+            { name: "operationId", in: "path", required: true, schema: { type: "string" } },
+          ],
+          get: {
+            operationId: "getOperation",
+            summary: "Poll operation",
+            responses: {
+              "200": {
+                description: "Operation",
+                content: jsonBody({ $ref: "#/components/schemas/PlanChangeOperation" }),
+              },
+              "404": { description: "Not found" },
+            },
+          },
+        },
+      },
+      components: {
+        responses: {
+          AcceptedWithoutLocation: {
+            description: "Accepted without Location",
+            content: jsonBody({ $ref: "#/components/schemas/Domain" }),
+          },
+          AcceptedWithLocation: {
+            description: "Accepted with Location",
+            headers: { Location: locationHeader },
+          },
+        },
+        pathItems: {
+          Refreshes: accepted("startRefresh", { description: "Accepted without Location" }),
+        },
+        schemas: {
+          ...canonicalValidOperationComponents(),
+          Domain: {
+            type: "object",
+            required: ["id", "projectId", "hostname", "status", "createdAt"],
+            properties: {
+              id: { type: "string" },
+              projectId: { type: "string" },
+              hostname: { type: "string" },
+              status: { type: "string", enum: ["pending_verification", "verified"] },
+              createdAt: { type: "string", format: "date-time" },
+            },
+          },
+        },
+      },
+    });
+    const config = await writeRedoclyConfig({
+      "photon-ads/ads-0004-accepted-location": {
+        severity: "error",
+        ignore: [
+          {
+            path: "/v1/projects/{projectId}/typing",
+            method: "post",
+            reason: "Best-effort typing indicator with no outcome to report",
+          },
+        ],
+      },
+    });
+
+    const { exitCode, report } = await lintOpenApi(doc, config);
+    expect(exitCode).toBe(1);
+    const problemsFor = (ruleId: string) =>
+      ads0004Problems(report).filter((problem) => problem.ruleId === ruleId);
+    const operationHeaderProblems = problemsFor("photon-ads/ads-0004-accepted-operation-headers");
+    expect(operationHeaderProblems).toHaveLength(1);
+    expect(operationHeaderProblems[0]?.message).toContain("/v1/projects/{projectId}/plan-changes");
+    expect(
+      problemsFor("photon-ads/ads-0004-accepted-location")
+        .map((problem) => problem.location?.[0]?.pointer)
+        .sort(),
+    ).toEqual([
+      "#/paths/~1v1~1projects~1{projectId}~1domains/post/responses/202",
+      "#/paths/~1v1~1projects~1{projectId}~1exports/post/responses/202",
+      "#/paths/~1v1~1projects~1{projectId}~1imports/post/responses/202",
+      "#/paths/~1v1~1projects~1{projectId}~1refreshes",
+      "#/paths/~1v1~1projects~1{projectId}~1syncs/post/responses/202",
+    ]);
   });
 
   it("enforces ads-0004-operation-cancel-method against DELETE and non-200 POST cancel responses", async () => {
@@ -3562,6 +3702,31 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
             },
           },
         },
+        "/v1/projects/{projectId}/operations/{operationId}/cancel": {
+          parameters: [requiredPathParam("projectId"), requiredPathParam("operationId")],
+          post: {
+            operationId: "cancelWithOperation202AndAsync",
+            responses: {
+              "200": {
+                description: "Cancelled operation",
+                content: {
+                  "application/json": {
+                    schema: { $ref: "#/components/schemas/PlanChangeOperation" },
+                  },
+                },
+              },
+              "202": {
+                description: "Operation 202 on cancel route with x-photon-async and no Location",
+                "x-photon-async": { outcome: "none" },
+                content: {
+                  "application/json": {
+                    schema: { $ref: "#/components/schemas/PlanChangeOperation" },
+                  },
+                },
+              },
+            },
+          },
+        },
         "/v1/projects/{projectId}/non-202-async": {
           parameters: [requiredPathParam("projectId")],
           get: {
@@ -3769,6 +3934,17 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
     );
     expect(opNoLocWithAsyncLocMsgs).toHaveLength(1);
     expect(opNoLocWithAsyncLocMsgs[0]).toContain(
+      'Operation 202 Accepted response must not declare "x-photon-async"',
+    );
+
+    expect(acceptedOpHdrMsgs.some((m) => m.includes("/operations/{operationId}/cancel"))).toBe(
+      true,
+    );
+    const cancel202LocMsgs = acceptedLocMsgs.filter((m) =>
+      m.includes("/operations/{operationId}/cancel"),
+    );
+    expect(cancel202LocMsgs).toHaveLength(1);
+    expect(cancel202LocMsgs[0]).toContain(
       'Operation 202 Accepted response must not declare "x-photon-async"',
     );
 
