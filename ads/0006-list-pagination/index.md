@@ -3,13 +3,11 @@ title: "ADS-0006: List Pagination"
 sidebarTitle: "ADS-0006 · List Pagination"
 description: "Forward opaque token pagination using pageSize, pageToken, and nextPageToken, strict bounds validation, end-of-list omission, deterministic ordering, and unified error contracts across Photon public HTTP APIs."
 ads: "0006"
-status: "Approved"
 updated: "2026-11-28"
 ---
 
 # ADS-0006: List Pagination
 
-- **Status**: Approved
 - **Updated**: 2026-11-28
 
 Consistent list pagination lets callers, generated SDKs, CLIs, and automated agents traverse any paginated collection with one shared iteration loop instead of endpoint-specific cursor names, wrapper objects, or termination heuristics. This standard is part of Photon API Design Standards and uses the keywords **MUST**, **MUST NOT**, **SHOULD**, and **MAY** as described in RFC 2119.
