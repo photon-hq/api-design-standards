@@ -3,13 +3,11 @@ title: "ADS-0005: Standard Resource Methods and Lifecycle"
 sidebarTitle: "ADS-0005 · Standard Resource Methods"
 description: "Standard HTTP methods, read symmetry for addressable resources, canonical success status codes, representation consistency, URL path naming, and RFC 7396 JSON Merge Patch semantics across Photon public HTTP APIs."
 ads: "0005"
-status: "Approved"
 updated: "2026-11-28"
 ---
 
 # ADS-0005: Standard Resource Methods and Lifecycle
 
-- **Status**: Approved
 - **Updated**: 2026-11-28
 
 Consistent HTTP methods, read symmetry, status codes, and URL structure let callers, generated SDKs, dashboards, CLIs, and automated agents navigate every Photon resource lifecycle without endpoint-specific special cases. This standard is part of Photon API Design Standards and uses the keywords **MUST**, **MUST NOT**, **SHOULD**, and **MAY** as described in RFC 2119.

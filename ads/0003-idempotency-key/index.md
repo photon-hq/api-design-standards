@@ -3,13 +3,11 @@ title: "ADS-0003: Idempotency-Key"
 sidebarTitle: "ADS-0003 · Idempotency-Key"
 description: "Where Photon public HTTP APIs accept the Idempotency-Key request header, its format, scope, and retry semantics, and the problem responses it requires."
 ads: "0003"
-status: "Approved"
 updated: "2026-11-30"
 ---
 
 # ADS-0003: Idempotency-Key
 
-- **Status**: Approved
 - **Updated**: 2026-11-30
 
 The `Idempotency-Key` request header lets a client retry a non-idempotent request without repeating its side effect. Methods that HTTP already defines as idempotent do not need it, and a key that every request must carry makes plain retries fail. This standard defines which operations may declare `Idempotency-Key`, the key format, how servers scope and deduplicate keyed requests, and the responses clients can rely on. It is part of Photon API Design Standards and uses the keywords **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT**, and **MAY** as described in RFC 2119.

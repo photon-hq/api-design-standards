@@ -3,13 +3,11 @@ title: "ADS-0010: Error Reasons"
 sidebarTitle: "ADS-0010 · Error Reasons"
 description: "When one error code covers several fixes, the problem carries a separate machine-readable reason, so a client can choose the fix without parsing detail."
 ads: "0010"
-status: "Draft"
 updated: "2026-12-04"
 ---
 
 # ADS-0010: Error Reasons
 
-- **Status**: Draft
 - **Updated**: 2026-12-04
 
 Photon errors are RFC 9457 problem details with a stable `code`. Some codes cover more than one fix. For example, `ENTITLEMENT_REQUIRED` can mean that the organization needs a payment card, a plan upgrade, or to pay an overdue balance. The code alone does not tell a client which fix to offer, and `detail` is text for people, not for programs. This standard adds a separate `reason` member that names the cause, defines its format, and says how clients read it. It is part of Photon API Design Standards and uses the keywords **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT**, and **MAY** as described in RFC 2119.

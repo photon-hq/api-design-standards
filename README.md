@@ -6,27 +6,20 @@ Each standard in **Photon API Design Standards (ADS)** defines a service-agnosti
 
 ## Standards Index
 
-| Standard | Title | Status | Rules |
-| --- | --- | --- | --- |
-| [ADS-0001](./ads/0001-resource-identifiers/index.md) | Resource Identifiers and Path Parameter Naming | Approved | `photon-ads/ads-0001-resource-primary-id`, `photon-ads/ads-0001-path-param-naming`, `photon-ads/ads-0001-path-param-consistency` |
-| [ADS-0002](./ads/0002-top-level-json-response/index.md) | Top-Level JSON Response Structure | Approved | `photon-ads/ads-0002-top-level-json-object`, `photon-ads/ads-0002-no-single-resource-wrapper`, `photon-ads/ads-0002-flat-creation-secret` |
-| [ADS-0003](./ads/0003-idempotency-key/index.md) | Idempotency-Key | Approved | `photon-ads/ads-0003-idempotency-key-method`, `photon-ads/ads-0003-idempotency-key-optional`, `photon-ads/ads-0003-idempotency-key-name`, `photon-ads/ads-0003-idempotency-key-schema`, `photon-ads/ads-0003-idempotency-no-required-problem`, `photon-ads/ads-0003-idempotent-replayed-header`, `photon-ads/ads-0003-idempotency-problems` |
-| [ADS-0004](./ads/0004-long-running-operations/index.md) | Long-Running Operations | Approved | `photon-ads/ads-0004-operation-resource-shape`, `photon-ads/ads-0004-operation-status-invariants`, `photon-ads/ads-0004-accepted-operation-headers`, `photon-ads/ads-0004-operation-cancel-method` |
-| [ADS-0005](./ads/0005-standard-resource-methods/index.md) | Standard Resource Methods and Lifecycle | Approved | `photon-ads/ads-0005-addressable-resource-read`, `photon-ads/ads-0005-standard-http-methods`, `photon-ads/ads-0005-standard-status-codes`, `photon-ads/ads-0005-url-path-naming`, `photon-ads/ads-0005-patch-merge-semantics` |
-| [ADS-0006](./ads/0006-list-pagination/index.md) | List Pagination | Approved | `photon-ads/ads-0006-standard-pagination-params`, `photon-ads/ads-0006-page-size-bounds`, `photon-ads/ads-0006-pagination-response-shape` |
-| [ADS-0007](./ads/0007-resource-representation/index.md) | Resource Representation Consistency | Approved | `photon-ads/ads-0007-response-representation-consistency`, `photon-ads/ads-0007-collection-slice-subset`, `photon-ads/ads-0007-mutation-input-symmetry`, `photon-ads/ads-0007-resource-annotation-valid`, `photon-ads/ads-0007-derived-schema-compatibility`, `photon-ads/ads-0007-no-polymorphic-expand`, `photon-ads/ads-0007-canonical-resource-annotated` |
-| [ADS-0008](./ads/0008-field-descriptions/index.md) | Parameter and Request Field Descriptions | Approved | `photon-ads/ads-0008-parameter-description`, `photon-ads/ads-0008-request-body-property-description` |
-| [ADS-0010](./ads/0010-error-reasons/index.md) | Error Reasons | Draft | `photon-ads/ads-0010-problem-reason`, `photon-ads/ads-0010-reason-shape` |
-| [ADS-0012](./ads/0012-api-surface-boundaries/index.md) | API-First Principle and HTTP Surface Boundaries | Approved | `photon-ads/ads-0012-no-internal-paths`, `photon-ads/ads-0012-surface-boundaries` |
+| Standard | Title | Rules |
+| --- | --- | --- |
+| [ADS-0001](./ads/0001-resource-identifiers/index.md) | Resource Identifiers and Path Parameter Naming | `photon-ads/ads-0001-resource-primary-id`, `photon-ads/ads-0001-path-param-naming`, `photon-ads/ads-0001-path-param-consistency` |
+| [ADS-0002](./ads/0002-top-level-json-response/index.md) | Top-Level JSON Response Structure | `photon-ads/ads-0002-top-level-json-object`, `photon-ads/ads-0002-no-single-resource-wrapper`, `photon-ads/ads-0002-flat-creation-secret` |
+| [ADS-0003](./ads/0003-idempotency-key/index.md) | Idempotency-Key | `photon-ads/ads-0003-idempotency-key-method`, `photon-ads/ads-0003-idempotency-key-optional`, `photon-ads/ads-0003-idempotency-key-name`, `photon-ads/ads-0003-idempotency-key-schema`, `photon-ads/ads-0003-idempotency-no-required-problem`, `photon-ads/ads-0003-idempotent-replayed-header`, `photon-ads/ads-0003-idempotency-problems` |
+| [ADS-0004](./ads/0004-long-running-operations/index.md) | Long-Running Operations | `photon-ads/ads-0004-operation-resource-shape`, `photon-ads/ads-0004-operation-status-invariants`, `photon-ads/ads-0004-accepted-operation-headers`, `photon-ads/ads-0004-operation-cancel-method` |
+| [ADS-0005](./ads/0005-standard-resource-methods/index.md) | Standard Resource Methods and Lifecycle | `photon-ads/ads-0005-addressable-resource-read`, `photon-ads/ads-0005-standard-http-methods`, `photon-ads/ads-0005-standard-status-codes`, `photon-ads/ads-0005-url-path-naming`, `photon-ads/ads-0005-patch-merge-semantics` |
+| [ADS-0006](./ads/0006-list-pagination/index.md) | List Pagination | `photon-ads/ads-0006-standard-pagination-params`, `photon-ads/ads-0006-page-size-bounds`, `photon-ads/ads-0006-pagination-response-shape` |
+| [ADS-0007](./ads/0007-resource-representation/index.md) | Resource Representation Consistency | `photon-ads/ads-0007-response-representation-consistency`, `photon-ads/ads-0007-collection-slice-subset`, `photon-ads/ads-0007-mutation-input-symmetry`, `photon-ads/ads-0007-resource-annotation-valid`, `photon-ads/ads-0007-derived-schema-compatibility`, `photon-ads/ads-0007-no-polymorphic-expand`, `photon-ads/ads-0007-canonical-resource-annotated` |
+| [ADS-0008](./ads/0008-field-descriptions/index.md) | Parameter and Request Field Descriptions | `photon-ads/ads-0008-parameter-description`, `photon-ads/ads-0008-request-body-property-description` |
+| [ADS-0010](./ads/0010-error-reasons/index.md) | Error Reasons | `photon-ads/ads-0010-problem-reason`, `photon-ads/ads-0010-reason-shape` |
+| [ADS-0012](./ads/0012-api-surface-boundaries/index.md) | API-First Principle and HTTP Surface Boundaries | `photon-ads/ads-0012-no-internal-paths`, `photon-ads/ads-0012-surface-boundaries` |
 
-### Status Lifecycle
-
-- **Draft**: Problem space identified; conventions are not yet settled.
-- **Reviewing**: Core direction is agreed, with open questions under review.
-- **Approved**: Binding default for new and redesigned Photon public HTTP APIs.
-- **Deprecated**: Superseded by a newer standard.
-
-Proposals are developed through collaborator pull requests in this repository, and only **Approved** standards are published to the developer docs.
+Proposals are developed in collaborator pull requests in this repository. Every standard merged to `main` is active as a binding default for new and redesigned Photon public HTTP APIs and is published to the developer docs.
 
 ## Feedback & Reporting Issues
 
@@ -134,7 +127,7 @@ npx redocly lint openapi.yaml --config redocly.yaml
 Use [`photon-api-design`](./skills/photon-api-design/SKILL.md) to design an endpoint or review an API change. Point your agent at that file, or install the `skills/photon-api-design` directory in your agent's skill search path.
 
 - **Design** — “Design the public API for publishing a report. Show the client request, response and retry behavior.”
-- **Review** — “Review the public endpoints in this pull request against the approved ADS and comparable existing APIs. Check the generated OpenAPI and the handlers.”
+- **Review** — “Review the public endpoints in this pull request against the Photon API Design Standards and comparable existing APIs. Check the generated OpenAPI and the handlers.”
 
 ## Repository Layout
 
@@ -206,14 +199,14 @@ Individual commands:
 
 ## Proposing a New Standard
 
-We do not accept external pull requests. To propose a new API Design Standard or suggest a change to an existing one, [open a GitHub issue](https://github.com/photon-hq/api-design-standards/issues/new) describing the problem, proposed contract rules, and motivating examples. Proposals are developed through collaborator pull requests in this repository, and only **Approved** standards are published to the developer docs.
+We do not accept external pull requests. To propose a new API Design Standard or suggest a change to an existing one, [open a GitHub issue](https://github.com/photon-hq/api-design-standards/issues/new) describing the problem, proposed contract rules, and motivating examples. Proposals are developed in collaborator pull requests in this repository, and every standard merged to `main` is active and published to the developer docs.
 
 ### Collaborator Authoring Checklist
 
-When implementing an approved proposal:
+When authoring a standard pull request:
 
 1. Create the next sequential folder under `ads/<num>-<slug>/`.
-2. Add `index.md` with YAML frontmatter (`title`, `sidebarTitle`, `description`, `ads`, `status`, `updated`), RFC 2119 normative guidance, concrete Good/Bad examples, and a Lint Rules table.
+2. Add `index.md` with YAML frontmatter (`title`, `sidebarTitle`, `description`, `ads`, `updated`), RFC 2119 normative guidance, concrete Good/Bad examples, and a Lint Rules table.
 3. Implement deterministic Redocly rules in `rules.ts`, register them in `src/catalog.ts` and `src/plugin.ts`, and cover valid, invalid, and edge cases in `rules.test.ts`.
 4. Ensure `pnpm check` passes cleanly, including `docs:export` parity checks and Mintlify MDX safety validation.
 

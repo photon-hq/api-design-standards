@@ -14,7 +14,7 @@ import {
 } from "../scripts/export-docs.js";
 import { ADS_STANDARDS } from "../src/catalog.js";
 import { createPhotonAdsPlugin } from "../src/plugin.js";
-import type { AdsStandardMetadata, AdsStatus } from "../src/types.js";
+import type { AdsStandardMetadata } from "../src/types.js";
 
 const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const FORBIDDEN_DOCS_PATTERNS = [
@@ -36,7 +36,7 @@ async function addFixtureStandard(
   rootDir: string,
   folder: string,
   ads: string,
-  status: AdsStatus,
+  extraFrontmatterLines: readonly string[] = [],
 ): Promise<AdsStandardMetadata> {
   const dir = resolve(rootDir, "ads", folder);
   await mkdir(dir, { recursive: true });
@@ -44,17 +44,16 @@ async function addFixtureStandard(
     resolve(dir, "index.md"),
     [
       "---",
-      `title: "ADS-${ads}: Example ${status} Standard"`,
+      `title: "ADS-${ads}: Example Standard"`,
       `sidebarTitle: "ADS-${ads} · Example"`,
-      `description: "Example ${status.toLowerCase()} standard for export filtering tests."`,
+      'description: "Example standard for docs-reference export tests."',
       `ads: "${ads}"`,
-      `status: "${status}"`,
+      ...extraFrontmatterLines,
       'updated: "2026-11-21"',
       "---",
       "",
-      `# ADS-${ads}: Example ${status} Standard`,
+      `# ADS-${ads}: Example Standard`,
       "",
-      `- **Status**: ${status}`,
       "- **Updated**: 2026-11-21",
       "",
       "## Normative Rules",
@@ -128,7 +127,7 @@ describe("docs-reference export", () => {
       expect(first.overview.body).not.toMatch(pattern);
     }
 
-    expect(first.standards).toHaveLength(9);
+    expect(first.standards).toHaveLength(10);
     expect(first.standards.map((standard) => standard.slug)).toEqual([
       "ads-0001",
       "ads-0002",
@@ -138,6 +137,7 @@ describe("docs-reference export", () => {
       "ads-0006",
       "ads-0007",
       "ads-0008",
+      "ads-0010",
       "ads-0012",
     ]);
     const ads0001 = first.standards[0];
@@ -150,7 +150,6 @@ describe("docs-reference export", () => {
     expect(ads0001?.description).toBe(
       "Consistent primary identifier fields, qualified foreign keys, and URL path parameter naming across Photon public HTTP APIs.",
     );
-    expect(ads0001?.status).toBe("Approved");
     expect(ads0001?.updated).toBe("2026-11-21");
     expect(ads0001?.rules).toEqual([
       {
@@ -190,7 +189,6 @@ describe("docs-reference export", () => {
     expect(ads0002?.description).toBe(
       "Flat top-level JSON objects for Photon public HTTP API responses, prohibiting bare arrays, single-resource wrapper envelopes, and split resource-and-secret creation wrappers.",
     );
-    expect(ads0002?.status).toBe("Approved");
     expect(ads0002?.updated).toBe("2026-11-22");
     expect(ads0002?.rules).toEqual([
       {
@@ -227,7 +225,6 @@ describe("docs-reference export", () => {
     expect(ads0003?.ads).toBe("0003");
     expect(ads0003?.folder).toBe("0003-idempotency-key");
     expect(ads0003?.title).toBe("ADS-0003: Idempotency-Key");
-    expect(ads0003?.status).toBe("Approved");
     expect(ads0003?.updated).toBe("2026-11-30");
     expect(ads0003?.rules).toHaveLength(7);
     expect(ads0003?.rules.every((rule) => rule.severity === "error")).toBe(true);
@@ -246,7 +243,6 @@ describe("docs-reference export", () => {
     expect(ads0004?.description).toBe(
       "Canonical flat Operation schema, status lifecycle invariants, structured nextAction contract, and HTTP polling and cancellation conventions for asynchronous Photon public HTTP APIs.",
     );
-    expect(ads0004?.status).toBe("Approved");
     expect(ads0004?.updated).toBe("2026-12-01");
     expect(ads0004?.rules).toEqual([
       {
@@ -292,7 +288,6 @@ describe("docs-reference export", () => {
     expect(ads0005?.description).toBe(
       "Standard HTTP methods, read symmetry for addressable resources, canonical success status codes, representation consistency, URL path naming, and RFC 7396 JSON Merge Patch semantics across Photon public HTTP APIs.",
     );
-    expect(ads0005?.status).toBe("Approved");
     expect(ads0005?.updated).toBe("2026-11-28");
     expect(ads0005?.rules).toEqual([
       {
@@ -353,7 +348,6 @@ describe("docs-reference export", () => {
     expect(ads0006?.description).toBe(
       "Forward opaque token pagination using pageSize, pageToken, and nextPageToken, strict bounds validation, end-of-list omission, deterministic ordering, and unified error contracts across Photon public HTTP APIs.",
     );
-    expect(ads0006?.status).toBe("Approved");
     expect(ads0006?.updated).toBe("2026-11-28");
     expect(ads0006?.rules).toEqual([
       {
@@ -394,7 +388,6 @@ describe("docs-reference export", () => {
     expect(ads0007?.folder).toBe("0007-resource-representation");
     expect(ads0007?.title).toBe("ADS-0007: Resource Representation Consistency");
     expect(ads0007?.sidebarTitle).toBe("ADS-0007 · Resource Representation");
-    expect(ads0007?.status).toBe("Approved");
     expect(ads0007?.updated).toBe("2026-12-01");
     expect(ads0007?.rules.map((rule) => rule.id)).toEqual([
       "photon-ads/ads-0007-response-representation-consistency",
@@ -431,7 +424,6 @@ describe("docs-reference export", () => {
     expect(ads0008?.description).toBe(
       "Every parameter and request-body field of a Photon public HTTP API has a description that tells a caller what the value means.",
     );
-    expect(ads0008?.status).toBe("Approved");
     expect(ads0008?.updated).toBe("2026-12-05");
     expect(ads0008?.rules).toEqual([
       {
@@ -460,14 +452,13 @@ describe("docs-reference export", () => {
       validateMintlifyMdxSafety("ads/0008-field-descriptions/index.md", ads0008?.body ?? ""),
     ).not.toThrow();
 
-    const ads0012 = first.standards[8];
+    const ads0012 = first.standards[9];
     expect(ads0012).toBeDefined();
     expect(ads0012?.ads).toBe("0012");
     expect(ads0012?.slug).toBe("ads-0012");
     expect(ads0012?.folder).toBe("0012-api-surface-boundaries");
     expect(ads0012?.title).toBe("ADS-0012: API-First Principle and HTTP Surface Boundaries");
     expect(ads0012?.sidebarTitle).toBe("ADS-0012 · API Surface Boundaries");
-    expect(ads0012?.status).toBe("Approved");
     expect(ads0012?.updated).toBe("2026-12-05");
     expect(ads0012?.rules).toEqual([
       {
@@ -496,7 +487,8 @@ describe("docs-reference export", () => {
     ).not.toThrow();
 
     for (const standard of first.standards) {
-      expect(standard.status).toBe("Approved");
+      expect("status" in standard).toBe(false);
+      expect(standard.body).not.toMatch(/^- \*\*Status\*\*:/m);
       for (const pattern of FORBIDDEN_DOCS_PATTERNS) {
         expect(standard.description).not.toMatch(pattern);
         expect(standard.body).not.toMatch(pattern);
@@ -504,9 +496,11 @@ describe("docs-reference export", () => {
     }
   });
 
-  it("validates the Draft ADS-0010 page and rules but leaves it out of the export", async () => {
+  it("exports the ADS-0010 page and rules", async () => {
     const exported = await buildDocsReference(REPO_ROOT);
-    expect(exported.standards.map((standard) => standard.slug)).not.toContain("ads-0010");
+    const exportedAds0010 = exported.standards.find((standard) => standard.slug === "ads-0010");
+    expect(exportedAds0010?.title).toBe("ADS-0010: Error Reasons");
+    expect(exportedAds0010?.body).not.toMatch(/^##\s+(?:Deterministic\s+)?Lint\s+Rules\b/im);
 
     const ads0010 = ADS_STANDARDS.find((standard) => standard.ads === "0010");
     expect(ads0010?.folder).toBe("0010-error-reasons");
@@ -521,7 +515,7 @@ describe("docs-reference export", () => {
     );
     expect(frontmatter?.title).toBe("ADS-0010: Error Reasons");
     expect(frontmatter?.sidebarTitle).toBe("ADS-0010 · Error Reasons");
-    expect(frontmatter?.status).toBe("Draft");
+    expect(frontmatter?.status).toBeUndefined();
     expect(frontmatter?.updated).toBe("2026-12-04");
     expect(body).toContain("## Normative Rules");
     expect(body).toContain("## Examples");
@@ -669,31 +663,14 @@ describe("docs-reference export", () => {
     );
   });
 
-  it("exports only Approved standards and excludes Draft, Reviewing, and Deprecated standards", async () => {
+  it("exports all registered standards unconditionally without emitting a status field", async () => {
     const fixtureRoot = await createTempRepoFixture();
     process.env.GITHUB_SHA = "a".repeat(40);
     try {
-      const draftMeta = await addFixtureStandard(
-        fixtureRoot,
-        "0097-draft-example",
-        "0097",
-        "Draft",
-      );
-      const reviewingMeta = await addFixtureStandard(
-        fixtureRoot,
-        "0098-reviewing-example",
-        "0098",
-        "Reviewing",
-      );
-      const deprecatedMeta = await addFixtureStandard(
-        fixtureRoot,
-        "0099-deprecated-example",
-        "0099",
-        "Deprecated",
-      );
+      const extraMeta = await addFixtureStandard(fixtureRoot, "0099-extra-example", "0099");
 
       const exported = await buildDocsReference(fixtureRoot, {
-        standardsCatalog: [...ADS_STANDARDS, draftMeta, reviewingMeta, deprecatedMeta],
+        standardsCatalog: [...ADS_STANDARDS, extraMeta],
         plugin: createPhotonAdsPlugin(),
       });
 
@@ -706,33 +683,36 @@ describe("docs-reference export", () => {
         "ads-0006",
         "ads-0007",
         "ads-0008",
+        "ads-0010",
         "ads-0012",
+        "ads-0099",
       ]);
-      expect(exported.standards.every((standard) => standard.status === "Approved")).toBe(true);
+      expect(exported.standards.every((standard) => !("status" in standard))).toBe(true);
     } finally {
       await rm(fixtureRoot, { recursive: true, force: true });
     }
   });
 
-  it("rejects export when no Approved standard exists", async () => {
-    const fixtureRoot = await createTempRepoFixture();
-    process.env.GITHUB_SHA = "b".repeat(40);
-    try {
-      for (const standard of ADS_STANDARDS) {
-        const indexPath = resolve(fixtureRoot, "ads", standard.folder, "index.md");
-        const original = await readFile(indexPath, "utf8");
-        await writeFile(
-          indexPath,
-          original.replace('status: "Approved"', 'status: "Draft"'),
-          "utf8",
-        );
-      }
+  it("rejects any standard whose frontmatter declares a status key", async () => {
+    for (const statusLine of ['status: "Draft"', 'status: "Approved"', "status:"]) {
+      const fixtureRoot = await createTempRepoFixture();
+      process.env.GITHUB_SHA = "b".repeat(40);
+      try {
+        const legacyMeta = await addFixtureStandard(fixtureRoot, "0098-legacy-status", "0098", [
+          statusLine,
+        ]);
 
-      await expect(buildDocsReference(fixtureRoot)).rejects.toThrow(
-        /At least one Approved ADS standard is required/,
-      );
-    } finally {
-      await rm(fixtureRoot, { recursive: true, force: true });
+        await expect(
+          buildDocsReference(fixtureRoot, {
+            standardsCatalog: [...ADS_STANDARDS, legacyMeta],
+            plugin: createPhotonAdsPlugin(),
+          }),
+        ).rejects.toThrow(
+          /ads\/0098-legacy-status\/index\.md: frontmatter must not declare "status"/,
+        );
+      } finally {
+        await rm(fixtureRoot, { recursive: true, force: true });
+      }
     }
   });
 
