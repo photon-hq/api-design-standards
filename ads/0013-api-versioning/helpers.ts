@@ -1,11 +1,14 @@
 import { HTTP_METHODS, type RuleIgnoreMatcher } from "../../src/ignore.js";
 import { isUndocumentedOperation, iterateRootPathItems } from "../../src/openapi-utils.js";
 import {
+  combineTypeConstraintAllOf,
   computeTypeConstraint,
   isRecord,
   MAX_OBJECT_VARIANTS,
   resolveRecordWithLocation,
   safeResolveSchema,
+  type TypeConstraint,
+  UNCONSTRAINED_TYPE_CONSTRAINT,
   type UnknownRecord,
 } from "../../src/schema-utils.js";
 import type { RedoclyLocation, RedoclyUserContext } from "../../src/types.js";
@@ -377,18 +380,21 @@ function intersectStringLiterals(
   fragments: readonly PropertySchemaFragment[],
   ctx: RedoclyUserContext,
 ): { readonly typeOk: boolean; readonly values: readonly string[] | null } {
-  let typeOk = true;
+  let combinedType: TypeConstraint = UNCONSTRAINED_TYPE_CONSTRAINT;
   const candidates: Set<string>[] = [];
 
   for (const fragment of fragments) {
+    combinedType = combineTypeConstraintAllOf(
+      combinedType,
+      computeTypeConstraint(fragment.schema, ctx.resolve, fragment.from),
+    );
     const res = collectEffectiveStringLiterals(fragment.schema, ctx, fragment.from);
-    if (!res.typeOk) {
-      typeOk = false;
-    }
     if (res.values !== null) {
       candidates.push(new Set(res.values));
     }
   }
+
+  const typeOk = combinedType.allowed.size === 1 && combinedType.allowed.has("string");
 
   if (candidates.length === 0) {
     return { typeOk, values: null };

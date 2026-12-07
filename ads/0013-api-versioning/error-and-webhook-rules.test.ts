@@ -263,7 +263,7 @@ describe("ADS-0013 error problem and webhook rules", () => {
       expect(findings).toHaveLength(3);
     });
 
-    it("preserves narrow webhook apiVersion constraints regardless of allOf branch order", async () => {
+    it("preserves narrow webhook apiVersion constraints regardless of allOf branch order or annotation-only fragments", async () => {
       const doc = validVersionedDoc({
         webhooks: {
           "message.received": {
@@ -285,6 +285,35 @@ describe("ADS-0013 error problem and webhook rules", () => {
                           type: "object",
                           properties: {
                             apiVersion: { type: "string" },
+                          },
+                        },
+                      ],
+                    },
+                  },
+                },
+              },
+              responses: { "200": { description: "Acknowledged." } },
+            },
+          },
+          "message.updated": {
+            post: {
+              operationId: "webhookMessageUpdated",
+              requestBody: {
+                required: true,
+                content: {
+                  "application/json": {
+                    schema: {
+                      allOf: [
+                        {
+                          type: "object",
+                          properties: {
+                            apiVersion: { description: "Event API version." },
+                          },
+                        },
+                        {
+                          type: "object",
+                          properties: {
+                            apiVersion: { type: "string", const: "2026-07-01" },
                           },
                         },
                       ],
