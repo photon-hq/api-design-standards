@@ -7,6 +7,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { stringify as stringifyYaml } from "yaml";
 import {
   ADS_0004_METADATA,
+  ASYNC_EVENT_NAME_RE,
+  ASYNC_EXTENSION,
   CANONICAL_OPERATION_STATUSES,
   extractOperationCancelParam,
   extractOperationItemParam,
@@ -15,6 +17,8 @@ import {
   isOperationSchemaName,
   isSensitiveCredentialKey,
   isSnakeCaseActionType,
+  isValidAsyncEventName,
+  validateAsyncExtension,
 } from "./rules.js";
 
 const REPO_ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
@@ -125,6 +129,16 @@ function baseOpenApi(overrides: {
     servers: [{ url: "https://api.example.com" }],
     paths: overrides.paths ?? {},
     ...(overrides.components ? { components: overrides.components } : {}),
+  };
+}
+
+function requiredPathParam(name: string): Record<string, unknown> {
+  return {
+    name,
+    in: "path",
+    required: true,
+    description: `Identifier ${name}.`,
+    schema: { type: "string" },
   };
 }
 
@@ -313,7 +327,7 @@ afterAll(async () => {
 });
 
 describe("ADS-0004 unit helpers", () => {
-  it("exports metadata with four error-level rules", () => {
+  it("exports metadata with five error-level rules", () => {
     expect(ADS_0004_METADATA.ads).toBe("0004");
     expect(ADS_0004_METADATA.slug).toBe("ads-0004");
     expect(ADS_0004_METADATA.folder).toBe("0004-long-running-operations");
@@ -321,9 +335,115 @@ describe("ADS-0004 unit helpers", () => {
       "photon-ads/ads-0004-operation-resource-shape",
       "photon-ads/ads-0004-operation-status-invariants",
       "photon-ads/ads-0004-accepted-operation-headers",
+      "photon-ads/ads-0004-accepted-location",
       "photon-ads/ads-0004-operation-cancel-method",
     ]);
     expect(ADS_0004_METADATA.rules.every((rule) => rule.severity === "error")).toBe(true);
+  });
+
+  it("validates x-photon-async extension shapes and dot-delimited event type names", () => {
+    expect(ASYNC_EXTENSION).toBe("x-photon-async");
+    expect(ASYNC_EVENT_NAME_RE).toBeInstanceOf(RegExp);
+
+    for (const good of [
+      "message.read",
+      "space.member.added",
+      "space.member.add_failed",
+      "platform.connection.status.changed",
+      "external-webhook.received",
+      "a.0",
+    ]) {
+      expect(isValidAsyncEventName(good), `expected ${good} to be valid`).toBe(true);
+    }
+
+    for (const bad of [
+      "",
+      "message",
+      ".message.read",
+      "message.read.",
+      "message..read",
+      "Message.read",
+      "message.Read",
+      "1message.read",
+      "_message.read",
+      "-message.read",
+      "message/read",
+      "message:read",
+      "message.read ",
+      " message.read",
+    ]) {
+      expect(isValidAsyncEventName(bad), `expected ${bad} to be invalid`).toBe(false);
+    }
+
+    expect(validateAsyncExtension({ outcome: "none" })).toEqual({
+      valid: true,
+      outcome: "none",
+    });
+    expect(
+      validateAsyncExtension({
+        outcome: "event",
+        events: ["space.member.added", "space.member.add_failed"],
+      }),
+    ).toEqual({
+      valid: true,
+      outcome: "event",
+      events: ["space.member.added", "space.member.add_failed"],
+    });
+
+    for (const nonObject of [null, undefined, "none", true, 42, []]) {
+      const res = validateAsyncExtension(nonObject);
+      expect(res.valid).toBe(false);
+    }
+
+    for (const badOutcome of [
+      {},
+      { outcome: "webhook" },
+      { outcome: "EVENT", events: ["message.read"] },
+      { outcome: "NONE" },
+      { outcome: 123 },
+    ]) {
+      const res = validateAsyncExtension(badOutcome);
+      expect(res.valid).toBe(false);
+    }
+
+    const noneWithEvents = validateAsyncExtension({ outcome: "none", events: [] });
+    expect(noneWithEvents.valid).toBe(false);
+    if (!noneWithEvents.valid) {
+      expect(noneWithEvents.errors.some((e) => e.includes('must not include "events"'))).toBe(true);
+    }
+
+    const noneWithExtra = validateAsyncExtension({ outcome: "none", extra: true });
+    expect(noneWithExtra.valid).toBe(false);
+    if (!noneWithExtra.valid) {
+      expect(noneWithExtra.errors.some((e) => e.includes('"extra"'))).toBe(true);
+    }
+
+    const eventMissingEvents = validateAsyncExtension({ outcome: "event" });
+    expect(eventMissingEvents.valid).toBe(false);
+
+    const eventEmptyEvents = validateAsyncExtension({ outcome: "event", events: [] });
+    expect(eventEmptyEvents.valid).toBe(false);
+
+    const eventStringEvents = validateAsyncExtension({
+      outcome: "event",
+      events: "message.read",
+    });
+    expect(eventStringEvents.valid).toBe(false);
+
+    const eventBadItems = validateAsyncExtension({
+      outcome: "event",
+      events: [123, "single", "Bad.Event", "message.read", "message.read"],
+      extra: "nope",
+    });
+    expect(eventBadItems.valid).toBe(false);
+    if (!eventBadItems.valid) {
+      expect(eventBadItems.errors.some((e) => e.includes('"extra"'))).toBe(true);
+      expect(eventBadItems.errors.some((e) => e.includes("must be strings"))).toBe(true);
+      expect(
+        eventBadItems.errors.some((e) => e.includes('"single"') && e.includes('"Bad.Event"')),
+      ).toBe(true);
+      expect(eventBadItems.errors.some((e) => e.includes("duplicate event type name"))).toBe(true);
+    }
   });
 
   it("validates canonical operation statuses and snake_case nextAction types", () => {
@@ -886,6 +1006,9 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
             responses: {
               "202": {
                 description: "Domain awaiting verification",
+                headers: {
+                  Location: { schema: { type: "string", format: "uri" } },
+                },
                 content: {
                   "application/json": {
                     schema: { $ref: "#/components/schemas/Domain" },
@@ -912,6 +1035,10 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
             responses: {
               "202": {
                 description: "Queued message",
+                "x-photon-async": {
+                  outcome: "event",
+                  events: ["message.sent", "message.failed"],
+                },
                 content: {
                   "application/json": {
                     schema: {
@@ -948,6 +1075,9 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
             responses: {
               "202": {
                 description: "Accepted",
+                "x-photon-async": {
+                  outcome: "none",
+                },
                 content: {
                   "application/json": {
                     schema: {
@@ -980,6 +1110,9 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
             responses: {
               "202": {
                 description: "Composite response",
+                headers: {
+                  Location: { schema: { type: "string", format: "uri" } },
+                },
                 content: {
                   "application/json": {
                     schema: {
@@ -2835,6 +2968,9 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
             responses: {
               "202": {
                 description: "Non-operation union ignored even past variant cap",
+                headers: {
+                  Location: { schema: { type: "string", format: "uri" } },
+                },
                 content: {
                   "application/json": {
                     schema: { oneOf: nonOpBranches },
@@ -3023,6 +3159,752 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
       msgsByRule("photon-ads/ads-0004-operation-resource-shape").some(
         (m) => m.includes("huge-errors") && m.includes('Operation "error" schema exceeds'),
       ),
+    ).toBe(true);
+  });
+
+  it("allows valid non-Operation 202 responses with Location or x-photon-async across inline, $ref responses, and $ref path items", async () => {
+    const doc = baseOpenApi({
+      paths: {
+        "/v1/projects/{projectId}/domains": {
+          parameters: [requiredPathParam("projectId")],
+          post: {
+            operationId: "createDomainLowerLocation",
+            summary: "Lifecycle-bearing resource with lowercase location header",
+            responses: {
+              "202": {
+                description: "Accepted",
+                headers: {
+                  location: { schema: { type: "string", format: "uri" } },
+                },
+              },
+              "400": { description: "Bad request" },
+            },
+          },
+        },
+        "/v1/projects/{projectId}/domains-ref-header": {
+          parameters: [requiredPathParam("projectId")],
+          post: {
+            operationId: "createDomainRefLocationHeader",
+            summary: "Lifecycle-bearing resource with $ref Location header",
+            responses: {
+              "202": {
+                description: "Accepted",
+                headers: {
+                  LOCATION: { $ref: "#/components/headers/LocationHeader" },
+                },
+              },
+              "400": { description: "Bad request" },
+            },
+          },
+        },
+        "/v1/projects/{projectId}/ref-location": {
+          parameters: [requiredPathParam("projectId")],
+          post: {
+            operationId: "startRefLocation",
+            summary: "202 using $ref response with Location header",
+            responses: {
+              "202": { $ref: "#/components/responses/AcceptedWithLocation" },
+              "400": { description: "Bad request" },
+            },
+          },
+        },
+        "/v1/projects/{projectId}/spaces/{spaceId}/members": {
+          parameters: [requiredPathParam("projectId"), requiredPathParam("spaceId")],
+          post: {
+            operationId: "addSpaceMember",
+            summary: "Fire-and-forget event-reported mutation",
+            responses: {
+              "x-responses-meta": { note: "ignored extension on responses object" },
+              "202": {
+                description: "Queued; outcome delivered by event",
+                "x-photon-async": {
+                  outcome: "event",
+                  events: [
+                    "space.member.added",
+                    "space.member.add_failed",
+                    "platform.connection.status.changed",
+                    "external-webhook.received",
+                  ],
+                },
+              },
+              "400": { description: "Bad request" },
+            },
+          },
+        },
+        "/v1/projects/{projectId}/typing": {
+          parameters: [requiredPathParam("projectId")],
+          post: {
+            operationId: "sendTyping",
+            summary: "Fire-and-forget no-outcome signal",
+            responses: {
+              "202": {
+                description: "Accepted",
+                "x-photon-async": {
+                  outcome: "none",
+                },
+              },
+              "400": { description: "Bad request" },
+            },
+          },
+        },
+        "/v1/projects/{projectId}/ref-async": {
+          parameters: [requiredPathParam("projectId")],
+          post: {
+            operationId: "startRefAsync",
+            summary: "202 using chained $ref response with x-photon-async",
+            responses: {
+              "202": { $ref: "#/components/responses/ChainedAcceptedAsync" },
+              "400": { description: "Bad request" },
+            },
+          },
+        },
+        "/v1/projects/{projectId}/ref-sibling-async": {
+          parameters: [requiredPathParam("projectId")],
+          post: {
+            operationId: "startRefSiblingAsync",
+            summary: "202 using $ref response with OpenAPI 3.1 sibling x-photon-async",
+            responses: {
+              "202": {
+                $ref: "#/components/responses/BareAccepted",
+                "x-photon-async": {
+                  outcome: "event",
+                  events: ["message.read"],
+                },
+              },
+              "400": { description: "Bad request" },
+            },
+          },
+        },
+        "/v1/projects/{projectId}/ref-path-async": {
+          $ref: "#/components/pathItems/AsyncActionPath",
+        },
+      },
+      components: {
+        headers: {
+          LocationHeader: {
+            description: "Poll URL",
+            schema: { type: "string", format: "uri" },
+          },
+        },
+        responses: {
+          AcceptedWithLocation: {
+            description: "Accepted with Location",
+            headers: {
+              Location: { schema: { type: "string", format: "uri" } },
+            },
+          },
+          AcceptedAsyncNone: {
+            description: "Accepted fire-and-forget",
+            "x-photon-async": { outcome: "none" },
+          },
+          ChainedAcceptedAsync: {
+            $ref: "#/components/responses/AcceptedAsyncNone",
+          },
+          BareAccepted: {
+            description: "Accepted",
+          },
+        },
+        pathItems: {
+          AsyncActionPath: {
+            parameters: [requiredPathParam("projectId")],
+            post: {
+              operationId: "triggerRefPathAsync",
+              summary: "Fire-and-forget via $ref path item",
+              responses: {
+                "202": {
+                  description: "Accepted",
+                  "x-photon-async": { outcome: "none" },
+                },
+                "400": { description: "Bad request" },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    const { report } = await lintOpenApi(doc);
+    expect(ads0004Problems(report)).toEqual([]);
+  });
+
+  it("enforces ads-0004-accepted-location for missing declarations, mutual exclusivity, invalid x-photon-async, Operation 202 placement, and non-202 placement", async () => {
+    const doc = baseOpenApi({
+      paths: {
+        "/v1/projects/{projectId}/missing-bodyless": {
+          parameters: [requiredPathParam("projectId")],
+          post: {
+            operationId: "missingBodyless202",
+            responses: {
+              "202": { description: "Missing Location and x-photon-async" },
+            },
+          },
+        },
+        "/v1/projects/{projectId}/missing-json": {
+          parameters: [requiredPathParam("projectId")],
+          post: {
+            operationId: "missingJson202",
+            responses: {
+              "202": {
+                description: "Non-operation JSON without Location or x-photon-async",
+                content: {
+                  "application/json": {
+                    schema: {
+                      type: "object",
+                      properties: { queued: { type: "boolean" } },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        "/v1/projects/{projectId}/missing-ref-response": {
+          parameters: [requiredPathParam("projectId")],
+          post: {
+            operationId: "missingRefResponse202",
+            responses: {
+              "202": { $ref: "#/components/responses/BareAccepted" },
+            },
+          },
+        },
+        "/v1/projects/{projectId}/missing-ref-path": {
+          $ref: "#/components/pathItems/MissingLocationPath",
+        },
+        "/v1/projects/{projectId}/both-inline": {
+          parameters: [requiredPathParam("projectId")],
+          post: {
+            operationId: "bothLocationAndAsyncInline",
+            responses: {
+              "202": {
+                description: "Has both Location and x-photon-async",
+                headers: {
+                  location: { schema: { type: "string", format: "uri" } },
+                },
+                "x-photon-async": { outcome: "none" },
+              },
+            },
+          },
+        },
+        "/v1/projects/{projectId}/both-ref-and-sibling": {
+          parameters: [requiredPathParam("projectId")],
+          post: {
+            operationId: "bothRefLocationAndSiblingAsync",
+            responses: {
+              "202": {
+                $ref: "#/components/responses/AcceptedWithLocation",
+                "x-photon-async": {
+                  outcome: "event",
+                  events: ["message.read"],
+                },
+              },
+            },
+          },
+        },
+        "/v1/projects/{projectId}/both-sibling-header-and-ref-async": {
+          parameters: [requiredPathParam("projectId")],
+          post: {
+            operationId: "bothSiblingHeaderAndRefAsync",
+            responses: {
+              "202": {
+                $ref: "#/components/responses/AcceptedAsyncNone",
+                headers: {
+                  Location: { schema: { type: "string", format: "uri" } },
+                },
+              },
+            },
+          },
+        },
+        "/v1/projects/{projectId}/invalid-none-with-events": {
+          parameters: [requiredPathParam("projectId")],
+          post: {
+            operationId: "invalidNoneWithEvents",
+            responses: {
+              "202": {
+                description: "Invalid outcome none with events",
+                "x-photon-async": {
+                  outcome: "none",
+                  events: ["message.read"],
+                },
+              },
+            },
+          },
+        },
+        "/v1/projects/{projectId}/invalid-event-empty": {
+          parameters: [requiredPathParam("projectId")],
+          post: {
+            operationId: "invalidEventEmpty",
+            responses: {
+              "202": {
+                description: "Invalid outcome event with empty events",
+                "x-photon-async": {
+                  outcome: "event",
+                  events: [],
+                },
+              },
+            },
+          },
+        },
+        "/v1/projects/{projectId}/invalid-event-regex-and-dup": {
+          parameters: [requiredPathParam("projectId")],
+          post: {
+            operationId: "invalidEventRegexAndDup",
+            responses: {
+              "202": {
+                description: "Invalid event regex, duplicate, extra key",
+                "x-photon-async": {
+                  outcome: "event",
+                  events: ["SingleWord", "message.read", "message.read"],
+                  extraKey: true,
+                },
+              },
+            },
+          },
+        },
+        "/v1/projects/{projectId}/invalid-ref-async": {
+          parameters: [requiredPathParam("projectId")],
+          post: {
+            operationId: "invalidRefAsync",
+            responses: {
+              "202": {
+                $ref: "#/components/responses/InvalidAsyncResponse",
+              },
+            },
+          },
+        },
+        "/v1/projects/{projectId}/invalid-raw-sibling-over-valid-ref": {
+          parameters: [requiredPathParam("projectId")],
+          post: {
+            operationId: "invalidRawSiblingOverValidRef",
+            responses: {
+              "202": {
+                $ref: "#/components/responses/AcceptedAsyncNone",
+                "x-photon-async": { outcome: "bogus" },
+              },
+            },
+          },
+        },
+        "/v1/projects/{projectId}/valid-raw-sibling-over-invalid-ref": {
+          parameters: [requiredPathParam("projectId")],
+          post: {
+            operationId: "validRawSiblingOverInvalidRef",
+            responses: {
+              "202": {
+                $ref: "#/components/responses/InvalidAsyncResponse",
+                "x-photon-async": { outcome: "none" },
+              },
+            },
+          },
+        },
+        "/v1/projects/{projectId}/op-ref-response-with-async": {
+          parameters: [requiredPathParam("projectId")],
+          post: {
+            operationId: "startOpRefResponseWithAsync",
+            responses: {
+              "202": {
+                $ref: "#/components/responses/AcceptedOpWithAsync",
+              },
+            },
+          },
+        },
+        "/v1/projects/{projectId}/op-missing-location-only": {
+          parameters: [requiredPathParam("projectId")],
+          post: {
+            operationId: "startOpMissingLocationOnly",
+            responses: {
+              "202": {
+                description: "Operation 202 missing Location without x-photon-async",
+                content: {
+                  "application/json": {
+                    schema: { $ref: "#/components/schemas/PlanChangeOperation" },
+                  },
+                },
+              },
+            },
+          },
+        },
+        "/v1/projects/{projectId}/op-with-location-and-async": {
+          parameters: [requiredPathParam("projectId")],
+          post: {
+            operationId: "startOpWithLocationAndAsync",
+            responses: {
+              "202": {
+                description: "Operation 202 declaring x-photon-async alongside Location",
+                headers: {
+                  Location: { schema: { type: "string", format: "uri" } },
+                },
+                "x-photon-async": { outcome: "none" },
+                content: {
+                  "application/json": {
+                    schema: { $ref: "#/components/schemas/PlanChangeOperation" },
+                  },
+                },
+              },
+            },
+          },
+        },
+        "/v1/projects/{projectId}/op-no-location-with-async": {
+          parameters: [requiredPathParam("projectId")],
+          post: {
+            operationId: "startOpNoLocationWithAsync",
+            responses: {
+              "202": {
+                description: "Operation 202 missing Location and declaring x-photon-async",
+                "x-photon-async": {
+                  outcome: "event",
+                  events: ["plan.changed"],
+                },
+                content: {
+                  "application/json": {
+                    schema: { $ref: "#/components/schemas/PlanChangeOperation" },
+                  },
+                },
+              },
+            },
+          },
+        },
+        "/v1/projects/{projectId}/non-202-async": {
+          parameters: [requiredPathParam("projectId")],
+          get: {
+            operationId: "getWithAsyncOn200",
+            responses: {
+              "200": {
+                description: "200 with x-photon-async",
+                "x-photon-async": { outcome: "none" },
+              },
+              "400": {
+                description: "400 with x-photon-async",
+                "x-photon-async": { outcome: "none" },
+              },
+            },
+          },
+          post: {
+            operationId: "postWithAsyncOn201",
+            responses: {
+              "201": {
+                $ref: "#/components/responses/AcceptedAsyncNone",
+              },
+            },
+          },
+          delete: {
+            operationId: "deleteWithAsyncOn204",
+            responses: {
+              "204": {
+                description: "204 with x-photon-async",
+                "x-photon-async": { outcome: "none" },
+              },
+              "2XX": {
+                description: "2XX wildcard with x-photon-async",
+                "x-photon-async": { outcome: "none" },
+              },
+              default: {
+                description: "default response with x-photon-async",
+                "x-photon-async": { outcome: "none" },
+              },
+            },
+          },
+        },
+      },
+      components: {
+        schemas: {
+          ...canonicalValidOperationComponents(),
+          ProblemDetails: problemDetailsSchema(),
+        },
+        responses: {
+          BareAccepted: {
+            description: "Bare accepted response",
+          },
+          AcceptedWithLocation: {
+            description: "Accepted with Location",
+            headers: {
+              Location: { schema: { type: "string", format: "uri" } },
+            },
+          },
+          AcceptedAsyncNone: {
+            description: "Accepted fire-and-forget",
+            "x-photon-async": { outcome: "none" },
+          },
+          InvalidAsyncResponse: {
+            description: "Malformed x-photon-async",
+            "x-photon-async": "none",
+          },
+          AcceptedOpWithAsync: {
+            description: "Operation 202 $ref response erroneously carrying x-photon-async",
+            headers: {
+              Location: { schema: { type: "string", format: "uri" } },
+            },
+            "x-photon-async": { outcome: "none" },
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/PlanChangeOperation" },
+              },
+            },
+          },
+        },
+        pathItems: {
+          MissingLocationPath: {
+            parameters: [requiredPathParam("projectId")],
+            post: {
+              operationId: "postMissingOnRefPath",
+              responses: {
+                "202": { description: "Missing Location and x-photon-async" },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    const { exitCode, report } = await lintOpenApi(doc);
+    expect(exitCode).toBe(1);
+
+    const problems = ads0004Problems(report);
+    const acceptedLocMsgs = problems
+      .filter((p) => p.ruleId === "photon-ads/ads-0004-accepted-location")
+      .map((p) => p.message);
+    const acceptedOpHdrMsgs = problems
+      .filter((p) => p.ruleId === "photon-ads/ads-0004-accepted-operation-headers")
+      .map((p) => p.message);
+
+    // Missing both Location and x-photon-async
+    for (const pathPart of [
+      "missing-bodyless",
+      "missing-json",
+      "missing-ref-response",
+      "missing-ref-path",
+    ]) {
+      expect(
+        acceptedLocMsgs.some(
+          (m) => m.includes(pathPart) && m.includes('either a "Location" header'),
+        ),
+        `expected missing declaration diagnostic for ${pathPart}`,
+      ).toBe(true);
+    }
+
+    // Mutual exclusivity: Location + x-photon-async
+    for (const pathPart of [
+      "both-inline",
+      "both-ref-and-sibling",
+      "both-sibling-header-and-ref-async",
+    ]) {
+      expect(
+        acceptedLocMsgs.some(
+          (m) => m.includes(pathPart) && m.includes('must not declare both a "Location" header'),
+        ),
+        `expected mutual-exclusivity diagnostic for ${pathPart}`,
+      ).toBe(true);
+    }
+
+    // Invalid x-photon-async shapes (inline, $ref, raw sibling)
+    expect(
+      acceptedLocMsgs.some(
+        (m) =>
+          m.includes("invalid-none-with-events") &&
+          m.includes('must not include "events" when "outcome" is "none"'),
+      ),
+    ).toBe(true);
+    expect(
+      acceptedLocMsgs.some(
+        (m) =>
+          m.includes("invalid-event-empty") &&
+          m.includes('must declare a non-empty "events" array'),
+      ),
+    ).toBe(true);
+    expect(
+      acceptedLocMsgs.some(
+        (m) => m.includes("invalid-event-regex-and-dup") && m.includes('"SingleWord"'),
+      ),
+    ).toBe(true);
+    expect(
+      acceptedLocMsgs.some(
+        (m) => m.includes("invalid-event-regex-and-dup") && m.includes("duplicate event type name"),
+      ),
+    ).toBe(true);
+    expect(
+      acceptedLocMsgs.some(
+        (m) => m.includes("invalid-event-regex-and-dup") && m.includes('"extraKey"'),
+      ),
+    ).toBe(true);
+    expect(
+      acceptedLocMsgs.some(
+        (m) => m.includes("invalid-ref-async") && m.includes("must be an object"),
+      ),
+    ).toBe(true);
+    expect(
+      acceptedLocMsgs.some(
+        (m) =>
+          m.includes("invalid-raw-sibling-over-valid-ref") &&
+          m.includes('"outcome" must be "event" or "none"'),
+      ),
+    ).toBe(true);
+    expect(
+      acceptedLocMsgs.some(
+        (m) => m.includes("valid-raw-sibling-over-invalid-ref") && m.includes("must be an object"),
+      ),
+    ).toBe(true);
+    expect(
+      acceptedLocMsgs.some(
+        (m) =>
+          m.includes("op-ref-response-with-async") &&
+          m.includes('Operation 202 Accepted response must not declare "x-photon-async"'),
+      ),
+    ).toBe(true);
+
+    // Operation 202: missing Location reported ONLY once (by accepted-operation-headers),
+    // while x-photon-async on Operation 202 is STILL flagged by accepted-location
+    expect(acceptedOpHdrMsgs.some((m) => m.includes("op-missing-location-only"))).toBe(true);
+    expect(acceptedLocMsgs.some((m) => m.includes("op-missing-location-only"))).toBe(false);
+
+    expect(
+      acceptedLocMsgs.some(
+        (m) =>
+          m.includes("op-with-location-and-async") &&
+          m.includes('Operation 202 Accepted response must not declare "x-photon-async"'),
+      ),
+    ).toBe(true);
+    expect(acceptedOpHdrMsgs.some((m) => m.includes("op-with-location-and-async"))).toBe(false);
+
+    expect(acceptedOpHdrMsgs.some((m) => m.includes("op-no-location-with-async"))).toBe(true);
+    const opNoLocWithAsyncLocMsgs = acceptedLocMsgs.filter((m) =>
+      m.includes("op-no-location-with-async"),
+    );
+    expect(opNoLocWithAsyncLocMsgs).toHaveLength(1);
+    expect(opNoLocWithAsyncLocMsgs[0]).toContain(
+      'Operation 202 Accepted response must not declare "x-photon-async"',
+    );
+
+    // Non-202 responses with x-photon-async
+    for (const marker of ["(200)", "(400)", "(201)", "(204)", "(2XX)", "(default)"]) {
+      expect(
+        acceptedLocMsgs.some(
+          (m) =>
+            m.includes("non-202-async") &&
+            m.includes(marker) &&
+            m.includes("only allowed on non-Operation 202 Accepted responses"),
+        ),
+        `expected non-202 diagnostic for ${marker}`,
+      ).toBe(true);
+    }
+  });
+
+  it("supports path and method ignore entries on ads-0004-accepted-location and skips ADS-0012 synthetic internal stubs", async () => {
+    const doc = baseOpenApi({
+      paths: {
+        "/v1/projects/{projectId}/legacy-accepted": {
+          parameters: [requiredPathParam("projectId")],
+          post: {
+            operationId: "legacyAcceptedPost",
+            responses: {
+              "202": { description: "Ignored by path + method" },
+            },
+          },
+          put: {
+            operationId: "legacyAcceptedPut",
+            responses: {
+              "202": { description: "Not ignored — different method" },
+            },
+          },
+        },
+        "/v1/projects/{projectId}/legacy-path-only": {
+          parameters: [requiredPathParam("projectId")],
+          post: {
+            operationId: "legacyPathOnlyPost",
+            responses: {
+              "202": { description: "Ignored by path-only entry" },
+            },
+          },
+        },
+        "/v1/internal/callbacks/provider": {
+          post: {
+            operationId: "syntheticInternalWebhook",
+            "x-photon-documented": false,
+            responses: {
+              "202": { description: "Synthetic stub missing Location and x-photon-async" },
+              "200": {
+                description: "Synthetic stub with x-photon-async on 200",
+                "x-photon-async": { outcome: "none" },
+              },
+            },
+          },
+        },
+        "/v1/internal/callbacks/mixed": {
+          post: {
+            operationId: "syntheticInternalMixedPost",
+            "x-photon-documented": false,
+            responses: {
+              "202": { description: "Synthetic stub skipped" },
+            },
+          },
+          put: {
+            operationId: "documentedInternalMixedPut",
+            responses: {
+              "202": { description: "Documented operation still checked" },
+            },
+          },
+        },
+        "/v1/projects/{projectId}/public-undocumented": {
+          parameters: [requiredPathParam("projectId")],
+          post: {
+            operationId: "publicWithUndocumentedFlag",
+            "x-photon-documented": false,
+            responses: {
+              "202": { description: "Public path is NOT a synthetic internal stub" },
+            },
+          },
+        },
+      },
+    });
+
+    const configPath = await writeRedoclyConfig({
+      "photon-ads/ads-0012-no-internal-paths": {
+        severity: "error",
+        allowUndocumentedInternal: true,
+      },
+      "photon-ads/ads-0004-accepted-location": {
+        severity: "error",
+        ignore: [
+          {
+            path: "/v1/projects/{projectId}/legacy-accepted",
+            method: "post",
+            reason: "Legacy accepted response pending migration",
+          },
+          {
+            path: "/v1/projects/{projectId}/legacy-path-only",
+            reason: "Legacy path pending migration",
+          },
+        ],
+      },
+    });
+
+    const { exitCode, report } = await lintOpenApi(doc, configPath);
+    expect(exitCode).toBe(1);
+
+    const acceptedLocMsgs = ads0004Problems(report)
+      .filter((p) => p.ruleId === "photon-ads/ads-0004-accepted-location")
+      .map((p) => p.message);
+
+    // Ignored entries produce no diagnostics
+    expect(
+      acceptedLocMsgs.some((m) => m.includes('POST "/v1/projects/{projectId}/legacy-accepted"')),
+    ).toBe(false);
+    expect(acceptedLocMsgs.some((m) => m.includes("legacy-path-only"))).toBe(false);
+
+    // Non-ignored method on same path still reports
+    expect(
+      acceptedLocMsgs.some((m) => m.includes('PUT "/v1/projects/{projectId}/legacy-accepted"')),
+    ).toBe(true);
+
+    // ADS-0012 synthetic internal stubs are skipped cleanly
+    expect(acceptedLocMsgs.some((m) => m.includes("/v1/internal/callbacks/provider"))).toBe(false);
+    expect(acceptedLocMsgs.some((m) => m.includes('POST "/v1/internal/callbacks/mixed"'))).toBe(
+      false,
+    );
+
+    // Non-synthetic operations are still checked
+    expect(acceptedLocMsgs.some((m) => m.includes('PUT "/v1/internal/callbacks/mixed"'))).toBe(
+      true,
+    );
+    expect(
+      acceptedLocMsgs.some((m) => m.includes("/v1/projects/{projectId}/public-undocumented")),
     ).toBe(true);
   });
 });

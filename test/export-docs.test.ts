@@ -242,7 +242,7 @@ describe("docs-reference export", () => {
     expect(ads0004?.description).toBe(
       "Canonical flat Operation schema, status lifecycle invariants, structured nextAction contract, and HTTP polling and cancellation conventions for asynchronous Photon public HTTP APIs.",
     );
-    expect(ads0004?.updated).toBe("2026-12-01");
+    expect(ads0004?.updated).toBe("2026-12-07");
     expect(ads0004?.rules).toEqual([
       {
         id: "photon-ads/ads-0004-operation-resource-shape",
@@ -263,6 +263,12 @@ describe("docs-reference export", () => {
           "Every 202 Accepted response returning an Operation resource must declare a Location response header pointing to the poll URL.",
       },
       {
+        id: "photon-ads/ads-0004-accepted-location",
+        severity: "error",
+        summary:
+          "Every non-Operation 202 Accepted response must declare either a Location response header or a valid x-photon-async extension (mutually exclusive), and x-photon-async must not appear on Operation 202 or non-202 responses.",
+      },
+      {
         id: "photon-ads/ads-0004-operation-cancel-method",
         severity: "error",
         summary:
@@ -271,6 +277,8 @@ describe("docs-reference export", () => {
     ]);
     expect(ads0004?.body).not.toMatch(/^---/);
     expect(ads0004?.body).not.toMatch(/^#\s+/);
+    expect(ads0004?.body).toContain("## References");
+    expect(ads0004?.body).toContain("x-photon-async");
     expect(ads0004?.body).toContain("## Normative Rules");
     expect(ads0004?.body).toContain("## Examples");
     expect(ads0004?.body).toContain("## Changelog");
