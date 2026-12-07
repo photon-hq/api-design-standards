@@ -3,14 +3,12 @@ title: "ADS-0009: Operation Behavior Marks"
 sidebarTitle: "ADS-0009 · Operation Behavior"
 description: "Every operation declares x-photon-behavior with readOnly, destructive, idempotent and openWorld, which map one to one to MCP tool annotations, so clients know how careful to be."
 ads: "0009"
-status: "Approved"
-updated: "2026-12-08"
+updated: "2026-12-04"
 ---
 
 # ADS-0009: Operation Behavior Marks
 
-- **Status**: Approved
-- **Updated**: 2026-12-08
+- **Updated**: 2026-12-04
 
 Clients read the behavior marks of an operation to decide how careful to be. A CLI decides whether to ask a person to confirm before it runs the operation. A client decides whether to retry it automatically. The MCP server decides which tool annotations to publish. A mark that calls an operation safer than it is removes a confirmation, so every operation declares its marks, and every value is checked. This standard defines the `x-photon-behavior` OpenAPI extension, what each mark means, and how the marks are checked. It is part of Photon API Design Standards and uses the keywords **MUST**, **MUST NOT**, **SHOULD**, and **MAY** as described in RFC 2119.
 
@@ -252,5 +250,4 @@ Rules 2, 3, and 6 describe meaning that an OpenAPI document cannot show, so lint
 
 ## Changelog
 
-- **2026-12-08**: Approved as `ADS-0009`.
 - **2026-12-04**: Drafted as `ADS-0009`.
