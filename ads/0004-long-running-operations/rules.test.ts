@@ -1040,7 +1040,7 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
     expect(exitCode).toBe(0);
   });
 
-  it("does not fingerprint canonical non-Operation resources as Operations, but still fingerprints unannotated branches and annotated Operations", async () => {
+  it("does not fingerprint canonical non-Operation resources as Operations, but still detects unannotated branches, annotated Operations, wrappers, and external Operations", async () => {
     const pathParam = (name: string) => ({
       name,
       in: "path",
@@ -1053,6 +1053,17 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
       headers: { Location: { schema: { type: "string", format: "uri" } } },
       content: { "application/json": { schema } },
     });
+    const operationShaped = {
+      type: "object",
+      "x-photon-resource": { type: "projects.operation" },
+      required: ["id", "status", "submittedAt"],
+      properties: {
+        id: { type: "string" },
+        status: { type: "string", enum: ["queued", "done"] },
+        submittedAt: { type: "string", format: "date-time" },
+      },
+    };
+    const externalFile = "ads-0004-external-operation.yaml";
     const lifecycleFields = {
       status: { type: "string", enum: ["pending_verification", "verified", "failed"] },
       submittedAt: { type: "string", format: "date-time" },
@@ -1127,6 +1138,26 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
             },
           },
         },
+        "/v1/projects/{projectId}/jobs": {
+          parameters: [pathParam("projectId")],
+          post: {
+            operationId: "startJob",
+            summary: "Annotated resource that is only an operation wrapper",
+            responses: {
+              "202": accepted({ $ref: "#/components/schemas/Job" }),
+            },
+          },
+        },
+        "/v1/projects/{projectId}/reports": {
+          parameters: [pathParam("projectId")],
+          post: {
+            operationId: "startReport",
+            summary: "External Operation sharing a name with a local canonical resource",
+            responses: {
+              "202": accepted({ $ref: `./${externalFile}#/components/schemas/Report` }),
+            },
+          },
+        },
       },
       components: {
         schemas: {
@@ -1183,19 +1214,33 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
               submittedAt: { type: "string", format: "date-time" },
             },
           },
-          Build: {
+          Build: operationShaped,
+          Job: {
             type: "object",
-            "x-photon-resource": { type: "projects.operation" },
-            required: ["id", "status", "submittedAt"],
+            "x-photon-resource": { type: "projects.job" },
+            required: ["operation"],
             properties: {
-              id: { type: "string" },
-              status: { type: "string", enum: ["queued", "done"] },
-              submittedAt: { type: "string", format: "date-time" },
+              operation: {
+                type: "object",
+                required: ["id", "status"],
+                properties: { id: { type: "string" }, status: { type: "string" } },
+              },
             },
+          },
+          Report: {
+            type: "object",
+            "x-photon-resource": { type: "projects.report" },
+            required: ["id"],
+            properties: { id: { type: "string" } },
           },
         },
       },
     });
+    await writeFile(
+      join(tempDir, externalFile),
+      stringifyYaml({ components: { schemas: { Report: operationShaped } } }),
+      "utf8",
+    );
 
     const { report } = await lintOpenApi(doc);
     const flaggedPaths = new Set(
@@ -1204,6 +1249,8 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
     expect([...flaggedPaths].sort()).toEqual([
       "/v1/projects/{projectId}/builds",
       "/v1/projects/{projectId}/imports",
+      "/v1/projects/{projectId}/jobs",
+      "/v1/projects/{projectId}/reports",
     ]);
   });
 

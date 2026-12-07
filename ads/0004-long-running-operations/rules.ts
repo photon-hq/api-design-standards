@@ -675,28 +675,36 @@ function collectFlattenedObjectVariants(
   schema: unknown,
   resolve: ResolverFn,
   baseLocation?: RedoclyLocation,
-  isFingerprintExempt: (variant: FlattenedObjectVariant) => boolean = () => false,
+  fromOverride?: string,
 ): {
   readonly variants: readonly FlattenedObjectVariant[];
   readonly truncated: boolean;
+  readonly sawOperationWrapper: boolean;
   readonly sawOperationFingerprint: boolean;
 } {
+  let sawOperationWrapper = false;
   let sawOperationFingerprint = false;
-  const result = collectBaseFlattenedObjectVariants(schema, resolve, baseLocation, {
-    ...ADS_0004_VARIANT_OPTIONS,
-    onTruncatedVariant: (variant, res) => {
-      if (
-        !sawOperationFingerprint &&
-        !isFingerprintExempt(variant) &&
-        hasOperationStructuralFingerprint([variant], res)
-      ) {
-        sawOperationFingerprint = true;
-      }
+  const result = collectBaseFlattenedObjectVariants(
+    schema,
+    resolve,
+    baseLocation,
+    {
+      ...ADS_0004_VARIANT_OPTIONS,
+      onTruncatedVariant: (variant, res) => {
+        if (!sawOperationWrapper && hasOperationWrapper([variant], res)) {
+          sawOperationWrapper = true;
+        }
+        if (!sawOperationFingerprint && hasOperationStructuralFingerprint([variant])) {
+          sawOperationFingerprint = true;
+        }
+      },
     },
-  });
+    fromOverride,
+  );
   return {
     variants: result.variants,
     truncated: result.truncated,
+    sawOperationWrapper,
     sawOperationFingerprint,
   };
 }
@@ -790,28 +798,93 @@ function schemaHasOperationComponentName(
   );
 }
 
+function resolveRefTarget(
+  schema: unknown,
+  resolve: ResolverFn,
+  from: string | undefined,
+): SchemaFragment {
+  let node = schema;
+  let nodeFrom = from;
+  const seen = new Set<unknown>();
+  while (isRecord(node) && typeof node.$ref === "string" && !seen.has(node)) {
+    seen.add(node);
+    const resolved = safeResolveSchema(resolve, node, nodeFrom);
+    if (!resolved) {
+      break;
+    }
+    node = resolved.node;
+    nodeFrom = resolved.location?.source?.absoluteRef ?? nodeFrom;
+  }
+  return { node, ...(nodeFrom !== undefined ? { from: nodeFrom } : {}) };
+}
+
 /**
- * Names the component schemas annotated as a canonical resource other than an
- * Operation (ADS-0007 §6), such as `projects.domain`. A `202` that returns
- * one is a lifecycle-bearing resource, so its lifecycle fields are not an
- * Operation structural fingerprint.
+ * A schema annotated as a canonical resource other than an Operation
+ * (ADS-0007 §6), such as `projects.domain`. A `202` that returns one is a
+ * lifecycle-bearing resource, so its lifecycle fields are not an Operation
+ * structural fingerprint.
  */
-function collectCanonicalNonOperationSchemaNames(root: UnknownRecord): ReadonlySet<string> {
-  const names = new Set<string>();
-  const schemas = isRecord(root.components) ? root.components.schemas : undefined;
-  if (!isRecord(schemas)) {
-    return names;
+function isCanonicalNonOperationResource(node: unknown): boolean {
+  const annotation = isRecord(node) ? node[PHOTON_RESOURCE_EXTENSION] : undefined;
+  return (
+    isRecord(annotation) &&
+    typeof annotation.type === "string" &&
+    annotation.type.split(".").at(-1) !== OPERATION_RESOURCE_ENTITY
+  );
+}
+
+/**
+ * The parts of a `202` schema the structural fingerprint applies to: none
+ * when the schema resolves to a canonical non-Operation resource, the direct
+ * `oneOf`/`anyOf` branches that don't when some branches do, and otherwise
+ * `null`, meaning the whole schema.
+ */
+function structuralFingerprintFragments(
+  schema: unknown,
+  resolve: ResolverFn,
+  from: string | undefined,
+): readonly SchemaFragment[] | null {
+  const target = resolveRefTarget(schema, resolve, from);
+  if (isCanonicalNonOperationResource(target.node)) {
+    return [];
   }
-  for (const [name, schema] of Object.entries(schemas)) {
-    const annotation = isRecord(schema) ? schema[PHOTON_RESOURCE_EXTENSION] : undefined;
-    if (!isRecord(annotation) || typeof annotation.type !== "string") {
-      continue;
-    }
-    if (annotation.type.split(".").at(-1) !== OPERATION_RESOURCE_ENTITY) {
-      names.add(name);
-    }
+  if (!isRecord(target.node) || "properties" in target.node || "allOf" in target.node) {
+    return null;
   }
-  return names;
+  const { oneOf, anyOf } = target.node;
+  if (Array.isArray(oneOf) === Array.isArray(anyOf)) {
+    return null;
+  }
+  const branches: readonly unknown[] = Array.isArray(oneOf) ? oneOf : (anyOf as unknown[]);
+  const kept = branches.filter(
+    (branch) =>
+      !isCanonicalNonOperationResource(resolveRefTarget(branch, resolve, target.from).node),
+  );
+  if (kept.length === branches.length) {
+    return null;
+  }
+  return kept.map((node) => ({
+    node,
+    ...(target.from !== undefined ? { from: target.from } : {}),
+  }));
+}
+
+function hasOperationStructuralFingerprintOutsideResources(
+  schema: unknown,
+  collected: ReturnType<typeof collectFlattenedObjectVariants>,
+  resolve: ResolverFn,
+  from: string | undefined,
+): boolean {
+  const fragments = structuralFingerprintFragments(schema, resolve, from);
+  if (fragments === null) {
+    return (
+      collected.sawOperationFingerprint || hasOperationStructuralFingerprint(collected.variants)
+    );
+  }
+  return fragments.some((fragment) => {
+    const branch = collectFlattenedObjectVariants(fragment.node, resolve, undefined, fragment.from);
+    return branch.sawOperationFingerprint || hasOperationStructuralFingerprint(branch.variants);
+  });
 }
 
 function isSingleKeyOperationWrapper(
@@ -836,16 +909,17 @@ function isSingleKeyOperationWrapper(
   return hasStructuredNested ? opProp : null;
 }
 
-function hasOperationStructuralFingerprint(
+function hasOperationWrapper(
   variants: readonly FlattenedObjectVariant[],
   resolve: ResolverFn,
 ): boolean {
+  return variants.some((variant) => isSingleKeyOperationWrapper(variant, resolve) !== null);
+}
+
+function hasOperationStructuralFingerprint(variants: readonly FlattenedObjectVariant[]): boolean {
   for (const variant of variants) {
     if (!variant.isObjectLike && variant.properties.size === 0) {
       continue;
-    }
-    if (isSingleKeyOperationWrapper(variant, resolve) !== null) {
-      return true;
     }
     const props = variant.properties;
     if (props.has("operationId") && !props.has("id")) {
@@ -958,10 +1032,6 @@ function collectOperationResponses(
     }
   }
 
-  const canonicalResourceNames = collectCanonicalNonOperationSchemaNames(root);
-  const isCanonicalResourceVariant = (variant: FlattenedObjectVariant): boolean =>
-    [...variant.schemaNames].some((name) => canonicalResourceNames.has(name));
-
   const entries: OperationResponseEntry[] = [];
 
   for (const pathEntry of pathEntries) {
@@ -1021,12 +1091,7 @@ function collectOperationResponses(
             continue;
           }
 
-          const collected = collectFlattenedObjectVariants(
-            schema,
-            ctx.resolve,
-            schemaLocation,
-            isCanonicalResourceVariant,
-          );
+          const collected = collectFlattenedObjectVariants(schema, ctx.resolve, schemaLocation);
           if (requireHeuristic) {
             const from = schemaLocation.source?.absoluteRef;
             const matches =
@@ -1038,10 +1103,13 @@ function collectOperationResponses(
                 knownOperationNodes,
               ) ||
               schemaHasOperationComponentName(schema, ctx.resolve, from) ||
-              collected.sawOperationFingerprint ||
-              hasOperationStructuralFingerprint(
-                collected.variants.filter((variant) => !isCanonicalResourceVariant(variant)),
+              collected.sawOperationWrapper ||
+              hasOperationWrapper(collected.variants, ctx.resolve) ||
+              hasOperationStructuralFingerprintOutsideResources(
+                schema,
+                collected,
                 ctx.resolve,
+                from,
               );
             if (!matches) {
               continue;
