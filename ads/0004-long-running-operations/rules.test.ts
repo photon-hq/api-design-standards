@@ -1173,6 +1173,19 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
             },
           },
         },
+        "/v1/projects/{projectId}/domains/{domainId}/restore": {
+          parameters: [pathParam("projectId"), pathParam("domainId")],
+          post: {
+            operationId: "restoreDomain",
+            summary: "An allOf beside the $ref names a canonical resource",
+            responses: {
+              "202": accepted({
+                $ref: "#/components/schemas/DomainChoice",
+                allOf: [{ $ref: "#/components/schemas/DomainSnapshot" }],
+              }),
+            },
+          },
+        },
         "/v1/projects/{projectId}/registrations": {
           parameters: [pathParam("projectId")],
           post: {
@@ -1255,6 +1268,16 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
               { $ref: "#/components/schemas/DomainPending" },
               { $ref: "#/components/schemas/Domain" },
             ],
+          },
+          DomainSnapshot: {
+            type: "object",
+            "x-photon-resource": { type: "projects.snapshot" },
+            required: ["id", "status"],
+            properties: {
+              id: { type: "string" },
+              status: { type: "string" },
+              submittedAt: { type: "string", format: "date-time" },
+            },
           },
           Registration: {
             "x-photon-resource": { type: "projects.registration" },

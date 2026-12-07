@@ -844,8 +844,9 @@ function isCanonicalNonOperationResource(node: unknown): boolean {
 
 /**
  * A schema that is a canonical non-Operation resource: one that resolves to
- * the annotated component, or an `allOf` with such a member, since every
- * instance of an `allOf` is an instance of each member.
+ * the annotated component, or that has such a member in its `allOf` or
+ * beside a `$ref` on the way, since every instance of the schema is an
+ * instance of each of them.
  */
 function isCanonicalResourceSchema(
   schema: unknown,
@@ -862,9 +863,12 @@ function isCanonicalResourceSchema(
     return true;
   }
   const { allOf } = target.node;
-  return (
-    Array.isArray(allOf) &&
-    allOf.some((member) => isCanonicalResourceSchema(member, resolve, target.from, seen))
+  const members: readonly SchemaFragment[] = [
+    ...(Array.isArray(allOf) ? allOf.map((member) => schemaFragment(member, target.from)) : []),
+    ...target.siblings,
+  ];
+  return members.some((member) =>
+    isCanonicalResourceSchema(member.node, resolve, member.from, seen),
   );
 }
 
