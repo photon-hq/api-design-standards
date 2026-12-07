@@ -3,13 +3,11 @@ title: "ADS-0004: Long-Running Operations"
 sidebarTitle: "ADS-0004 · Long-Running Operations"
 description: "Canonical flat Operation schema, status lifecycle invariants, structured nextAction contract, and HTTP polling and cancellation conventions for asynchronous Photon public HTTP APIs."
 ads: "0004"
-status: "Approved"
 updated: "2026-12-04"
 ---
 
 # ADS-0004: Long-Running Operations
 
-- **Status**: Approved
 - **Updated**: 2026-12-04
 
 Consistent asynchronous contracts let callers, generated SDKs, dashboards, CLIs, and AI agents start, poll, resume, and cancel long-running workflows with one shared state machine instead of per-endpoint conventions. This standard is part of Photon API Design Standards and uses the keywords **MUST**, **MUST NOT**, **SHOULD**, and **MAY** as described in RFC 2119.
