@@ -11,7 +11,7 @@ Each standard in **Photon API Design Standards (ADS)** defines a service-agnosti
 | [ADS-0001](./ads/0001-resource-identifiers/index.md) | Resource Identifiers and Path Parameter Naming | `photon-ads/ads-0001-resource-primary-id`, `photon-ads/ads-0001-path-param-naming`, `photon-ads/ads-0001-path-param-consistency` |
 | [ADS-0002](./ads/0002-top-level-json-response/index.md) | Top-Level JSON Response Structure | `photon-ads/ads-0002-top-level-json-object`, `photon-ads/ads-0002-no-single-resource-wrapper`, `photon-ads/ads-0002-flat-creation-secret` |
 | [ADS-0003](./ads/0003-idempotency-key/index.md) | Idempotency-Key | `photon-ads/ads-0003-idempotency-key-method`, `photon-ads/ads-0003-idempotency-key-optional`, `photon-ads/ads-0003-idempotency-key-name`, `photon-ads/ads-0003-idempotency-key-schema`, `photon-ads/ads-0003-idempotency-no-required-problem`, `photon-ads/ads-0003-idempotent-replayed-header`, `photon-ads/ads-0003-idempotency-problems` |
-| [ADS-0004](./ads/0004-long-running-operations/index.md) | Long-Running Operations | `photon-ads/ads-0004-operation-resource-shape`, `photon-ads/ads-0004-operation-status-invariants`, `photon-ads/ads-0004-accepted-operation-headers`, `photon-ads/ads-0004-operation-cancel-method` |
+| [ADS-0004](./ads/0004-long-running-operations/index.md) | Long-Running Operations | `photon-ads/ads-0004-operation-resource-shape`, `photon-ads/ads-0004-operation-status-invariants`, `photon-ads/ads-0004-accepted-operation-headers`, `photon-ads/ads-0004-accepted-location`, `photon-ads/ads-0004-operation-cancel-method` |
 | [ADS-0005](./ads/0005-standard-resource-methods/index.md) | Standard Resource Methods and Lifecycle | `photon-ads/ads-0005-addressable-resource-read`, `photon-ads/ads-0005-standard-http-methods`, `photon-ads/ads-0005-standard-status-codes`, `photon-ads/ads-0005-url-path-naming`, `photon-ads/ads-0005-patch-merge-semantics` |
 | [ADS-0006](./ads/0006-list-pagination/index.md) | List Pagination | `photon-ads/ads-0006-standard-pagination-params`, `photon-ads/ads-0006-page-size-bounds`, `photon-ads/ads-0006-pagination-response-shape` |
 | [ADS-0007](./ads/0007-resource-representation/index.md) | Resource Representation Consistency | `photon-ads/ads-0007-response-representation-consistency`, `photon-ads/ads-0007-collection-slice-subset`, `photon-ads/ads-0007-mutation-input-symmetry`, `photon-ads/ads-0007-resource-annotation-valid`, `photon-ads/ads-0007-derived-schema-compatibility`, `photon-ads/ads-0007-no-polymorphic-expand`, `photon-ads/ads-0007-canonical-resource-annotated` |
@@ -79,6 +79,12 @@ rules:
   photon-ads/ads-0004-operation-resource-shape: error
   photon-ads/ads-0004-operation-status-invariants: error
   photon-ads/ads-0004-accepted-operation-headers: error
+  photon-ads/ads-0004-accepted-location:
+    severity: error
+    ignore:
+      - path: /v1/projects/{projectId}/typing
+        method: post
+        reason: Fire-and-forget typing indicator with no outcome to report
   photon-ads/ads-0004-operation-cancel-method: error
   photon-ads/ads-0005-addressable-resource-read: error
   photon-ads/ads-0005-standard-http-methods: error
