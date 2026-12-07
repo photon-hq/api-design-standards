@@ -269,5 +269,20 @@ describe("ADS-0013 header rules", () => {
       });
       expect(findings).toEqual([]);
     });
+
+    it("requires Photon-Version echo on wildcard 2XX success responses", async () => {
+      const doc = validVersionedDoc();
+      const responses = widgetGetResponses(doc);
+      delete responses["200"];
+      responses["2XX"] = {
+        description: "Success via wildcard status.",
+      };
+
+      const findings = await harness.lintDoc(doc, {
+        rulesFilter: ["ads-0013-version-response-header"],
+      });
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.message).toContain("2XX");
+    });
   });
 });

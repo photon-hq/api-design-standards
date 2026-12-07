@@ -9,12 +9,13 @@ import type { RedoclyOas3Rule, RedoclyUserContext } from "../../src/types.js";
 import {
   CANONICAL_VERSION_HEADER,
   CANONICAL_VERSION_HEADER_LOWER,
+  checkPropertySingleDateSchema,
   checkSingleDateSchema,
   collectVersionedOperations,
   extractBranchProblemCodes,
   flattenObjectBranches,
   isHeaderNamed,
-  isStringArraySchema,
+  isPropertyStringArraySchema,
   isValidCalendarDate,
   LEGACY_VERSION_HEADER_LOWER,
   operationLabel,
@@ -67,7 +68,11 @@ function checkProblemResponse(
         continue;
       }
       const supportedProp = branch.properties.get("supportedVersions");
-      if (supportedProp && isStringArraySchema(supportedProp.schema, ctx, supportedProp.from)) {
+      if (
+        branch.required.has("supportedVersions") &&
+        supportedProp &&
+        isPropertyStringArraySchema(supportedProp, ctx)
+      ) {
         hasSupportedVersions = true;
       }
     }
@@ -213,7 +218,7 @@ export const ads0013WebhookApiVersion: RedoclyOas3Rule = createRootRule(
             if (!apiVersionProp) {
               continue;
             }
-            const check = checkSingleDateSchema(apiVersionProp.schema, ctx, apiVersionProp.from);
+            const check = checkPropertySingleDateSchema(apiVersionProp, ctx);
             if (!check.ok) {
               reportOnce(
                 `webhook-bad-api-version-${webhookName}-${method}`,

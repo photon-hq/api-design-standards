@@ -100,6 +100,65 @@ describe("ADS-0013 error problem and webhook rules", () => {
       });
       expect(findings).toEqual([]);
     });
+
+    it("accepts reversed allOf order where narrow problem specialization precedes generic ProblemDetails", async () => {
+      const doc = validVersionedDoc();
+      const schemas = docSchemas(doc);
+      schemas.InvalidApiVersionProblem = {
+        allOf: [
+          {
+            type: "object",
+            required: ["code", "supportedVersions"],
+            properties: {
+              code: { type: "string", const: "INVALID_API_VERSION" },
+              supportedVersions: { type: "array", items: { type: "string" } },
+            },
+          },
+          { $ref: "#/components/schemas/ProblemDetails" },
+        ],
+      };
+
+      const findings = await harness.lintDoc(doc, {
+        rulesFilter: ["ads-0013-version-error-problems"],
+      });
+      expect(findings).toEqual([]);
+    });
+
+    it("rejects 400 and 410 version problem schemas when supportedVersions is not required", async () => {
+      const doc = validVersionedDoc();
+      const schemas = docSchemas(doc);
+      schemas.InvalidApiVersionProblem = {
+        allOf: [
+          { $ref: "#/components/schemas/ProblemDetails" },
+          {
+            type: "object",
+            required: ["code"],
+            properties: {
+              code: { type: "string", const: "INVALID_API_VERSION" },
+              supportedVersions: { type: "array", items: { type: "string" } },
+            },
+          },
+        ],
+      };
+      schemas.RetiredApiVersionProblem = {
+        allOf: [
+          { $ref: "#/components/schemas/ProblemDetails" },
+          {
+            type: "object",
+            required: ["code"],
+            properties: {
+              code: { type: "string", const: "RETIRED_API_VERSION" },
+              supportedVersions: { type: "array", items: { type: "string" } },
+            },
+          },
+        ],
+      };
+
+      const findings = await harness.lintDoc(doc, {
+        rulesFilter: ["ads-0013-version-error-problems"],
+      });
+      expect(findings).toHaveLength(2);
+    });
   });
 
   describe("ads-0013-webhook-api-version", () => {
@@ -202,6 +261,46 @@ describe("ADS-0013 error problem and webhook rules", () => {
         rulesFilter: ["ads-0013-webhook-api-version"],
       });
       expect(findings).toHaveLength(3);
+    });
+
+    it("preserves narrow webhook apiVersion constraints regardless of allOf branch order", async () => {
+      const doc = validVersionedDoc({
+        webhooks: {
+          "message.received": {
+            post: {
+              operationId: "webhookMessageReceived",
+              requestBody: {
+                required: true,
+                content: {
+                  "application/json": {
+                    schema: {
+                      allOf: [
+                        {
+                          type: "object",
+                          properties: {
+                            apiVersion: { type: "string", const: "2026-07-01" },
+                          },
+                        },
+                        {
+                          type: "object",
+                          properties: {
+                            apiVersion: { type: "string" },
+                          },
+                        },
+                      ],
+                    },
+                  },
+                },
+              },
+              responses: { "200": { description: "Acknowledged." } },
+            },
+          },
+        },
+      });
+      const findings = await harness.lintDoc(doc, {
+        rulesFilter: ["ads-0013-webhook-api-version"],
+      });
+      expect(findings).toEqual([]);
     });
   });
 });

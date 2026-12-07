@@ -157,7 +157,10 @@ export const ads0013VersionResponseHeader: RedoclyOas3Rule = createRootRule(
         const versionHeaders = response.headers.filter(
           (header) => header.name.trim().toLowerCase() === CANONICAL_VERSION_HEADER_LOWER,
         );
-        const requiresEcho = EXACT_2XX_STATUS_RE.test(response.status) || response.status === "304";
+        const requiresEcho =
+          EXACT_2XX_STATUS_RE.test(response.status) ||
+          response.status.toUpperCase() === "2XX" ||
+          response.status === "304";
         if (requiresEcho) {
           if (versionHeaders.length === 0) {
             reportOnce(

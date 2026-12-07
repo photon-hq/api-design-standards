@@ -373,15 +373,42 @@ function collectEffectiveStringLiterals(
   return { typeOk, values: [...intersected] };
 }
 
-export function checkSingleDateSchema(
-  rawSchema: unknown,
+function intersectStringLiterals(
+  fragments: readonly PropertySchemaFragment[],
   ctx: RedoclyUserContext,
-  from: string | undefined,
+): { readonly typeOk: boolean; readonly values: readonly string[] | null } {
+  let typeOk = true;
+  const candidates: Set<string>[] = [];
+
+  for (const fragment of fragments) {
+    const res = collectEffectiveStringLiterals(fragment.schema, ctx, fragment.from);
+    if (!res.typeOk) {
+      typeOk = false;
+    }
+    if (res.values !== null) {
+      candidates.push(new Set(res.values));
+    }
+  }
+
+  if (candidates.length === 0) {
+    return { typeOk, values: null };
+  }
+
+  let intersected = new Set(candidates[0]);
+  for (const next of candidates.slice(1)) {
+    intersected = new Set([...intersected].filter((value) => next.has(value)));
+  }
+  return { typeOk, values: [...intersected] };
+}
+
+export function checkPropertySingleDateSchema(
+  fragments: readonly PropertySchemaFragment[],
+  ctx: RedoclyUserContext,
 ): SingleDateSchemaCheck {
-  if (!isRecord(rawSchema)) {
+  if (fragments.length === 0 || fragments.some((fragment) => !isRecord(fragment.schema))) {
     return { ok: false, reason: "must define a string schema constrained to one YYYY-MM-DD date" };
   }
-  const { typeOk, values } = collectEffectiveStringLiterals(rawSchema, ctx, from);
+  const { typeOk, values } = intersectStringLiterals(fragments, ctx);
   if (!typeOk) {
     return { ok: false, reason: 'must resolve strictly to type "string"' };
   }
@@ -408,16 +435,38 @@ export function checkSingleDateSchema(
   return { ok: true, date };
 }
 
+export function checkSingleDateSchema(
+  rawSchema: unknown,
+  ctx: RedoclyUserContext,
+  from: string | undefined,
+): SingleDateSchemaCheck {
+  return checkPropertySingleDateSchema(
+    [{ schema: rawSchema, ...(from !== undefined ? { from } : {}) }],
+    ctx,
+  );
+}
+
+interface PropertySchemaFragment {
+  readonly schema: unknown;
+  readonly from?: string;
+}
+
 export interface FlattenedObjectBranch {
-  readonly properties: ReadonlyMap<string, { readonly schema: unknown; readonly from?: string }>;
+  readonly properties: ReadonlyMap<string, readonly PropertySchemaFragment[]>;
+  readonly required: ReadonlySet<string>;
 }
 
 function mergePropertyMaps(
-  target: Map<string, { readonly schema: unknown; readonly from?: string }>,
-  source: ReadonlyMap<string, { readonly schema: unknown; readonly from?: string }>,
+  target: Map<string, PropertySchemaFragment[]>,
+  source: ReadonlyMap<string, readonly PropertySchemaFragment[]>,
 ): void {
-  for (const [key, value] of source.entries()) {
-    target.set(key, value);
+  for (const [key, fragments] of source.entries()) {
+    const existing = target.get(key);
+    if (existing) {
+      existing.push(...fragments);
+    } else {
+      target.set(key, [...fragments]);
+    }
   }
 }
 
@@ -433,7 +482,7 @@ export function flattenObjectBranches(
   const nextSeen = new Set(seen);
   nextSeen.add(schema);
 
-  let baseBranches: FlattenedObjectBranch[] = [{ properties: new Map() }];
+  let baseBranches: FlattenedObjectBranch[] = [{ properties: new Map(), required: new Set() }];
 
   const combineAllOf = (incoming: FlattenedObjectBranch[]): void => {
     if (incoming.length === 0) {
@@ -445,9 +494,11 @@ export function flattenObjectBranches(
         if (combined.length >= MAX_OBJECT_VARIANTS) {
           break;
         }
-        const merged = new Map(left.properties);
+        const merged = new Map<string, PropertySchemaFragment[]>();
+        mergePropertyMaps(merged, left.properties);
         mergePropertyMaps(merged, right.properties);
-        combined.push({ properties: merged });
+        const required = new Set<string>([...left.required, ...right.required]);
+        combined.push({ properties: merged, required });
       }
       if (combined.length >= MAX_OBJECT_VARIANTS) {
         break;
@@ -487,33 +538,67 @@ export function flattenObjectBranches(
     }
   }
 
+  const localProps = new Map<string, PropertySchemaFragment[]>();
   if (isRecord(schema.properties)) {
-    const localProps = new Map<string, { readonly schema: unknown; readonly from?: string }>();
     for (const [propName, propSchema] of Object.entries(schema.properties)) {
-      localProps.set(propName, {
-        schema: propSchema,
-        ...(from !== undefined ? { from } : {}),
-      });
+      localProps.set(propName, [
+        {
+          schema: propSchema,
+          ...(from !== undefined ? { from } : {}),
+        },
+      ]);
     }
-    combineAllOf([{ properties: localProps }]);
   }
 
-  return baseBranches.filter((branch) => branch.properties.size > 0);
+  const localRequired = new Set<string>();
+  if (Array.isArray(schema.required)) {
+    for (const field of schema.required) {
+      if (typeof field === "string") {
+        localRequired.add(field);
+      }
+    }
+  }
+
+  if (localProps.size > 0 || localRequired.size > 0) {
+    combineAllOf([{ properties: localProps, required: localRequired }]);
+  }
+
+  return baseBranches.filter((branch) => branch.properties.size > 0 || branch.required.size > 0);
 }
 
 export function extractBranchProblemCodes(
   branch: FlattenedObjectBranch,
   ctx: RedoclyUserContext,
 ): readonly string[] {
-  const codeProp = branch.properties.get("code");
-  if (!codeProp) {
+  const codeFragments = branch.properties.get("code");
+  if (!codeFragments || codeFragments.length === 0) {
     return [];
   }
-  const { values } = collectEffectiveStringLiterals(codeProp.schema, ctx, codeProp.from);
+  const { values } = intersectStringLiterals(codeFragments, ctx);
   return values ?? [];
 }
 
-export function isStringArraySchema(
+export function isPropertyStringArraySchema(
+  fragments: readonly PropertySchemaFragment[],
+  ctx: RedoclyUserContext,
+): boolean {
+  if (fragments.length === 0) {
+    return false;
+  }
+  const allAllowArray = fragments.every((fragment) => {
+    if (!isRecord(fragment.schema)) {
+      return false;
+    }
+    const constraint = computeTypeConstraint(fragment.schema, ctx.resolve, fragment.from);
+    return constraint.allowed.has("array");
+  });
+  return (
+    allAllowArray &&
+    fragments.some((fragment) => isStringArraySchema(fragment.schema, ctx, fragment.from))
+  );
+}
+
+function isStringArraySchema(
   rawSchema: unknown,
   ctx: RedoclyUserContext,
   from: string | undefined,

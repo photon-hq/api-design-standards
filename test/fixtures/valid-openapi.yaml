@@ -38,7 +38,7 @@ paths:
           content:
             application/problem+json:
               schema:
-                oneOf:
+                anyOf:
                   - $ref: "#/components/schemas/InvalidApiVersionProblem"
                   - $ref: "#/components/schemas/ProblemDetails"
         "404":
@@ -89,7 +89,7 @@ paths:
           content:
             application/problem+json:
               schema:
-                oneOf:
+                anyOf:
                   - $ref: "#/components/schemas/InvalidApiVersionProblem"
                   - $ref: "#/components/schemas/ProblemDetails"
         "410":
@@ -333,7 +333,7 @@ paths:
           content:
             application/problem+json:
               schema:
-                oneOf:
+                anyOf:
                   - $ref: "#/components/schemas/InvalidApiVersionProblem"
                   - $ref: "#/components/schemas/ProblemDetails"
         "410":
@@ -470,7 +470,7 @@ paths:
           content:
             application/problem+json:
               schema:
-                oneOf:
+                anyOf:
                   - $ref: "#/components/schemas/InvalidApiVersionProblem"
                   - $ref: "#/components/schemas/ProblemDetails"
         "404":
@@ -521,7 +521,7 @@ paths:
           content:
             application/problem+json:
               schema:
-                oneOf:
+                anyOf:
                   - $ref: "#/components/schemas/InvalidApiVersionProblem"
                   - $ref: "#/components/schemas/ProblemDetails"
         "410":
@@ -782,7 +782,7 @@ paths:
           content:
             application/problem+json:
               schema:
-                oneOf:
+                anyOf:
                   - $ref: "#/components/schemas/InvalidApiVersionProblem"
                   - $ref: "#/components/schemas/ProblemDetails"
         "410":
@@ -823,7 +823,7 @@ paths:
           content:
             application/problem+json:
               schema:
-                oneOf:
+                anyOf:
                   - $ref: "#/components/schemas/InvalidApiVersionProblem"
                   - $ref: "#/components/schemas/ProblemDetails"
         "404":
