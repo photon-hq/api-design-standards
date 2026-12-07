@@ -1150,6 +1150,29 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
             },
           },
         },
+        "/v1/projects/{projectId}/domains/{domainId}/claim": {
+          parameters: [pathParam("projectId"), pathParam("domainId")],
+          post: {
+            operationId: "claimDomain",
+            summary: "A named union of a pending marker and the domain",
+            responses: {
+              "202": accepted({ $ref: "#/components/schemas/DomainChoice" }),
+            },
+          },
+        },
+        "/v1/projects/{projectId}/archives": {
+          parameters: [pathParam("projectId")],
+          post: {
+            operationId: "startArchive",
+            summary: "Keywords beside the $ref make the remaining branch Operation-shaped",
+            responses: {
+              "202": accepted({
+                $ref: "#/components/schemas/DomainChoice",
+                properties: { submittedAt: { type: "string", format: "date-time" } },
+              }),
+            },
+          },
+        },
         "/v1/projects/{projectId}/registrations": {
           parameters: [pathParam("projectId")],
           post: {
@@ -1227,6 +1250,12 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
               retryAfterSeconds: { type: "integer" },
             },
           },
+          DomainChoice: {
+            oneOf: [
+              { $ref: "#/components/schemas/DomainPending" },
+              { $ref: "#/components/schemas/Domain" },
+            ],
+          },
           Registration: {
             "x-photon-resource": { type: "projects.registration" },
             oneOf: [
@@ -1294,6 +1323,7 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
       ads0004Problems(report).map((problem) => /"([^"]+)"/.exec(problem.message)?.[1]),
     );
     expect([...flaggedPaths].sort()).toEqual([
+      "/v1/projects/{projectId}/archives",
       "/v1/projects/{projectId}/builds",
       "/v1/projects/{projectId}/exports",
       "/v1/projects/{projectId}/imports",

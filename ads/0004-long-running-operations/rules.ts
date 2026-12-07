@@ -675,7 +675,6 @@ function collectFlattenedObjectVariants(
   schema: unknown,
   resolve: ResolverFn,
   baseLocation?: RedoclyLocation,
-  fromOverride?: string,
 ): {
   readonly variants: readonly FlattenedObjectVariant[];
   readonly truncated: boolean;
@@ -684,23 +683,17 @@ function collectFlattenedObjectVariants(
 } {
   let sawOperationWrapper = false;
   let sawOperationFingerprint = false;
-  const result = collectBaseFlattenedObjectVariants(
-    schema,
-    resolve,
-    baseLocation,
-    {
-      ...ADS_0004_VARIANT_OPTIONS,
-      onTruncatedVariant: (variant, res) => {
-        if (!sawOperationWrapper && hasOperationWrapper([variant], res)) {
-          sawOperationWrapper = true;
-        }
-        if (!sawOperationFingerprint && hasOperationStructuralFingerprint([variant])) {
-          sawOperationFingerprint = true;
-        }
-      },
+  const result = collectBaseFlattenedObjectVariants(schema, resolve, baseLocation, {
+    ...ADS_0004_VARIANT_OPTIONS,
+    onTruncatedVariant: (variant, res) => {
+      if (!sawOperationWrapper && hasOperationWrapper([variant], res)) {
+        sawOperationWrapper = true;
+      }
+      if (!sawOperationFingerprint && hasOperationStructuralFingerprint([variant])) {
+        sawOperationFingerprint = true;
+      }
     },
-    fromOverride,
-  );
+  });
   return {
     variants: result.variants,
     truncated: result.truncated,
@@ -798,13 +791,25 @@ function schemaHasOperationComponentName(
   );
 }
 
+function schemaFragment(node: unknown, from: string | undefined): SchemaFragment {
+  return { node, ...(from !== undefined ? { from } : {}) };
+}
+
+interface RefTarget {
+  readonly node: unknown;
+  readonly from: string | undefined;
+  /** The keywords beside each `$ref` on the way, which apply together with the target. */
+  readonly siblings: readonly SchemaFragment[];
+}
+
 function resolveRefTarget(
   schema: unknown,
   resolve: ResolverFn,
   from: string | undefined,
-): SchemaFragment {
+): RefTarget {
   let node = schema;
   let nodeFrom = from;
+  const siblings: SchemaFragment[] = [];
   const seen = new Set<unknown>();
   while (isRecord(node) && typeof node.$ref === "string" && !seen.has(node)) {
     seen.add(node);
@@ -812,10 +817,14 @@ function resolveRefTarget(
     if (!resolved) {
       break;
     }
+    const keywords = Object.entries(node).filter(([keyword]) => keyword !== "$ref");
+    if (keywords.length > 0) {
+      siblings.push(schemaFragment(Object.fromEntries(keywords), nodeFrom));
+    }
     node = resolved.node;
     nodeFrom = resolved.location?.source?.absoluteRef ?? nodeFrom;
   }
-  return { node, ...(nodeFrom !== undefined ? { from: nodeFrom } : {}) };
+  return { node, from: nodeFrom, siblings };
 }
 
 /**
@@ -862,16 +871,17 @@ function isCanonicalResourceSchema(
 const UNION_KEYWORDS = new Set(["oneOf", "anyOf", "discriminator"]);
 
 /**
- * The parts of a `202` schema the structural fingerprint applies to: none
- * when the schema is a canonical non-Operation resource; when only some
- * direct `oneOf`/`anyOf` branches are, each other branch together with the
- * schema's own keywords; and otherwise `null`, meaning the whole schema.
+ * The parts of a `202` schema the structural fingerprint applies to, each as
+ * the fragments that apply together: none when the schema is a canonical
+ * non-Operation resource; when only some direct `oneOf`/`anyOf` branches
+ * are, each other branch with the schema's own keywords and those beside
+ * every `$ref` on the way; and otherwise `null`, meaning the whole schema.
  */
 function structuralFingerprintFragments(
   schema: unknown,
   resolve: ResolverFn,
   from: string | undefined,
-): readonly SchemaFragment[] | null {
+): readonly (readonly SchemaFragment[])[] | null {
   if (isCanonicalResourceSchema(schema, resolve, from)) {
     return [];
   }
@@ -893,10 +903,11 @@ function structuralFingerprintFragments(
   const base = Object.fromEntries(
     Object.entries(target.node).filter(([keyword]) => !UNION_KEYWORDS.has(keyword)),
   );
-  return kept.map((branch) => ({
-    node: { allOf: [base, branch] },
-    ...(target.from !== undefined ? { from: target.from } : {}),
-  }));
+  return kept.map((branch) => [
+    ...target.siblings,
+    schemaFragment(base, target.from),
+    schemaFragment(branch, target.from),
+  ]);
 }
 
 function hasOperationStructuralFingerprintOutsideResources(
@@ -911,9 +922,15 @@ function hasOperationStructuralFingerprintOutsideResources(
       collected.sawOperationFingerprint || hasOperationStructuralFingerprint(collected.variants)
     );
   }
-  return fragments.some((fragment) => {
-    const branch = collectFlattenedObjectVariants(fragment.node, resolve, undefined, fragment.from);
-    return branch.sawOperationFingerprint || hasOperationStructuralFingerprint(branch.variants);
+  return fragments.some((group) => {
+    let sawOperationFingerprint = false;
+    const branch = collectFragmentsObjectVariants(group, resolve, {
+      ...ADS_0004_VARIANT_OPTIONS,
+      onTruncatedVariant: (variant) => {
+        sawOperationFingerprint ||= hasOperationStructuralFingerprint([variant]);
+      },
+    });
+    return sawOperationFingerprint || hasOperationStructuralFingerprint(branch.variants);
   });
 }
 
