@@ -23,6 +23,8 @@ Clients read the behavior marks of an operation to decide how careful to be. A C
 - [Smithy: Behavior traits](https://smithy.io/2.0/spec/behavior-traits.html) keeps the `idempotent` trait, which follows RFC 9110, apart from the `idempotencyToken` trait, which marks the input member that a service uses to discard replayed requests.
 - [ADS-0003: Idempotency-Key](./ads-0003) defines the `Idempotency-Key` header that lets a client retry a `POST` or `PATCH` without repeating its effect. It also says that an operation that needs keyed deduplication to be safe to retry is not idempotent.
 - [ADS-0005: Standard Resource Methods and Lifecycle](./ads-0005) requires `GET` and `HEAD` operations to be safe and free of side effects.
+- [Zalando RESTful API Guidelines, rule 108: MUST prepare clients to accept compatible API extensions](https://opensource.zalando.com/restful-api-guidelines/#108) asks clients to "be tolerant with unknown fields in the payload", that is, to ignore new fields.
+- [Google AIP-180: Backwards compatibility](https://google.aip.dev/180) lets an API add new fields within the same major version, as long as code written against the previous surface "must continue to be treated the same way as before".
 
 ## Normative Rules
 
@@ -98,8 +100,10 @@ The lint reports the last two items as warnings. An operation that only adds som
 
 ### 5. `x-photon-mcp` only says whether the MCP server offers the operation
 
-- `x-photon-mcp` **MUST** be an object whose only key is `enabled`, a boolean.
+- A contract **MUST** use only the `x-photon-mcp` keys that this standard defines. Today the only key is `enabled`, a boolean, so `x-photon-mcp` **MUST** be an object whose only key is `enabled`.
 - A behavior mark **MUST NOT** appear in `x-photon-mcp`. Marks belong in `x-photon-behavior`.
+- A reader of a published document **MUST** ignore any `x-photon-mcp` key that it does not recognize.
+- A new key is added only by amending this standard, and every new key is backward compatible: a reader that ignores it still handles the operation correctly.
 - `x-photon-mcp: { enabled: false }` keeps the operation out of the MCP server. The operation keeps its `x-photon-behavior` for every other reader, such as the CLI.
 
 ### 6. Marks describe what the operation does
@@ -246,7 +250,7 @@ rules:
         reason: Stops a typing indicator and changes no stored state.
 ```
 
-Rules 2, 3, and 6 describe meaning that an OpenAPI document cannot show, so lint does not check them.
+`photon-ads/ads-0009-mcp-extension` checks the contract side of rule 5, so it rejects every key that this standard does not define. Rules 2, 3, and 6, and the requirement on readers in rule 5, describe what an OpenAPI document cannot show, so lint does not check them.
 
 ## Changelog
 
