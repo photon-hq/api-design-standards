@@ -1064,6 +1064,12 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
       },
     };
     const externalFile = "ads-0004-external-operation.yaml";
+    const seventeenVariants = (prefix: string) =>
+      Array.from({ length: 17 }, (_, index) => ({
+        type: "object",
+        required: [`${prefix}${index}`],
+        properties: { [`${prefix}${index}`]: { type: "string" } },
+      }));
     const lifecycleFields = {
       status: { type: "string", enum: ["pending_verification", "verified", "failed"] },
       submittedAt: { type: "string", format: "date-time" },
@@ -1186,6 +1192,37 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
             },
           },
         },
+        "/v1/projects/{projectId}/domains/{domainId}/merge": {
+          parameters: [pathParam("projectId"), pathParam("domainId")],
+          post: {
+            operationId: "mergeDomain",
+            summary: "The annotation sits beside the second of two $refs to the same fields",
+            responses: {
+              "202": accepted({
+                allOf: [
+                  { $ref: "#/components/schemas/DomainFields" },
+                  {
+                    $ref: "#/components/schemas/DomainFields",
+                    "x-photon-resource": { type: "projects.domain" },
+                  },
+                ],
+              }),
+            },
+          },
+        },
+        "/v1/projects/{projectId}/batches": {
+          parameters: [pathParam("projectId")],
+          post: {
+            operationId: "startBatch",
+            summary: "More variants than the cap, where the remaining branch supplies the id",
+            responses: {
+              "202": accepted({
+                $ref: "#/components/schemas/BatchChoice",
+                anyOf: seventeenVariants("tag"),
+              }),
+            },
+          },
+        },
         "/v1/projects/{projectId}/registrations": {
           parameters: [pathParam("projectId")],
           post: {
@@ -1268,6 +1305,30 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
               { $ref: "#/components/schemas/DomainPending" },
               { $ref: "#/components/schemas/Domain" },
             ],
+          },
+          DomainFields: {
+            type: "object",
+            required: ["id", "status"],
+            properties: {
+              id: { type: "string" },
+              status: { type: "string" },
+              submittedAt: { type: "string", format: "date-time" },
+            },
+          },
+          BatchChoice: {
+            type: "object",
+            required: ["operationId"],
+            properties: { operationId: { type: "string" } },
+            allOf: [{ anyOf: seventeenVariants("kind") }],
+            oneOf: [
+              { $ref: "#/components/schemas/Domain" },
+              { $ref: "#/components/schemas/BatchItem" },
+            ],
+          },
+          BatchItem: {
+            type: "object",
+            required: ["id"],
+            properties: { id: { type: "string" } },
           },
           DomainSnapshot: {
             type: "object",

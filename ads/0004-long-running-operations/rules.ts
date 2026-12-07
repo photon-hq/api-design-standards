@@ -854,15 +854,15 @@ function isCanonicalResourceSchema(
   from: string | undefined,
   seen: Set<unknown> = new Set(),
 ): boolean {
-  const target = resolveRefTarget(schema, resolve, from);
-  if (!isRecord(target.node) || seen.has(target.node)) {
+  if (!isRecord(schema) || seen.has(schema)) {
     return false;
   }
-  seen.add(target.node);
+  seen.add(schema);
+  const target = resolveRefTarget(schema, resolve, from);
   if (isCanonicalNonOperationResource(target.node)) {
     return true;
   }
-  const { allOf } = target.node;
+  const allOf = isRecord(target.node) ? target.node.allOf : undefined;
   const members: readonly SchemaFragment[] = [
     ...(Array.isArray(allOf) ? allOf.map((member) => schemaFragment(member, target.from)) : []),
     ...target.siblings,
@@ -908,9 +908,9 @@ function structuralFingerprintFragments(
     Object.entries(target.node).filter(([keyword]) => !UNION_KEYWORDS.has(keyword)),
   );
   return kept.map((branch) => [
-    ...target.siblings,
     schemaFragment(base, target.from),
     schemaFragment(branch, target.from),
+    ...target.siblings,
   ]);
 }
 
