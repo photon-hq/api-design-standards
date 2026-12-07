@@ -25,7 +25,7 @@ Not every `202 Accepted` endpoint requires a separate `Operation` resource. Phot
 2. **Lifecycle-Bearing Resources**: Domain resources whose own canonical representation carries a durable lifecycle state (for example a resource awaiting provisioning, verification, or review). Creating or mutating such a resource **MAY** return `202 Accepted` with a `Location` header pointing to the resource itself rather than introducing a separate `Operation` resource.
 3. **Fire-and-Forget Requests**: Requests that have no pollable status resource. This covers ephemeral or queued signals (for example typing indicators or best-effort queued notifications) and asynchronous mutations whose outcome, failure included, the service reports only through events delivered by webhook or WebSocket (for example adding a member to a group conversation on an external messaging platform). These endpoints **MAY** return `202 Accepted` without a `Location` header. When callers must be able to read a mutation's progress or outcome over HTTP, the mutation is a Long-Running Operation or a Lifecycle-Bearing Resource instead.
 
-Every `202 Accepted` response **MUST** declare a `Location` header, except the response of a Fire-and-Forget Request. `Location` points to the `Operation` (pattern 1) or to the resource whose state shows the outcome (pattern 2), so a caller always knows where to check progress. A Fire-and-Forget Request that omits `Location` **MUST** be recorded as an exception in the API's lint configuration, with a reason that says how the caller learns the outcome (for example, "outcome is reported only by the `message.read` event") or that the request has no outcome to report, so that every exception is reviewed.
+Every `202 Accepted` response **MUST** declare a `Location` header, except the response of a Fire-and-Forget Request. `Location` points to the `Operation` (pattern 1) or to the resource whose state shows the outcome (pattern 2), so a caller always knows where to check progress.
 
 The normative rules below apply to **Long-Running Operations**.
 
@@ -371,4 +371,4 @@ rules:
 
 - **2026-11-25**: Approved and published as `ADS-0004`.
 - **2026-12-01**: Clarified that Fire-and-Forget Requests include asynchronous mutations whose outcome is reported only through webhook or WebSocket events, and that mutations whose progress or outcome must be readable over HTTP use a Long-Running Operation or a Lifecycle-Bearing Resource.
-- **2026-12-04**: Added that every `202 Accepted` response declares `Location`, except a Fire-and-Forget Request recorded as a reviewed lint exception, with a new lint rule.
+- **2026-12-04**: Added that every `202 Accepted` response declares `Location`, except a Fire-and-Forget Request, with a new lint rule.
