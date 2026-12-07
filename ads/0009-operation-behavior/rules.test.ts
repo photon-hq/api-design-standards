@@ -122,7 +122,8 @@ const ADD = behavior(false, false, false, false);
 const REMOVE = behavior(false, true, true, false);
 const REPLACE = behavior(false, true, true, false);
 const UPDATE = behavior(false, true, false, false);
-const KEYED_SEND = behavior(false, true, true, true);
+const SEND = behavior(false, true, false, true);
+const IDEMPOTENT_SEND = behavior(false, true, true, true);
 
 function op(operationId: string, marks?: unknown, extra: Record<string, unknown> = {}) {
   return {
@@ -212,13 +213,16 @@ describe("ADS-0009 end-to-end Redocly CLI enforcement", () => {
         delete: op("deleteWebhook", REMOVE),
       },
       "/v1/projects/{projectId}/messages": {
-        post: op("sendMessage", KEYED_SEND, { parameters: [keyParam()] }),
+        post: op("sendMessage", SEND, { parameters: [keyParam()] }),
       },
       "/v1/projects/{projectId}/messages/search": {
         post: op("searchMessages", READ),
       },
       "/v1/projects/{projectId}/settings": {
-        patch: op("updateSettings", REPLACE, { parameters: [keyParam()] }),
+        patch: op("updateSettings", REPLACE),
+      },
+      "/v1/projects/{projectId}/operations/{operationId}/cancel": {
+        post: op("cancelOperation", REPLACE),
       },
     });
     expect(problems).toEqual([]);
@@ -343,11 +347,11 @@ describe("ADS-0009 end-to-end Redocly CLI enforcement", () => {
     );
   });
 
-  it("requires Idempotency-Key on an idempotent POST or PATCH that changes something", async () => {
+  it("rejects idempotent: true on a POST or PATCH that declares Idempotency-Key", async () => {
     const problems = await lintAds0009(
       {
         "/v1/messages": {
-          post: op("sendMessage", KEYED_SEND),
+          post: op("sendMessage", SEND, { parameters: [keyParam()] }),
           patch: op("updateMessages", REPLACE),
         },
         "/v1/messages/search": {
@@ -357,15 +361,22 @@ describe("ADS-0009 end-to-end Redocly CLI enforcement", () => {
           parameters: [
             { name: "messageId", in: "path", required: true, schema: { type: "string" } },
           ],
-          post: op("resendMessage", KEYED_SEND, { parameters: [keyParam("idempotency-key")] }),
+          post: op("resendMessage", IDEMPOTENT_SEND, { parameters: [keyParam("idempotency-key")] }),
           patch: op("updateMessage", { ...REPLACE, readOnly: "false" }),
+          delete: op("deleteMessage", REMOVE, { parameters: [keyParam()] }),
         },
         "/v1/messages/{messageId}/reactions": {
           parameters: [
             { name: "messageId", in: "path", required: true, schema: { type: "string" } },
             keyParam(),
           ],
-          post: op("addReaction", KEYED_SEND),
+          post: op("addReaction", IDEMPOTENT_SEND),
+        },
+        "/v1/messages/{messageId}/cancel": {
+          parameters: [
+            { name: "messageId", in: "path", required: true, schema: { type: "string" } },
+          ],
+          post: op("cancelMessage", REPLACE),
         },
         "/v1/messages/{messageId}/labels": {
           parameters: [
@@ -382,12 +393,12 @@ describe("ADS-0009 end-to-end Redocly CLI enforcement", () => {
       { components: { parameters: { IdempotencyKey: keyParam() } } },
     );
     expect(pointers(problems, "ads-0009-behavior-method")).toEqual([
-      "#/paths/~1v1~1messages/patch/x-photon-behavior/idempotent",
-      "#/paths/~1v1~1messages/post/x-photon-behavior/idempotent",
-      "#/paths/~1v1~1messages~1{messageId}~1labels/post/x-photon-behavior/idempotent",
+      "#/paths/~1v1~1messages~1{messageId}/post/x-photon-behavior/idempotent",
+      "#/paths/~1v1~1messages~1{messageId}~1labels/patch/x-photon-behavior/idempotent",
+      "#/paths/~1v1~1messages~1{messageId}~1reactions/post/x-photon-behavior/idempotent",
     ]);
     expect(problems.map((problem) => problem.message)).toContain(
-      'POST "/v1/messages" sets "idempotent: true" but declares no "Idempotency-Key" header. Declare "Idempotency-Key" (ADS-0003), or add an ignore entry whose reason says why repeating the POST has no further effect (ADS-0009).',
+      'POST "/v1/messages/{messageId}" sets "idempotent: true" and declares "Idempotency-Key". "idempotent" says that repeating the POST without a key has no further effect, and an operation that needs the key to be safe to retry is not idempotent (ADS-0003). Set "idempotent: false", or remove "Idempotency-Key" if repeating the POST without a key has no further effect (ADS-0009).',
     );
     expect(pointers(problems, "ads-0009-behavior-declared")).toEqual([
       "#/paths/~1v1~1messages~1{messageId}/patch/x-photon-behavior/readOnly",
@@ -447,7 +458,7 @@ describe("ADS-0009 end-to-end Redocly CLI enforcement", () => {
         "/v1/shared": { $ref: "#/components/pathItems/Shared" },
         "/v1/shared-with-local": {
           $ref: "#/components/pathItems/Shared",
-          post: op("createLocal", KEYED_SEND),
+          post: op("createLocal", IDEMPOTENT_SEND, { parameters: [keyParam()] }),
         },
       },
       {
@@ -507,7 +518,7 @@ describe("ADS-0009 end-to-end Redocly CLI enforcement", () => {
           {
             path: "/v1/items/{itemId}",
             method: "patch",
-            reason: "Merge patch that only sets fields to the given values",
+            reason: "Keyed patch whose marks the owning service is changing",
           },
         ],
       },
@@ -534,8 +545,8 @@ describe("ADS-0009 end-to-end Redocly CLI enforcement", () => {
         },
         "/v1/items/{itemId}": {
           parameters: [{ name: "itemId", in: "path", required: true, schema: { type: "string" } }],
-          patch: op("updateItem", REPLACE),
-          post: op("touchItem", REPLACE),
+          patch: op("updateItem", REPLACE, { parameters: [keyParam()] }),
+          post: op("touchItem", REPLACE, { parameters: [keyParam()] }),
           delete: op("deleteItem", behavior(false, false, true, false)),
           put: op("replaceItem", behavior(false, false, false, false)),
         },

@@ -36,12 +36,12 @@ export const ADS_0009_METADATA: AdsStandardMetadata = {
     rule(
       "ads-0009-behavior-method",
       "error",
-      "Behavior marks must agree with the HTTP method: a `GET` or `HEAD` is `readOnly: true` and `idempotent: true`, `readOnly: true` never goes with `destructive: true`, and a `POST` or `PATCH` with `readOnly: false` and `idempotent: true` declares `Idempotency-Key`.",
+      "Behavior marks must agree with the HTTP method: a `GET` or `HEAD` is `readOnly: true` and `idempotent: true`, `readOnly: true` never goes with `destructive: true`, and a `POST` or `PATCH` that declares `Idempotency-Key` is `idempotent: false`.",
     ),
     rule(
       "ads-0009-behavior-review",
       "warn",
-      "Flags a `PUT`, `PATCH`, or `DELETE` that is not `destructive: true`, and a `PUT` or `DELETE` that is not `idempotent: true`, for the code owners to review.",
+      "Flags a `PUT`, `PATCH`, or `DELETE` that is not `destructive: true`, and a `PUT` or `DELETE` that is not `idempotent: true`, for review.",
     ),
   ],
 };
@@ -216,15 +216,14 @@ export const ads0009BehaviorMethod = operationRule((entry, ctx) => {
   }
   if (
     (entry.method === "post" || entry.method === "patch") &&
-    marks.readOnly === false &&
     marks.idempotent === true &&
-    entry.idempotencyKeys.length === 0
+    entry.idempotencyKeys.length > 0
   ) {
     report(
       ctx,
       entry,
       at(entry, BEHAVIOR_EXTENSION, "idempotent"),
-      `sets "idempotent: true" but declares no "Idempotency-Key" header. Declare "Idempotency-Key" (ADS-0003), or add an ignore entry whose reason says why repeating the ${method} has no further effect`,
+      `sets "idempotent: true" and declares "Idempotency-Key". "idempotent" says that repeating the ${method} without a key has no further effect, and an operation that needs the key to be safe to retry is not idempotent (ADS-0003). Set "idempotent: false", or remove "Idempotency-Key" if repeating the ${method} without a key has no further effect`,
     );
   }
 });

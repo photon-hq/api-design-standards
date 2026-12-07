@@ -128,7 +128,7 @@ describe("docs-reference export", () => {
       expect(first.overview.body).not.toMatch(pattern);
     }
 
-    expect(first.standards).toHaveLength(9);
+    expect(first.standards).toHaveLength(10);
     expect(first.standards.map((standard) => standard.slug)).toEqual([
       "ads-0001",
       "ads-0002",
@@ -138,6 +138,7 @@ describe("docs-reference export", () => {
       "ads-0006",
       "ads-0007",
       "ads-0008",
+      "ads-0009",
       "ads-0012",
     ]);
     const ads0001 = first.standards[0];
@@ -460,7 +461,7 @@ describe("docs-reference export", () => {
       validateMintlifyMdxSafety("ads/0008-field-descriptions/index.md", ads0008?.body ?? ""),
     ).not.toThrow();
 
-    const ads0012 = first.standards[8];
+    const ads0012 = first.standards[9];
     expect(ads0012).toBeDefined();
     expect(ads0012?.ads).toBe("0012");
     expect(ads0012?.slug).toBe("ads-0012");
@@ -674,6 +675,7 @@ describe("docs-reference export", () => {
         "ads-0006",
         "ads-0007",
         "ads-0008",
+        "ads-0009",
         "ads-0012",
       ]);
       expect(exported.standards.every((standard) => standard.status === "Approved")).toBe(true);
@@ -682,24 +684,10 @@ describe("docs-reference export", () => {
     }
   });
 
-  it("exports ADS-0009 cleanly with Mintlify MDX safety and stripped Lint Rules when promoted to Approved", async () => {
+  it("exports ADS-0009 cleanly with Mintlify MDX safety and stripped Lint Rules", async () => {
     const fixtureRoot = await createTempRepoFixture();
     process.env.GITHUB_SHA = "d".repeat(40);
     try {
-      const ads0009Path = resolve(fixtureRoot, "ads/0009-operation-behavior/index.md");
-      const draftContent = await readFile(ads0009Path, "utf8");
-      expect(draftContent).toContain('status: "Draft"');
-      expect(
-        (await buildDocsReference(fixtureRoot)).standards.map((standard) => standard.slug),
-      ).not.toContain("ads-0009");
-      await writeFile(
-        ads0009Path,
-        draftContent
-          .replace('status: "Draft"', 'status: "Approved"')
-          .replace("- **Status**: Draft", "- **Status**: Approved"),
-        "utf8",
-      );
-
       const exported = await buildDocsReference(fixtureRoot);
       expect(exported.standards.map((standard) => standard.slug)).toEqual([
         "ads-0001",
@@ -720,7 +708,7 @@ describe("docs-reference export", () => {
       expect(ads0009?.title).toBe("ADS-0009: Operation Behavior Marks");
       expect(ads0009?.sidebarTitle).toBe("ADS-0009 · Operation Behavior");
       expect(ads0009?.status).toBe("Approved");
-      expect(ads0009?.updated).toBe("2026-12-04");
+      expect(ads0009?.updated).toBe("2026-12-08");
       expect(ads0009?.rules).toEqual([
         {
           id: "photon-ads/ads-0009-behavior-declared",
@@ -738,13 +726,13 @@ describe("docs-reference export", () => {
           id: "photon-ads/ads-0009-behavior-method",
           severity: "error",
           summary:
-            "Behavior marks must agree with the HTTP method: a `GET` or `HEAD` is `readOnly: true` and `idempotent: true`, `readOnly: true` never goes with `destructive: true`, and a `POST` or `PATCH` with `readOnly: false` and `idempotent: true` declares `Idempotency-Key`.",
+            "Behavior marks must agree with the HTTP method: a `GET` or `HEAD` is `readOnly: true` and `idempotent: true`, `readOnly: true` never goes with `destructive: true`, and a `POST` or `PATCH` that declares `Idempotency-Key` is `idempotent: false`.",
         },
         {
           id: "photon-ads/ads-0009-behavior-review",
           severity: "warn",
           summary:
-            "Flags a `PUT`, `PATCH`, or `DELETE` that is not `destructive: true`, and a `PUT` or `DELETE` that is not `idempotent: true`, for the code owners to review.",
+            "Flags a `PUT`, `PATCH`, or `DELETE` that is not `destructive: true`, and a `PUT` or `DELETE` that is not `idempotent: true`, for review.",
         },
       ]);
       expect(ads0009?.body).not.toMatch(/^---/);
@@ -754,6 +742,7 @@ describe("docs-reference export", () => {
       expect(ads0009?.body).toContain("## Examples");
       expect(ads0009?.body).toContain("## Changelog");
       expect(ads0009?.body).toContain("Drafted as `ADS-0009`.");
+      expect(ads0009?.body).toContain("Approved as `ADS-0009`.");
       expect(ads0009?.body).not.toMatch(/^##\s+(?:Deterministic\s+)?Lint\s+Rules\b/im);
       expect(() =>
         validateMintlifyMdxSafety("ads/0009-operation-behavior/index.md", ads0009?.body ?? ""),
