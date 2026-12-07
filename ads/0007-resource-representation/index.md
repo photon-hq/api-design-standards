@@ -3,13 +3,11 @@ title: "ADS-0007: Resource Representation Consistency"
 sidebarTitle: "ADS-0007 · Resource Representation"
 description: "Single canonical resource schemas, per-service Operation resources, cross-method response consistency, strict collection slices, mutation input symmetry, sub-resources, and the x-photon-resource OpenAPI extension across Photon public HTTP APIs."
 ads: "0007"
-status: "Approved"
 updated: "2026-12-01"
 ---
 
 # ADS-0007: Resource Representation Consistency
 
-- **Status**: Approved
 - **Updated**: 2026-12-01
 
 When a resource uses one canonical schema across reads, lists, and mutations, callers, generated SDKs, CLIs, dashboards, and automated agents can cache, diff, and update state without endpoint-specific field mappers or per-method type conversions. This standard is part of Photon API Design Standards and uses the keywords **MUST**, **MUST NOT**, **SHOULD**, and **MAY** as described in RFC 2119.

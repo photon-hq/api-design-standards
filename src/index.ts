@@ -16,7 +16,6 @@ export type {
   AdsRuleOptions,
   AdsRuleSeverity,
   AdsStandardMetadata,
-  AdsStatus,
   RedoclyLocation,
   RedoclyOas3Rule,
   RedoclyOas3Visitor,

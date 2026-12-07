@@ -3,13 +3,11 @@ title: "ADS-0012: API-First Principle and HTTP Surface Boundaries"
 sidebarTitle: "ADS-0012 · API Surface Boundaries"
 description: "API-First default for Photon capabilities, the three-tier HTTP surface taxonomy (Public API, Dashboard-scoped API, and reserved /v1/internal/ third-party integration callbacks), and OpenAPI path hygiene."
 ads: "0012"
-status: "Approved"
 updated: "2026-12-05"
 ---
 
 # ADS-0012: API-First Principle and HTTP Surface Boundaries
 
-- **Status**: Approved
 - **Updated**: 2026-12-05
 
 An API-First platform gives external developers, SDKs, CLIs, AI agents, and first-party web applications the same reliable HTTP contracts, while keeping browser-bound flows and third-party provider callbacks clearly separated from public APIs. This standard defines Photon's API-First principle, the three-tier HTTP surface taxonomy, graduation rules from Dashboard-scoped endpoints to the Public API, and OpenAPI path hygiene. It is part of Photon API Design Standards and uses the keywords **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT**, and **MAY** as described in RFC 2119.
