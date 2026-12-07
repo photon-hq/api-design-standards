@@ -3,12 +3,12 @@ title: "ADS-0010: Error Reasons"
 sidebarTitle: "ADS-0010 · Error Reasons"
 description: "When one error code covers several fixes, the problem carries a separate machine-readable reason, so a client can choose the fix without parsing detail."
 ads: "0010"
-updated: "2026-12-04"
+updated: "2026-12-07"
 ---
 
 # ADS-0010: Error Reasons
 
-- **Updated**: 2026-12-04
+- **Updated**: 2026-12-07
 
 Photon errors are RFC 9457 problem details with a stable `code`. Some codes cover more than one fix. For example, `ENTITLEMENT_REQUIRED` can mean that the organization needs a payment card, a plan upgrade, or to pay an overdue balance. The code alone does not tell a client which fix to offer, and `detail` is text for people, not for programs. This standard adds a separate `reason` member that names the cause, defines its format, and says how clients read it. It is part of Photon API Design Standards and uses the keywords **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT**, and **MAY** as described in RFC 2119.
 
@@ -51,11 +51,6 @@ A problem `code` names one kind of failure. A client can still need to know why 
 - Adding a `reason` value to a `code` is a compatible change.
 - A client **MUST** treat a `reason` value it does not know like the same `code` without a more specific reason. This applies to generated SDKs too: a value outside a documented `enum` is not an error.
 - Removing a value, or changing what a value means, is a breaking change.
-
-### 5. The list of codes that carry a reason
-
-- Which codes cover several fixes is a reviewed list. The service keeps it with its error definitions.
-- The service passes the same list to its API lint configuration, so lint can check that every listed code declares `reason`.
 
 ## Examples
 
@@ -220,10 +215,10 @@ The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) checks ADS-0
 
 | Rule ID | Default Severity | What it enforces |
 | --- | --- | --- |
-| `photon-ads/ads-0010-problem-reason` | `warn` | When a problem's `code` is a `const` or single-value `enum` listed in the rule's `codes` option, requires a top-level `reason` property that is listed in `required`. The `codes` option is empty by default, so the rule reports nothing until a service sets it. |
+| `photon-ads/ads-0010-problem-reason` | `warn` | When a problem's `code` is a `const` or single-value `enum` listed in the rule's `codes` option, requires a top-level `reason` property that is listed in `required`. The `codes` option is empty by default, so the rule reports nothing until it is configured. |
 | `photon-ads/ads-0010-reason-shape` | `warn` | For a problem that declares a top-level `reason`, requires `reason` in `required`, a non-nullable string, `enum` and `const` values that match `^[a-z][a-z0-9_]*$` with at most 63 characters, `minLength: 1` when the string has no `enum` or `const`, and a `code` property on the problem. A `reason` without an `enum` passes only when its own schema, or every `anyOf` and `oneOf` branch, directly or through `allOf` or `$ref`, declares a `minLength` of at least 1, a non-empty `const`, or an `enum` without an empty string. `pattern` and `format` do not count. |
 
-Set the list of codes that cover several fixes (rule 5) with the `codes` option:
+Set the codes that cover several fixes (rule 1) with the `codes` option:
 
 ```yaml
 rules:
@@ -238,4 +233,4 @@ When a listed code has a `reason` that is not in `required`, both rules report i
 
 ## Changelog
 
-- **2026-12-04**: Drafted as `ADS-0010`.
+- **2026-12-07**: Approved and published as `ADS-0010`.

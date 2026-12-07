@@ -516,11 +516,11 @@ describe("docs-reference export", () => {
     expect(frontmatter?.title).toBe("ADS-0010: Error Reasons");
     expect(frontmatter?.sidebarTitle).toBe("ADS-0010 · Error Reasons");
     expect(frontmatter?.status).toBeUndefined();
-    expect(frontmatter?.updated).toBe("2026-12-04");
+    expect(frontmatter?.updated).toBe("2026-12-07");
     expect(body).toContain("## Normative Rules");
     expect(body).toContain("## Examples");
     expect(body).toContain("## Changelog");
-    expect(body).toContain("Drafted as `ADS-0010`.");
+    expect(body).toContain("Approved and published as `ADS-0010`.");
     expect(() => validateMintlifyMdxSafety(label, body)).not.toThrow();
 
     const publishableBody = stripLintRulesSection(body);
