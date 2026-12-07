@@ -3,13 +3,11 @@ title: "ADS-0011: Specification Extensions"
 sidebarTitle: "ADS-0011 · Extensions"
 description: "When OpenAPI has a field for a fact, the contract uses the field. A Photon extension starts with x-photon- and is named for what it describes."
 ads: "0011"
-status: "Draft"
 updated: "2026-12-04"
 ---
 
 # ADS-0011: Specification Extensions
 
-- **Status**: Draft
 - **Updated**: 2026-12-04
 
 Code generators, documentation renderers, and linters understand the fields that OpenAPI defines. A specification extension is understood only by the tools that know it. A fact that a contract states only in an extension is lost to every other tool. An extension with a generic or unprefixed name cannot be traced to its definition, and it cannot be kept apart from another tool's extension with the same name. This standard defines when a contract uses an OpenAPI field instead of an extension, how Photon names its own extensions, and which tool extensions a contract may use. It is part of Photon API Design Standards and uses the keywords **MUST**, **MUST NOT**, and **MAY** as described in RFC 2119.

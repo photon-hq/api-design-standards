@@ -6,7 +6,7 @@ description: "Design conventions behind Photon's public HTTP APIs, why we publis
 
 # API Design Standards
 
-**Photon API Design Standards (ADS)** are the public design conventions that govern how Photon structures resources, identifiers, URLs, payloads, and errors across its public HTTP APIs. Photon is API-first by default: core product capabilities ship as documented public HTTP APIs consumed uniformly by external developers, generated SDKs, the CLI, AI agents, and the Photon Dashboard. Every standard published here is approved as a binding convention for new and redesigned Photon endpoints.
+**Photon API Design Standards (ADS)** are the public design conventions that govern how Photon structures resources, identifiers, URLs, payloads, and errors across its public HTTP APIs. Photon is API-first by default: core product capabilities ship as documented public HTTP APIs consumed uniformly by external developers, generated SDKs, the CLI, AI agents, and the Photon Dashboard. Every standard published here is an active, binding convention for new and redesigned Photon endpoints.
 
 ## Why We Publish These Standards
 
