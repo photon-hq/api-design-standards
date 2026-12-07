@@ -3,12 +3,12 @@ title: "ADS-0011: Specification Extensions"
 sidebarTitle: "ADS-0011 · Extensions"
 description: "When OpenAPI has a field for a fact, the contract uses the field. A Photon extension starts with x-photon- and is named for what it describes."
 ads: "0011"
-updated: "2026-12-04"
+updated: "2026-12-07"
 ---
 
 # ADS-0011: Specification Extensions
 
-- **Updated**: 2026-12-04
+- **Updated**: 2026-12-07
 
 Code generators, documentation renderers, and linters understand the fields that OpenAPI defines. A specification extension is understood only by the tools that know it. A fact that a contract states only in an extension is lost to every other tool. An extension with a generic or unprefixed name cannot be traced to its definition, and it cannot be kept apart from another tool's extension with the same name. This standard defines when a contract uses an OpenAPI field instead of an extension, how Photon names its own extensions, and which tool extensions a contract may use. It is part of Photon API Design Standards and uses the keywords **MUST**, **MUST NOT**, and **MAY** as described in RFC 2119.
 
@@ -67,7 +67,7 @@ When an extension on a `oneOf` or `anyOf` schema names the union's discriminatin
 
 ### 5. Existing extensions
 
-The service that owns an existing extension that breaks these rules changes it. Until then, the service **MAY** keep the extension with an `ignore` entry for its path, path and method, or component schema. Each such entry **MUST** give a `reason`. An `ignore` entry cannot match an extension anywhere else, such as under `info` or `components.parameters`, so such an extension **MUST** be renamed or removed before the contract adopts ADS-0011.
+A contract **MAY** keep an existing extension that breaks these rules with an `ignore` entry for its path, path and method, or component schema. Each such entry **MUST** give a `reason`. An `ignore` entry cannot match an extension anywhere else, such as under `info` or `components.parameters`, so such an extension **MUST** be renamed or removed before the contract adopts ADS-0011.
 
 ## Examples
 
@@ -184,8 +184,8 @@ The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS
 
 The reviewed list in rule 3 holds one tool extension: [`x-enumDescriptions`, defined by Redocly](https://redocly.com/docs/platform/content/api-docs/openapi-extensions/x-enum-descriptions) as a map from each enum value to its description.
 
-Lint cannot tell whether OpenAPI has a field for the fact that an extension states (rule 1), whether a standard defines a Photon extension (rule 2), or whether a tool extension keeps the tool's structure and meaning (rule 3). Reviewers check these rules.
+Lint cannot tell whether OpenAPI has a field for the fact that an extension states (rule 1), whether a standard defines a Photon extension (rule 2), or whether a tool extension keeps the tool's structure and meaning (rule 3).
 
 ## Changelog
 
-- **2026-12-04**: Drafted as `ADS-0011`.
+- **2026-12-07**: Approved and published as `ADS-0011`.
