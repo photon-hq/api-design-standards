@@ -95,8 +95,6 @@ export const ADS_0004_METADATA: AdsStandardMetadata = {
 
 export const ASYNC_EXTENSION = "x-photon-async";
 export const ASYNC_EVENT_NAME_RE = /^[a-z][a-z0-9_-]*(?:\.[a-z0-9_-]+)+$/;
-export const ASYNC_OUTCOMES = ["event", "none"] as const;
-export type AsyncOutcome = (typeof ASYNC_OUTCOMES)[number];
 
 export type AsyncExtensionValidationResult =
   | { readonly valid: true; readonly outcome: "event"; readonly events: readonly string[] }
