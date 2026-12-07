@@ -1,5 +1,3 @@
-export type AdsStatus = "Draft" | "Reviewing" | "Approved" | "Deprecated";
-
 export type AdsRuleSeverity = "error" | "warn" | "off";
 
 export interface AdsIgnoreEntry {
