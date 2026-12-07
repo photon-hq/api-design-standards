@@ -35,10 +35,10 @@ A problem `code` names one kind of failure. A client can still need to know why 
 
 `reason` is a top-level extension member of the problem object (RFC 9457, Section 3.2).
 
-- The problem schema **MUST** declare `reason` as `type: string`, **MUST** list it in `required`, and **MUST NOT** make it nullable.
+- A problem schema that declares `reason` **MUST** declare it as `type: string`, **MUST** list it in `required`, and **MUST NOT** make it nullable.
 - Each value **MUST** be stable and machine-readable, in lowercase `snake_case` that matches `^[a-z][a-z0-9_]*$`, with at most 63 characters.
 - The problem schema **MUST** document every value and the fix it calls for. Use an `enum` with a description of each value, or a string whose `description` lists the known values.
-- A `reason` without an `enum` **MUST** declare `minLength: 1`, so that it never accepts an empty string.
+- A `reason` without an `enum` or a `const` **MUST** declare `minLength: 1`, so that it never accepts an empty string.
 
 ### 3. `reason` refines `code`
 
@@ -216,12 +216,12 @@ if (problem.detail?.includes("payment card")) {
 
 ## Lint Rules
 
-The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) checks ADS-0010 with the following deterministic OpenAPI 3 rules. Both rules run at `warn` severity in `photon-ads/recommended`. They read the schema of every `4xx`, `5xx`, `4XX`, `5XX`, and `default` response of every operation, for `application/problem+json` and other JSON media types. They follow `$ref`, merge `allOf`, and check each `oneOf` and `anyOf` branch as its own problem. A problem that several operations share is reported once, at the `code` or `reason` property to change. Both rules accept rule-level `ignore` entries: `path` with an optional `method`, and `schema` for a component problem schema.
+The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) checks ADS-0010 with the following deterministic OpenAPI 3 rules. Both rules run at `warn` severity in `photon-ads/recommended`. They read the schema of every `4xx`, `5xx`, `4XX`, `5XX`, and `default` response of every operation, for `application/problem+json` and other JSON media types. Like the `ADS-0001`–`ADS-0008` rules, they skip synthetic third-party callback stubs (`ADS-0012`): operations marked `"x-photon-documented": false` under the exact lowercase `/v1/internal/` prefix with at least one non-empty suffix segment, and PathItems whose declared operations are all such stubs. They follow `$ref`, merge `allOf`, and check each `oneOf` and `anyOf` branch as its own problem. A problem that several operations share is reported once, at the `code` or `reason` property to change. Both rules accept rule-level `ignore` entries: `path` with an optional `method`, and `schema` for a component problem schema.
 
 | Rule ID | Default Severity | What it enforces |
 | --- | --- | --- |
 | `photon-ads/ads-0010-problem-reason` | `warn` | When a problem's `code` is a `const` or single-value `enum` listed in the rule's `codes` option, requires a top-level `reason` property that is listed in `required`. The `codes` option is empty by default, so the rule reports nothing until a service sets it. |
-| `photon-ads/ads-0010-reason-shape` | `warn` | For a problem that declares a top-level `reason`, requires `reason` in `required`, a non-nullable string, `enum` and `const` values that match `^[a-z][a-z0-9_]*$` with at most 63 characters, `minLength: 1` when the string has no `enum`, and a `code` property on the problem. A `reason` without an `enum` passes only when every `anyOf` and `oneOf` branch, directly or through `allOf` or `$ref`, declares a `minLength` of at least 1, a non-empty `const`, or an `enum` without an empty string. `pattern` and `format` do not count. |
+| `photon-ads/ads-0010-reason-shape` | `warn` | For a problem that declares a top-level `reason`, requires `reason` in `required`, a non-nullable string, `enum` and `const` values that match `^[a-z][a-z0-9_]*$` with at most 63 characters, `minLength: 1` when the string has no `enum` or `const`, and a `code` property on the problem. A `reason` without an `enum` passes only when every `anyOf` and `oneOf` branch, directly or through `allOf` or `$ref`, declares a `minLength` of at least 1, a non-empty `const`, or an `enum` without an empty string. `pattern` and `format` do not count. |
 
 Set the list of codes that cover several fixes (rule 5) with the `codes` option:
 

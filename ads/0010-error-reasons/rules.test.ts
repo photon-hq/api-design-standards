@@ -262,6 +262,55 @@ describe("ADS-0010 end-to-end Redocly CLI enforcement", () => {
     expect(await lintAds0010(VALID_PATHS, VALID_COMPONENTS, REDOCLY_CONFIG)).toEqual([]);
   });
 
+  it("accepts a non-empty const reason without minLength", async () => {
+    const components = {
+      schemas: {
+        PlanChangeRejectedProblem: problem(
+          { type: "string", const: "PLAN_CHANGE_REJECTED" },
+          { reason: { type: "string", description: "plan_locked: wait.", const: "plan_locked" } },
+          ["type", "title", "status", "code", "reason"],
+        ),
+      },
+    };
+    const paths = {
+      "/v1/projects/{projectId}/plan": {
+        post: op("changePlan", { "409": problemResponse(schemaRef("PlanChangeRejectedProblem")) }),
+      },
+    };
+    expect(await lintAds0010(paths, components)).toEqual([]);
+  });
+
+  it("skips synthetic /v1/internal/ callback stubs and checks the same operation when documented", async () => {
+    const components = {
+      schemas: {
+        CallbackProblem: problem(
+          { type: "string", const: "ENTITLEMENT_REQUIRED" },
+          { reason: { type: "integer" } },
+        ),
+      },
+    };
+    const callback = op("receiveVendorEvent", {
+      "400": problemResponse(schemaRef("CallbackProblem")),
+    });
+    const stub = await lintAds0010(
+      {
+        "/v1/internal/vendor/events": { post: { ...callback, "x-photon-documented": false } },
+      },
+      components,
+    );
+    expect(stub).toEqual([]);
+
+    const documented = await lintAds0010(
+      { "/v1/internal/vendor/events": { post: callback } },
+      components,
+    );
+    expect(documented.map(({ rule, pointer }) => `${rule} ${pointer}`)).toEqual([
+      "ads-0010-problem-reason #/components/schemas/CallbackProblem/properties/reason",
+      "ads-0010-reason-shape #/components/schemas/CallbackProblem/properties/reason",
+      "ads-0010-reason-shape #/components/schemas/CallbackProblem/properties/reason",
+    ]);
+  });
+
   it("reports nothing for problem-reason with the default empty codes option", async () => {
     const components = {
       schemas: {

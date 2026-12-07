@@ -51,7 +51,7 @@ export const ADS_0010_METADATA: AdsStandardMetadata = {
     ),
     warnRule(
       "ads-0010-reason-shape",
-      "A problem's top-level `reason` must be required and a non-nullable string, with `enum` values in lowercase `snake_case` of at most 63 characters or `minLength: 1` when it has no `enum`, and the problem must declare `code`.",
+      "A problem's top-level `reason` must be required and a non-nullable string, with `enum` and `const` values in lowercase `snake_case` of at most 63 characters, or `minLength: 1` when it has neither, and the problem must declare `code`.",
     ),
   ],
 };
