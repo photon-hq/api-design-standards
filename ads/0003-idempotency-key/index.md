@@ -24,7 +24,7 @@ The `Idempotency-Key` request header lets a client retry a non-idempotent reques
 
 A `POST` operation, or a `PATCH` operation whose effect is not idempotent, **MAY** declare an `Idempotency-Key` header parameter.
 
-- A create operation (a `POST` on a collection, the "Create resource" method in `ADS-0005`) **SHOULD** declare `Idempotency-Key`. A create is not idempotent, so a client that retries after a timeout or a lost response creates a duplicate unless the request carries a key. Generated SDKs already generate a key for these operations (rule 4).
+- A create operation (a `POST` on a collection, the "Create resource" method in `ADS-0005`) **SHOULD** declare `Idempotency-Key`. A create is not idempotent, so a client that retries after a timeout or a lost response creates a duplicate unless the request carries a key. Rule 4 asks generated SDKs to generate a key only for an operation that declares `Idempotency-Key`, so their retries of a create without the header carry no key.
 - The `Idempotency-Key` header **MUST** be optional. An operation **MUST NOT** declare it with `required: true`, and a server **MUST NOT** reject a request because the header is absent.
 - The `IdempotencyKeyRequiredProblem` problem (code `IDEMPOTENCY_KEY_REQUIRED`) **MUST NOT** appear in an API contract.
 - A `PATCH` operation whose effect is already idempotent (for example, a merge patch that sets fields to given values) **SHOULD NOT** declare `Idempotency-Key`.
