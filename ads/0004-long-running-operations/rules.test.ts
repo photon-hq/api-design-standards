@@ -1103,6 +1103,53 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
             },
           },
         },
+        "/v1/projects/{projectId}/domains/{domainId}/renew": {
+          parameters: [pathParam("projectId"), pathParam("domainId")],
+          post: {
+            operationId: "renewDomain",
+            summary: "Return the domain through an allOf wrapper",
+            responses: {
+              "202": accepted({
+                allOf: [{ $ref: "#/components/schemas/Domain" }],
+                description: "The domain, renewing.",
+              }),
+            },
+          },
+        },
+        "/v1/projects/{projectId}/domains/{domainId}/transfer": {
+          parameters: [pathParam("projectId"), pathParam("domainId")],
+          post: {
+            operationId: "transferDomain",
+            summary: "Union beside the schema's own properties",
+            responses: {
+              "202": accepted({
+                type: "object",
+                properties: { note: { type: "string" } },
+                oneOf: [
+                  { $ref: "#/components/schemas/DomainPending" },
+                  { $ref: "#/components/schemas/Domain" },
+                ],
+              }),
+            },
+          },
+        },
+        "/v1/projects/{projectId}/exports": {
+          parameters: [pathParam("projectId")],
+          post: {
+            operationId: "startExport",
+            summary: "Own properties that make the remaining branch Operation-shaped",
+            responses: {
+              "202": accepted({
+                type: "object",
+                properties: { submittedAt: { type: "string", format: "date-time" } },
+                oneOf: [
+                  { $ref: "#/components/schemas/DomainPending" },
+                  { $ref: "#/components/schemas/Domain" },
+                ],
+              }),
+            },
+          },
+        },
         "/v1/projects/{projectId}/registrations": {
           parameters: [pathParam("projectId")],
           post: {
@@ -1248,6 +1295,7 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
     );
     expect([...flaggedPaths].sort()).toEqual([
       "/v1/projects/{projectId}/builds",
+      "/v1/projects/{projectId}/exports",
       "/v1/projects/{projectId}/imports",
       "/v1/projects/{projectId}/jobs",
       "/v1/projects/{projectId}/reports",

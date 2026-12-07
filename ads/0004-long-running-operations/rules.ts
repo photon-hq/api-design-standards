@@ -834,21 +834,49 @@ function isCanonicalNonOperationResource(node: unknown): boolean {
 }
 
 /**
+ * A schema that is a canonical non-Operation resource: one that resolves to
+ * the annotated component, or an `allOf` with such a member, since every
+ * instance of an `allOf` is an instance of each member.
+ */
+function isCanonicalResourceSchema(
+  schema: unknown,
+  resolve: ResolverFn,
+  from: string | undefined,
+  seen: Set<unknown> = new Set(),
+): boolean {
+  const target = resolveRefTarget(schema, resolve, from);
+  if (!isRecord(target.node) || seen.has(target.node)) {
+    return false;
+  }
+  seen.add(target.node);
+  if (isCanonicalNonOperationResource(target.node)) {
+    return true;
+  }
+  const { allOf } = target.node;
+  return (
+    Array.isArray(allOf) &&
+    allOf.some((member) => isCanonicalResourceSchema(member, resolve, target.from, seen))
+  );
+}
+
+const UNION_KEYWORDS = new Set(["oneOf", "anyOf", "discriminator"]);
+
+/**
  * The parts of a `202` schema the structural fingerprint applies to: none
- * when the schema resolves to a canonical non-Operation resource, the direct
- * `oneOf`/`anyOf` branches that don't when some branches do, and otherwise
- * `null`, meaning the whole schema.
+ * when the schema is a canonical non-Operation resource; when only some
+ * direct `oneOf`/`anyOf` branches are, each other branch together with the
+ * schema's own keywords; and otherwise `null`, meaning the whole schema.
  */
 function structuralFingerprintFragments(
   schema: unknown,
   resolve: ResolverFn,
   from: string | undefined,
 ): readonly SchemaFragment[] | null {
-  const target = resolveRefTarget(schema, resolve, from);
-  if (isCanonicalNonOperationResource(target.node)) {
+  if (isCanonicalResourceSchema(schema, resolve, from)) {
     return [];
   }
-  if (!isRecord(target.node) || "properties" in target.node || "allOf" in target.node) {
+  const target = resolveRefTarget(schema, resolve, from);
+  if (!isRecord(target.node)) {
     return null;
   }
   const { oneOf, anyOf } = target.node;
@@ -857,14 +885,16 @@ function structuralFingerprintFragments(
   }
   const branches: readonly unknown[] = Array.isArray(oneOf) ? oneOf : (anyOf as unknown[]);
   const kept = branches.filter(
-    (branch) =>
-      !isCanonicalNonOperationResource(resolveRefTarget(branch, resolve, target.from).node),
+    (branch) => !isCanonicalResourceSchema(branch, resolve, target.from),
   );
   if (kept.length === branches.length) {
     return null;
   }
-  return kept.map((node) => ({
-    node,
+  const base = Object.fromEntries(
+    Object.entries(target.node).filter(([keyword]) => !UNION_KEYWORDS.has(keyword)),
+  );
+  return kept.map((branch) => ({
+    node: { allOf: [base, branch] },
     ...(target.from !== undefined ? { from: target.from } : {}),
   }));
 }
