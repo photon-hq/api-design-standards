@@ -706,7 +706,7 @@ describe("docs-reference export", () => {
           id: "photon-ads/ads-0009-behavior-review",
           severity: "warn",
           summary:
-            "Flags a `PUT`, `PATCH`, or `DELETE` that is not `destructive: true`, and a `PUT` or `DELETE` that is not `idempotent: true`, for review.",
+            "Flags a `PUT`, `PATCH`, or `DELETE` that is not `destructive: true`, and a `PUT` or `DELETE` that is not `idempotent: true`.",
         },
       ]);
       expect(ads0009?.body).not.toMatch(/^---/);
