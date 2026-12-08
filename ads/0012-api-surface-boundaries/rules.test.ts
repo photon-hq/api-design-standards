@@ -10,6 +10,7 @@ import {
   isSyntheticInternalPathItem,
   isValidInternalCallbackPath,
 } from "../../src/openapi-utils.js";
+import { isolateFromAds0013 } from "../0013-api-versioning/test-helpers.js";
 import {
   ADS_0012_METADATA,
   AUDIENCE_EXTENSIONS,
@@ -747,6 +748,7 @@ describe("ADS-0012 standalone mode (no configured origins)", () => {
 describe("ADS-0012 unified Gate OpenAPI mode (parameterized origins & Tier 3 stubs)", () => {
   it("passes valid Tier 1 Public API, Tier 2 Dashboard-scoped, and Tier 3 undocumented callback stubs across ALL ADS-0001..0008 and ADS-0012 rules (including ADS-0008 parameter and request-body descriptions)", async () => {
     const configPath = await writeGateRedoclyConfig({
+      ...isolateFromAds0013(),
       "photon-ads/ads-0003-create-idempotency-key": "off",
     });
     const doc = baseOpenApi({

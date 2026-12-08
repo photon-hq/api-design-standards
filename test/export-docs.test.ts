@@ -127,7 +127,7 @@ describe("docs-reference export", () => {
       expect(first.overview.body).not.toMatch(pattern);
     }
 
-    expect(first.standards).toHaveLength(12);
+    expect(first.standards).toHaveLength(13);
     expect(first.standards.map((standard) => standard.slug)).toEqual([
       "ads-0001",
       "ads-0002",
@@ -141,6 +141,7 @@ describe("docs-reference export", () => {
       "ads-0010",
       "ads-0011",
       "ads-0012",
+      "ads-0013",
     ]);
     const ads0001 = first.standards[0];
     expect(ads0001).toBeDefined();
@@ -508,6 +509,26 @@ describe("docs-reference export", () => {
       validateMintlifyMdxSafety("ads/0012-api-surface-boundaries/index.md", ads0012?.body ?? ""),
     ).not.toThrow();
 
+    const ads0013 = first.standards[12];
+    expect(ads0013).toBeDefined();
+    expect(ads0013?.ads).toBe("0013");
+    expect(ads0013?.slug).toBe("ads-0013");
+    expect(ads0013?.folder).toBe("0013-api-versioning");
+    expect(ads0013?.title).toBe("ADS-0013: API Versioning");
+    expect(ads0013?.sidebarTitle).toBe("ADS-0013 · API Versioning");
+    expect(ads0013?.updated).toBe("2026-12-05");
+    expect(ads0013?.rules).toHaveLength(8);
+    expect(ads0013?.body).not.toMatch(/^---/);
+    expect(ads0013?.body).not.toMatch(/^#\s+/);
+    expect(ads0013?.body).toContain("## Scope");
+    expect(ads0013?.body).toContain("## Normative Rules");
+    expect(ads0013?.body).toContain("## Examples");
+    expect(ads0013?.body).toContain("## Changelog");
+    expect(ads0013?.body).not.toMatch(/^##\s+(?:Deterministic\s+)?Lint\s+Rules\b/im);
+    expect(() =>
+      validateMintlifyMdxSafety("ads/0013-api-versioning/index.md", ads0013?.body ?? ""),
+    ).not.toThrow();
+
     for (const standard of first.standards) {
       expect("status" in standard).toBe(false);
       expect(standard.body).not.toMatch(/^- \*\*Status\*\*:/m);
@@ -709,6 +730,7 @@ describe("docs-reference export", () => {
         "ads-0010",
         "ads-0011",
         "ads-0012",
+        "ads-0013",
         "ads-0099",
       ]);
       expect(exported.standards.every((standard) => !("status" in standard))).toBe(true);
@@ -735,6 +757,7 @@ describe("docs-reference export", () => {
         "ads-0010",
         "ads-0011",
         "ads-0012",
+        "ads-0013",
       ]);
 
       const ads0009 = exported.standards[8];

@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { stringify as stringifyYaml } from "yaml";
+import { isolateFromAds0013 } from "../0013-api-versioning/test-helpers.js";
 import {
   ADS_0004_METADATA,
   ASYNC_EVENT_NAME_RE,
@@ -84,11 +85,20 @@ function runRedoclyLint(
   };
 }
 
+let defaultSyntheticConfig: string | undefined;
+
 async function lintOpenApi(doc: Record<string, unknown>, configPath?: string, cwd?: string) {
   specCounter += 1;
   const specPath = join(tempDir, `spec-${specCounter}.yaml`);
   await writeFile(specPath, stringifyYaml(doc), "utf8");
-  return runRedoclyLint(specPath, configPath, cwd);
+  let resolvedConfig = configPath;
+  if (!resolvedConfig) {
+    if (!defaultSyntheticConfig) {
+      defaultSyntheticConfig = await writeRedoclyConfig(isolateFromAds0013());
+    }
+    resolvedConfig = defaultSyntheticConfig;
+  }
+  return runRedoclyLint(specPath, resolvedConfig, cwd);
 }
 
 async function writeRedoclyConfig(rules: Record<string, unknown>): Promise<string> {
