@@ -490,6 +490,12 @@ describe("docs-reference export", () => {
         summary:
           "Enforces ADS-0012 HTTP surface boundaries when apiOrigins or dashboardOrigins are configured: requires non-internal routed endpoints to be documented, forbids reserved internal paths on Dashboard origins, and forbids browser-session-only endpoints on programmatic API origins.",
       },
+      {
+        id: "photon-ads/ads-0012-no-audience-extensions",
+        severity: "error",
+        summary:
+          "No element of a published or served OpenAPI specification may carry an extension that marks it for a limited audience or hides it from some readers, such as `x-internal`.",
+      },
     ]);
     expect(ads0012?.body).not.toMatch(/^---/);
     expect(ads0012?.body).not.toMatch(/^#\s+/);

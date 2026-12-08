@@ -18,7 +18,7 @@ describe("photon-ads Redocly plugin exports", () => {
   it("exports plugin metadata, catalog helpers, ignore types, and Redocly plugin factory", () => {
     expect(PLUGIN_ID).toBe("photon-ads");
     expect(ADS_STANDARDS).toHaveLength(13);
-    expect(ADS_RULES).toHaveLength(54);
+    expect(ADS_RULES).toHaveLength(55);
 
     expect(getStandardByNumber("0001")?.folder).toBe("0001-resource-identifiers");
     expect(getStandardByNumber("0002")?.folder).toBe("0002-top-level-json-response");
@@ -76,6 +76,7 @@ describe("photon-ads Redocly plugin exports", () => {
     expect(getRuleById("photon-ads/ads-0011-union-discriminator")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0012-no-internal-paths")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0012-surface-boundaries")?.severity).toBe("error");
+    expect(getRuleById("photon-ads/ads-0012-no-audience-extensions")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0013-no-legacy-version-header")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0013-dated-info-version")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0013-x-photon-versions-valid")?.severity).toBe("error");
@@ -134,6 +135,7 @@ describe("photon-ads Redocly plugin exports", () => {
       "photon-ads/ads-0011-union-discriminator": "error",
       "photon-ads/ads-0012-no-internal-paths": "error",
       "photon-ads/ads-0012-surface-boundaries": "error",
+      "photon-ads/ads-0012-no-audience-extensions": "error",
       "photon-ads/ads-0013-no-legacy-version-header": "error",
       "photon-ads/ads-0013-dated-info-version": "error",
       "photon-ads/ads-0013-x-photon-versions-valid": "error",
@@ -220,6 +222,7 @@ describe("photon-ads Redocly plugin exports", () => {
       "ads-0010-reason-shape",
       "ads-0011-extension-name",
       "ads-0011-union-discriminator",
+      "ads-0012-no-audience-extensions",
       "ads-0012-no-internal-paths",
       "ads-0012-surface-boundaries",
       "ads-0013-dated-info-version",

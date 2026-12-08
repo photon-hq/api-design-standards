@@ -19,7 +19,7 @@ Each standard in **Photon API Design Standards (ADS)** defines a service-agnosti
 | [ADS-0009](./ads/0009-operation-behavior/index.md) | Operation Behavior Marks | `photon-ads/ads-0009-behavior-declared`, `photon-ads/ads-0009-mcp-extension`, `photon-ads/ads-0009-behavior-method`, `photon-ads/ads-0009-behavior-review` |
 | [ADS-0010](./ads/0010-error-reasons/index.md) | Error Reasons | `photon-ads/ads-0010-problem-reason`, `photon-ads/ads-0010-reason-shape` |
 | [ADS-0011](./ads/0011-specification-extensions/index.md) | Specification Extensions | `photon-ads/ads-0011-extension-name`, `photon-ads/ads-0011-union-discriminator` |
-| [ADS-0012](./ads/0012-api-surface-boundaries/index.md) | API-First Principle and HTTP Surface Boundaries | `photon-ads/ads-0012-no-internal-paths`, `photon-ads/ads-0012-surface-boundaries` |
+| [ADS-0012](./ads/0012-api-surface-boundaries/index.md) | API-First Principle and HTTP Surface Boundaries | `photon-ads/ads-0012-no-internal-paths`, `photon-ads/ads-0012-surface-boundaries`, `photon-ads/ads-0012-no-audience-extensions` |
 | [ADS-0013](./ads/0013-api-versioning/index.md) | API Versioning | `photon-ads/ads-0013-no-legacy-version-header`, `photon-ads/ads-0013-dated-info-version`, `photon-ads/ads-0013-x-photon-versions-valid`, `photon-ads/ads-0013-photon-version-schema`, `photon-ads/ads-0013-operation-version-header`, `photon-ads/ads-0013-version-response-header`, `photon-ads/ads-0013-version-error-problems`, `photon-ads/ads-0013-webhook-api-version` |
 
 Proposals are developed in collaborator pull requests in this repository. Every standard merged to `main` is active as a binding default for new and redesigned Photon public HTTP APIs and is published to the developer docs.
@@ -116,6 +116,7 @@ rules:
   photon-ads/ads-0011-union-discriminator: error
   photon-ads/ads-0012-no-internal-paths: error
   photon-ads/ads-0012-surface-boundaries: error
+  photon-ads/ads-0012-no-audience-extensions: error
   photon-ads/ads-0013-no-legacy-version-header: error
   photon-ads/ads-0013-dated-info-version: error
   photon-ads/ads-0013-x-photon-versions-valid: error

@@ -1,7 +1,7 @@
 ---
 title: "ADS-0012: API-First Principle and HTTP Surface Boundaries"
 sidebarTitle: "ADS-0012 · API Surface Boundaries"
-description: "API-First default for Photon capabilities, the three-tier HTTP surface taxonomy (Public API, Dashboard-scoped API, and reserved /v1/internal/ third-party integration callbacks), and OpenAPI path hygiene."
+description: "API-First default for Photon capabilities, the three-tier HTTP surface taxonomy (Public API, Dashboard-scoped API, and reserved /v1/internal/ third-party integration callbacks), OpenAPI path hygiene, and what a published OpenAPI specification may contain."
 ads: "0012"
 updated: "2026-12-05"
 ---
@@ -10,7 +10,7 @@ updated: "2026-12-05"
 
 - **Updated**: 2026-12-05
 
-An API-First platform gives external developers, SDKs, CLIs, AI agents, and first-party web applications the same reliable HTTP contracts, while keeping browser-bound flows and third-party provider callbacks clearly separated from public APIs. This standard defines Photon's API-First principle, the three-tier HTTP surface taxonomy, graduation rules from Dashboard-scoped endpoints to the Public API, and OpenAPI path hygiene. It is part of Photon API Design Standards and uses the keywords **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT**, and **MAY** as described in RFC 2119.
+An API-First platform gives external developers, SDKs, CLIs, AI agents, and first-party web applications the same reliable HTTP contracts, while keeping browser-bound flows and third-party provider callbacks clearly separated from public APIs. This standard defines Photon's API-First principle, the three-tier HTTP surface taxonomy, graduation rules from Dashboard-scoped endpoints to the Public API, OpenAPI path hygiene, and what a published OpenAPI specification may contain. It is part of Photon API Design Standards and uses the keywords **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT**, and **MAY** as described in RFC 2119.
 
 ## Scope
 
@@ -20,6 +20,7 @@ This standard governs HTTP surface boundaries across Photon APIs:
 - The three-tier HTTP surface taxonomy: Public API, Dashboard-scoped API, and third-party integration callbacks.
 - URL path and design rules that allow eligible Dashboard-scoped endpoints to graduate into the Public API without breaking URLs.
 - OpenAPI path hygiene prohibiting the reserved `/v1/internal/` namespace and static `internal` path segments in published public and Dashboard OpenAPI specifications.
+- The contents of every published or served OpenAPI specification, in every environment: only what customers can call, with first-party-only operations omitted rather than marked.
 
 Other contract layers are specified in companion standards:
 
@@ -99,6 +100,14 @@ In unified surface verification:
 - Any endpoint whose path equals `/v1/internal`, begins with `/v1/internal/` (case-insensitive), or contains an exact static `internal` segment **MUST NOT** declare a Dashboard origin in its effective `servers`.
 - Any Dashboard-scoped endpoint whose effective `security` requires browser-session authentication in every security alternative (every security requirement object is non-empty and includes at least one configured browser-session scheme, including combined AND requirements such as `[{ sessionCookie: [], csrfToken: [] }]` or `[{ sessionCookie: [], bearerAuth: [] }]`) **MUST NOT** declare a programmatic API origin in its effective `servers`. Endpoints that offer a programmatic-only or unauthenticated alternative (for example, `[{ sessionCookie: [] }, { bearerAuth: [] }]`) are not browser-session-bound and **MAY** be served on both origins.
 - Synthetic undocumented callback stubs under the exact lowercase `/v1/internal/` prefix with at least one non-empty suffix segment (`"x-photon-documented": false`) represent non-public third-party integration callbacks outside Public API compatibility guarantees and are exempt from published OpenAPI schema, identifier, method, pagination, field-description, and resource-representation rules (`ADS-0001`–`ADS-0008`) while remaining subject to origin boundary verification.
+
+### 5. Published OpenAPI specifications describe only what customers can call
+
+An OpenAPI specification that a Photon service publishes or serves is a contract with customers, and everything in it is open to them. This applies in every environment, including staging and preview environments, because anyone who can fetch a specification can read all of it. The unified document that automated surface verification inspects under rule 4 is a verification input, not a published specification. Its `"x-photon-documented": false` marker is not an audience flag under this rule, so the stubs it marks are outside this rule. Any extension listed below is still an audience flag, in a unified document too.
+
+- Every operation in a published public OpenAPI specification **MUST** be callable by a customer with a credential that Photon issues to customers, such as an API key, an OAuth access token, or a service identity. Every operation in a published Dashboard OpenAPI specification **MUST** be callable from a customer user's browser, either with a signed-in session or as the interactive sign-in handshake that rule 2.2 allows.
+- An operation, parameter, header, or field that only Photon's own services, staff tools, or other first-party callers can use **MUST** be omitted from every published OpenAPI specification. It **MUST NOT** be published with a flag that hides it from some readers or tools, because the flag hides nothing from a reader of the specification. This bullet does not let a first-party-only operation be routed on a programmatic API or Dashboard origin. Rules 2 and 4 still require every endpoint there to belong to one of rule 2's tiers and, outside the `/v1/internal/` callback namespace, to have a published definition.
+- An element of a published OpenAPI specification, including the document itself and its operations, path items, parameters, schemas, properties, and tags, **MUST NOT** carry an extension that marks it for a limited audience or hides it from some readers. Examples are `x-internal`, `x-audience`, `x-fern-audiences`, `x-ms-visibility`, `x-hidden`, `x-excluded`, and Photon-named equivalents such as `x-photon-internal`.
 
 ## Examples
 
@@ -251,6 +260,32 @@ components:
             - verified
 ```
 
+### Invalid audience flags in a published OpenAPI specification
+
+**Bad** — An operation that only first-party callers use stays in the specification with `x-internal`, and a field is hidden with a Photon-named flag. Omit the operation and the field instead:
+
+```yaml
+paths:
+  /v1/projects/{projectId}/reconciliations:
+    post:
+      operationId: reconcileProject
+      summary: Reconcile project state (first-party callers only)
+      x-internal: true
+      responses:
+        "202":
+          description: Reconciliation started.
+components:
+  schemas:
+    Project:
+      type: object
+      properties:
+        id:
+          type: string
+        shardKey:
+          type: string
+          x-photon-internal: true
+```
+
 ### Invalid internal paths in a published OpenAPI specification
 
 **Bad** — Exposing third-party callbacks, health probes, or nested preview helpers under `/v1/internal/...` or any static `internal` segment in a published OpenAPI document:
@@ -289,12 +324,13 @@ paths:
 
 ## Lint Rules
 
-The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS-0012 with the following deterministic OpenAPI 3 rules. Both rules run at `error` severity in `photon-ads/recommended` and support declarative rule-level `ignore` entries (`path` and optional `method`).
+The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS-0012 with the following deterministic OpenAPI 3 rules. All three rules run at `error` severity in `photon-ads/recommended` and support declarative rule-level `ignore` entries: `path` and optional `method`, and for `photon-ads/ads-0012-no-audience-extensions` also `schema` for an extension under `components.schemas`.
 
 | Rule ID | Default Severity | What it enforces |
 | --- | --- | --- |
 | `photon-ads/ads-0012-no-internal-paths` | `error` | Checks path templates under root `paths` and rejects any containing an exact static `internal` path segment (case-insensitive, ignoring empty segments and `{param}` path template parameters) — catching `/v1/internal`, `/v1/internal/...`, `/internal/...`, and nested `.../internal/...` paths while allowing `{internalId}` parameters and non-exact segments such as `/v1/international-rates` or `/v1/internal-tools`. Accepts optional `allowUndocumentedInternal: true` for unified routing verification so PathItems starting with the exact lowercase `/v1/internal/` prefix (followed by at least one non-empty segment) whose declared operations are each marked `"x-photon-documented": false` or matched by an `ignore` entry are exempted here and checked by `ads-0012-surface-boundaries` instead (any unignored documented operation, bare `/v1/internal`, `/v1/internal/`, mixed-case `/v1/Internal/...`, `/internal/...`, and nested `.../internal/...` paths outside the `/v1/internal/` prefix such as `/v1/projects/{projectId}/internal/preview` remain errors). |
 | `photon-ads/ads-0012-surface-boundaries` | `error` | Parameterized surface-boundary enforcement accepting `apiOrigins`, `dashboardOrigins`, and `sessionSecuritySchemes` (defaults to `["sessionCookie"]`). No-ops cleanly when both `apiOrigins` and `dashboardOrigins` are omitted or empty (standalone published OpenAPI mode). When configured, resolves effective `servers` (`operation.servers ?? pathItem.servers ?? root.servers` with OpenAPI's default `/` root server when root `servers` is omitted or empty, normalizing scheme/host case and trailing slashes while preserving path prefixes; compares normalized server URL strings directly without resolving relative URLs against the document's serving URL, so matching absolute configured origins requires absolute server URLs) and effective `security` (`operation.security !== undefined ? operation.security : root.security`), rejecting: (1) operations marked `"x-photon-documented": false` outside valid `/v1/internal/<segment>...` paths, (2) operations on reserved `internal` paths exposed on `dashboardOrigins`, and (3) browser-session-only operations exposed on `apiOrigins`. |
+| `photon-ads/ads-0012-no-audience-extensions` | `error` | Reports an audience or visibility extension on any OpenAPI object that allows specification extensions, at any depth, including the fields beside a `$ref`: `x-internal`, `x-audience`, `x-fern-audiences`, `x-ms-visibility`, `x-hidden`, `x-excluded`, `x-photon-internal`, `x-photon-audience`, `x-photon-visibility`, and `x-photon-hidden`, matched in any letter case. The `names` option adds names to the list. It does not read schema property names, `example`, `examples`, `default`, `const`, or `enum` values, or the values of other extensions. `x-photon-documented` is not on the list: it marks the routed endpoints without a published definition in the unified verification document of rule 4, which is not a published specification. The rule still reports a listed extension in a unified verification document, including on a stub. Lint does not check whether every operation is callable with a customer credential, or whether first-party-only operations are omitted. |
 
 All `ADS-0001`–`ADS-0008` rules automatically skip synthetic third-party callback stubs (operations marked `"x-photon-documented": false` under the exact lowercase `/v1/internal/` prefix with at least one non-empty suffix segment, and PathItems whose declared operations are all such stubs). Non-internal operations are never skipped in `ADS-0001`–`ADS-0008`, so setting `"x-photon-documented": false` on a non-internal path cannot bypass contract checks in standalone mode.
 
@@ -318,3 +354,4 @@ rules:
 ## Changelog
 
 - **2026-12-05**: Approved and published as `ADS-0012`, establishing Photon's API-First principle, the three-tier HTTP surface taxonomy (Public API, Dashboard-scoped API, and reserved `/v1/internal/...` third-party integration callbacks), OpenAPI path hygiene, and unified OpenAPI surface-boundary verification (`Operation.servers` and `x-photon-documented`).
+- **2026-12-05**: Added rule 5, which limits every published or served OpenAPI specification to what customers can call, requires first-party-only operations to be omitted rather than flagged, and forbids audience extensions, with a lint rule for the extensions.
