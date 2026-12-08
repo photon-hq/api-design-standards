@@ -1262,6 +1262,45 @@ export function isCustomActionSubRoute(
   return !isSubCollectionOrResource;
 }
 
+export function isCollectionCreationPost(
+  entry: IndexedPathEntry,
+  byStructuralKey: ReadonlyMap<string, readonly IndexedPathEntry[]>,
+  resolve: ResolverFn,
+): boolean {
+  const { segments, structuralKey, pathItem } = entry;
+  const lastSegment = segments[segments.length - 1] ?? "";
+  if (!isRecord(pathItem.post) || (segments.length > 0 && isParamSegment(lastSegment))) {
+    return false;
+  }
+  if (hasAnyOperationOnStructuralKey(byStructuralKey, structuralPathKey([...segments, "{}"]))) {
+    return true;
+  }
+  if (!hasAnyGetOnStructuralKey(byStructuralKey, structuralKey)) {
+    return false;
+  }
+  const getInfo = getReturnsCollectionEnvelope(
+    pathItem.get,
+    entry.operationLocation("get"),
+    resolve,
+  );
+  if (QUERY_OR_ACTION_POST_SEGMENTS.has(lastSegment.toLowerCase())) {
+    return (
+      getInfo.isAddressableCollection &&
+      !getReturnsCollectionEnvelope(pathItem.post, entry.operationLocation("post"), resolve)
+        .isCollection
+    );
+  }
+  return (
+    getInfo.isCollection ||
+    (!getInfo.hasJsonSchema && looksLikePluralSubCollectionSegment(lastSegment)) ||
+    operationReturnsAddressableResource(pathItem.post, entry.operationLocation("post"), resolve, [
+      "200",
+      "201",
+      "2XX",
+    ])
+  );
+}
+
 export function operationReturnsAddressableResource(
   operation: UnknownRecord,
   operationLocation: RedoclyLocation,

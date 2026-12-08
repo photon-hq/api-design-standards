@@ -227,9 +227,15 @@ describe("docs-reference export", () => {
     expect(ads0003?.ads).toBe("0003");
     expect(ads0003?.folder).toBe("0003-idempotency-key");
     expect(ads0003?.title).toBe("ADS-0003: Idempotency-Key");
-    expect(ads0003?.updated).toBe("2026-11-30");
-    expect(ads0003?.rules).toHaveLength(7);
-    expect(ads0003?.rules.every((rule) => rule.severity === "error")).toBe(true);
+    expect(ads0003?.updated).toBe("2026-12-04");
+    expect(ads0003?.rules).toHaveLength(8);
+    expect(ads0003?.rules.filter((rule) => rule.severity === "error")).toHaveLength(7);
+    expect(ads0003?.rules.at(-1)).toEqual({
+      id: "photon-ads/ads-0003-create-idempotency-key",
+      severity: "warn",
+      summary:
+        "A `POST` operation that creates a resource in a collection should declare an `Idempotency-Key` header parameter.",
+    });
     expect(ads0003?.body).toContain("Approved and published as `ADS-0003`.");
     expect(() =>
       validateMintlifyMdxSafety("ads/0003-idempotency-key/index.md", ads0003?.body ?? ""),

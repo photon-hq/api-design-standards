@@ -1,5 +1,6 @@
 import { HTTP_METHODS } from "../../src/ignore.js";
 import { createRootRule, iterateRootPathItems } from "../../src/openapi-utils.js";
+import { collectIndexedPaths, isCollectionCreationPost } from "../../src/resource-compat.js";
 import {
   isRecord,
   resolveRecordWithLocation,
@@ -8,6 +9,7 @@ import {
 } from "../../src/schema-utils.js";
 import type {
   AdsRuleMetadata,
+  AdsRuleSeverity,
   AdsStandardMetadata,
   RedoclyLocation,
   RedoclyOas3Rule,
@@ -15,10 +17,14 @@ import type {
 } from "../../src/types.js";
 import { PLUGIN_ID } from "../0001-resource-identifiers/rules.js";
 
-const errorRule = (name: string, summary: string): AdsRuleMetadata => ({
+const adsRule = (
+  name: string,
+  summary: string,
+  severity: AdsRuleSeverity = "error",
+): AdsRuleMetadata => ({
   name,
   id: `${PLUGIN_ID}/${name}`,
-  severity: "error",
+  severity,
   summary,
 });
 
@@ -27,33 +33,38 @@ export const ADS_0003_METADATA: AdsStandardMetadata = {
   slug: "ads-0003",
   folder: "0003-idempotency-key",
   rules: [
-    errorRule(
+    adsRule(
       "ads-0003-idempotency-key-method",
       "`GET`, `HEAD`, `OPTIONS`, `TRACE`, `PUT`, and `DELETE` operations must not declare an `Idempotency-Key` header parameter.",
     ),
-    errorRule(
+    adsRule(
       "ads-0003-idempotency-key-optional",
       "An `Idempotency-Key` header parameter on a `POST` or `PATCH` operation must be optional, never `required: true`.",
     ),
-    errorRule(
+    adsRule(
       "ads-0003-idempotency-key-name",
       "An `Idempotency-Key` header parameter on a `POST` or `PATCH` operation must use the exact canonical name `Idempotency-Key`.",
     ),
-    errorRule(
+    adsRule(
       "ads-0003-idempotency-key-schema",
       "An `Idempotency-Key` header parameter on a `POST` or `PATCH` operation must use the schema `type: string`, `minLength: 1`, `maxLength: 255`, `pattern: ^[\\x21-\\x7e]{1,255}$`.",
     ),
-    errorRule(
+    adsRule(
       "ads-0003-idempotency-no-required-problem",
       "Operation responses must not reference `IdempotencyKeyRequiredProblem` or the `IDEMPOTENCY_KEY_REQUIRED` problem code.",
     ),
-    errorRule(
+    adsRule(
       "ads-0003-idempotent-replayed-header",
       "Only `POST` and `PATCH` operations that declare `Idempotency-Key` may declare an `Idempotent-Replayed` response header.",
     ),
-    errorRule(
+    adsRule(
       "ads-0003-idempotency-problems",
       "`POST` and `PATCH` operations that declare `Idempotency-Key` must document the `400`, `409` (with `Retry-After`), `422`, and `503` idempotency problem responses, and must not use `IdempotencyConflictProblem`.",
+    ),
+    adsRule(
+      "ads-0003-create-idempotency-key",
+      "A `POST` operation that creates a resource in a collection should declare an `Idempotency-Key` header parameter.",
+      "warn",
     ),
   ],
 };
@@ -445,6 +456,27 @@ export const ads0003IdempotencyProblems = operationRule((entry, ctx) => {
   }
 });
 
+export const ads0003CreateIdempotencyKey = createRootRule(({ root, ctx }) => {
+  const { entries, byStructuralKey } = collectIndexedPaths(root, ctx);
+  const createPaths = new Set(
+    entries
+      .filter((entry) => isCollectionCreationPost(entry, byStructuralKey, ctx.resolve))
+      .map((entry) => entry.pathTemplate),
+  );
+  for (const entry of collectOperations(root, ctx)) {
+    if (
+      entry.method === "post" &&
+      entry.idempotencyKeys.length === 0 &&
+      createPaths.has(entry.pathTemplate)
+    ) {
+      ctx.report({
+        message: `${label(entry)} creates a resource in a collection but does not declare "Idempotency-Key". Declare an optional "Idempotency-Key" header so a client can retry the create without creating a duplicate (ADS-0003).`,
+        location: entry.reportAt(entry.location.key()),
+      });
+    }
+  }
+});
+
 export const ads0003Rules: Record<string, RedoclyOas3Rule> = {
   "ads-0003-idempotency-key-method": ads0003IdempotencyKeyMethod,
   "ads-0003-idempotency-key-optional": ads0003IdempotencyKeyOptional,
@@ -453,4 +485,5 @@ export const ads0003Rules: Record<string, RedoclyOas3Rule> = {
   "ads-0003-idempotency-no-required-problem": ads0003IdempotencyNoRequiredProblem,
   "ads-0003-idempotent-replayed-header": ads0003IdempotentReplayedHeader,
   "ads-0003-idempotency-problems": ads0003IdempotencyProblems,
+  "ads-0003-create-idempotency-key": ads0003CreateIdempotencyKey,
 };
