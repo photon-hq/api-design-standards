@@ -68,6 +68,8 @@ paths:
       operationId: createProject
       summary: Create a project
       description: Creates a new project inside an organization.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
       x-photon-behavior:
         readOnly: false
         destructive: false
@@ -95,25 +97,32 @@ paths:
               schema:
                 $ref: "#/components/schemas/Project"
         "400":
-          description: Invalid request.
+          description: Invalid request or idempotency key.
           content:
             application/problem+json:
               schema:
                 anyOf:
                   - $ref: "#/components/schemas/InvalidApiVersionProblem"
+                  - $ref: "#/components/schemas/IdempotencyKeyInvalidProblem"
                   - $ref: "#/components/schemas/ProblemDetails"
+        "409":
+          $ref: "#/components/responses/IdempotencyRequestInProgress"
         "410":
           description: Retired API version.
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/RetiredApiVersionProblem"
+        "422":
+          $ref: "#/components/responses/IdempotencyKeyReused"
         "502":
           description: Upstream failure while rendering the selected API version.
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/UpstreamFailureProblem"
+        "503":
+          $ref: "#/components/responses/IdempotencyUnavailable"
   /v1/projects/{projectId}:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
@@ -346,7 +355,9 @@ paths:
     post:
       operationId: createApiKey
       summary: Create a project API key
-      description: Creates a new API key and returns it flat with its one-time secret.
+      description: Creates a new API key and returns it flat with its one-time secret. A retry with the same `Idempotency-Key` returns the created key with `secret` set to null, so a client that lost the first response must rotate or recreate the API key.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
       x-photon-behavior:
         readOnly: false
         destructive: false
@@ -368,26 +379,42 @@ paths:
           headers:
             Photon-Version:
               $ref: "#/components/headers/PhotonVersion"
+        "200":
+          description: The API key that an earlier request with the same `Idempotency-Key` created, with `secret` set to null.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReplayedApiKey"
+          headers:
+            Photon-Version:
+              $ref: "#/components/headers/PhotonVersion"
         "400":
-          description: Invalid request.
+          description: Invalid request or idempotency key.
           content:
             application/problem+json:
               schema:
                 anyOf:
                   - $ref: "#/components/schemas/InvalidApiVersionProblem"
+                  - $ref: "#/components/schemas/IdempotencyKeyInvalidProblem"
                   - $ref: "#/components/schemas/ProblemDetails"
+        "409":
+          $ref: "#/components/responses/IdempotencyRequestInProgress"
         "410":
           description: Retired API version.
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/RetiredApiVersionProblem"
+        "422":
+          $ref: "#/components/responses/IdempotencyKeyReused"
         "502":
           description: Upstream failure while rendering the selected API version.
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/UpstreamFailureProblem"
+        "503":
+          $ref: "#/components/responses/IdempotencyUnavailable"
   /v1/projects/{projectId}/api-keys/{apiKeyId}:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
@@ -550,6 +577,8 @@ paths:
       operationId: createWebhook
       summary: Create a project webhook
       description: Creates a new webhook endpoint for a project.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
       x-photon-behavior:
         readOnly: false
         destructive: false
@@ -577,25 +606,32 @@ paths:
               schema:
                 $ref: "#/components/schemas/Webhook"
         "400":
-          description: Invalid request.
+          description: Invalid request or idempotency key.
           content:
             application/problem+json:
               schema:
                 anyOf:
                   - $ref: "#/components/schemas/InvalidApiVersionProblem"
+                  - $ref: "#/components/schemas/IdempotencyKeyInvalidProblem"
                   - $ref: "#/components/schemas/ProblemDetails"
+        "409":
+          $ref: "#/components/responses/IdempotencyRequestInProgress"
         "410":
           description: Retired API version.
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/RetiredApiVersionProblem"
+        "422":
+          $ref: "#/components/responses/IdempotencyKeyReused"
         "502":
           description: Upstream failure while rendering the selected API version.
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/UpstreamFailureProblem"
+        "503":
+          $ref: "#/components/responses/IdempotencyUnavailable"
   /v1/projects/{projectId}/webhooks/{webhookId}:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
@@ -1188,6 +1224,40 @@ components:
       schema:
         type: string
         minLength: 1
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Optional client-generated key that lets a client retry the request without repeating its effect.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 255
+        pattern: '^[\x21-\x7e]{1,255}$'
+  responses:
+    IdempotencyRequestInProgress:
+      description: A request with this idempotency key is still running.
+      headers:
+        Retry-After:
+          description: Delay in seconds before retrying with the same key.
+          schema:
+            type: integer
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/IdempotencyRequestInProgressProblem"
+    IdempotencyKeyReused:
+      description: The idempotency key was used with a different request.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/IdempotencyKeyReusedProblem"
+    IdempotencyUnavailable:
+      description: Idempotency is temporarily unavailable.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/IdempotencyUnavailableProblem"
   schemas:
     ApiVersion:
       type: string
@@ -1267,6 +1337,15 @@ components:
           properties:
             secret:
               type: string
+    ReplayedApiKey:
+      allOf:
+        - $ref: "#/components/schemas/ApiKey"
+        - type: object
+          required:
+            - secret
+          properties:
+            secret:
+              type: "null"
     ApiKeyListResponse:
       type: object
       required:
@@ -1475,6 +1554,38 @@ components:
           type: string
         detail:
           type: string
+    IdempotencyKeyInvalidProblem:
+      allOf:
+        - $ref: "#/components/schemas/ProblemDetails"
+        - type: object
+          properties:
+            code:
+              type: string
+              const: IDEMPOTENCY_KEY_INVALID
+    IdempotencyRequestInProgressProblem:
+      allOf:
+        - $ref: "#/components/schemas/ProblemDetails"
+        - type: object
+          properties:
+            code:
+              type: string
+              const: IDEMPOTENCY_REQUEST_IN_PROGRESS
+    IdempotencyKeyReusedProblem:
+      allOf:
+        - $ref: "#/components/schemas/ProblemDetails"
+        - type: object
+          properties:
+            code:
+              type: string
+              const: IDEMPOTENCY_KEY_REUSED
+    IdempotencyUnavailableProblem:
+      allOf:
+        - $ref: "#/components/schemas/ProblemDetails"
+        - type: object
+          properties:
+            code:
+              type: string
+              const: IDEMPOTENCY_UNAVAILABLE
     StartPlanChangeRequest:
       type: object
       required:

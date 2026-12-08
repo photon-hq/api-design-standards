@@ -127,7 +127,7 @@ describe("docs-reference export", () => {
       expect(first.overview.body).not.toMatch(pattern);
     }
 
-    expect(first.standards).toHaveLength(12);
+    expect(first.standards).toHaveLength(13);
     expect(first.standards.map((standard) => standard.slug)).toEqual([
       "ads-0001",
       "ads-0002",
@@ -139,6 +139,7 @@ describe("docs-reference export", () => {
       "ads-0008",
       "ads-0009",
       "ads-0010",
+      "ads-0011",
       "ads-0012",
       "ads-0013",
     ]);
@@ -227,9 +228,15 @@ describe("docs-reference export", () => {
     expect(ads0003?.ads).toBe("0003");
     expect(ads0003?.folder).toBe("0003-idempotency-key");
     expect(ads0003?.title).toBe("ADS-0003: Idempotency-Key");
-    expect(ads0003?.updated).toBe("2026-11-30");
-    expect(ads0003?.rules).toHaveLength(7);
-    expect(ads0003?.rules.every((rule) => rule.severity === "error")).toBe(true);
+    expect(ads0003?.updated).toBe("2026-12-04");
+    expect(ads0003?.rules).toHaveLength(8);
+    expect(ads0003?.rules.filter((rule) => rule.severity === "error")).toHaveLength(7);
+    expect(ads0003?.rules.at(-1)).toEqual({
+      id: "photon-ads/ads-0003-create-idempotency-key",
+      severity: "warn",
+      summary:
+        "A `POST` operation that creates a resource in a collection should declare an `Idempotency-Key` header parameter.",
+    });
     expect(ads0003?.body).toContain("Approved and published as `ADS-0003`.");
     expect(() =>
       validateMintlifyMdxSafety("ads/0003-idempotency-key/index.md", ads0003?.body ?? ""),
@@ -462,7 +469,7 @@ describe("docs-reference export", () => {
       validateMintlifyMdxSafety("ads/0008-field-descriptions/index.md", ads0008?.body ?? ""),
     ).not.toThrow();
 
-    const ads0012 = first.standards[10];
+    const ads0012 = first.standards[11];
     expect(ads0012).toBeDefined();
     expect(ads0012?.ads).toBe("0012");
     expect(ads0012?.slug).toBe("ads-0012");
@@ -496,7 +503,7 @@ describe("docs-reference export", () => {
       validateMintlifyMdxSafety("ads/0012-api-surface-boundaries/index.md", ads0012?.body ?? ""),
     ).not.toThrow();
 
-    const ads0013 = first.standards[11];
+    const ads0013 = first.standards[12];
     expect(ads0013).toBeDefined();
     expect(ads0013?.ads).toBe("0013");
     expect(ads0013?.slug).toBe("ads-0013");
@@ -715,6 +722,7 @@ describe("docs-reference export", () => {
         "ads-0008",
         "ads-0009",
         "ads-0010",
+        "ads-0011",
         "ads-0012",
         "ads-0013",
         "ads-0099",
@@ -741,6 +749,7 @@ describe("docs-reference export", () => {
         "ads-0008",
         "ads-0009",
         "ads-0010",
+        "ads-0011",
         "ads-0012",
         "ads-0013",
       ]);
