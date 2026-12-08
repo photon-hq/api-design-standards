@@ -185,12 +185,49 @@ paths:
         enabled: false
       responses:
         "202":
-          description: Plan change started.
+          description: Plan change started. The body is the Operation that tracks it (ADS-0004).
           headers:
             Location:
-              description: URL of the Operation that tracks the plan change.
+              description: URL of the Operation, GET /v1/projects/{projectId}/operations/{operationId}.
               schema:
                 type: string
+            Retry-After:
+              description: Seconds to wait before polling the Operation.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Operation"
+components:
+  schemas:
+    Operation:
+      type: object
+      required: [id, type, status, createdAt, updatedAt, completedAt, response, error, cancellable, nextAction]
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+        status:
+          type: string
+          enum: [pending, running]
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: ["null"]
+        response:
+          type: ["null"]
+        error:
+          type: ["null"]
+        cancellable:
+          type: boolean
+        nextAction:
+          type: ["null"]
 ```
 
 `updateWebhook` is a merge `PATCH` that only sets fields to the given values, so it is idempotent without a key. `sendMessage` is destructive because a sent message cannot be recalled. It is not idempotent, because sending it again without a key sends another message, so it declares `Idempotency-Key` for retries. `startPlanChange` is destructive because a downgrade releases lines and email domains for good. Its `x-photon-mcp` keeps it out of the MCP server, and the CLI still reads its marks.
