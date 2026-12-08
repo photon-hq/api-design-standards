@@ -271,6 +271,8 @@ components:
       description: A request with this key is still running.
       headers:
         Retry-After:
+          description: Seconds to wait before retrying with the same key.
+          required: true
           schema:
             type: integer
       content:
