@@ -1011,7 +1011,7 @@ function structuralFingerprintFragments(
   schema: unknown,
   resolve: ResolverFn,
   from: string | undefined,
-): readonly (readonly SchemaFragment[])[] | null {
+): Iterable<readonly SchemaFragment[]> | null {
   if (isCanonicalResourceSchema(schema, resolve, from)) {
     return [];
   }
@@ -1029,13 +1029,23 @@ function structuralFingerprintFragments(
   const base = Object.fromEntries(
     Object.entries(target.node).filter(([keyword]) => !UNION_KEYWORDS.has(keyword)),
   );
-  let groups: SchemaFragment[][] = [[schemaFragment(base, target.from)]];
-  for (const branches of kept) {
-    groups = groups.flatMap((group) =>
-      branches.map((branch) => [...group, schemaFragment(branch, target.from)]),
-    );
+  return fragmentCombinations([schemaFragment(base, target.from)], kept, target);
+}
+
+/** Each combination of one branch from every union, one at a time. */
+function* fragmentCombinations(
+  chosen: readonly SchemaFragment[],
+  unions: readonly (readonly unknown[])[],
+  target: ReturnType<typeof resolveRefTarget>,
+): Generator<readonly SchemaFragment[]> {
+  const [branches, ...rest] = unions;
+  if (branches === undefined) {
+    yield [...chosen, ...target.siblings];
+    return;
   }
-  return groups.map((group) => [...group, ...target.siblings]);
+  for (const branch of branches) {
+    yield* fragmentCombinations([...chosen, schemaFragment(branch, target.from)], rest, target);
+  }
 }
 
 function hasOperationStructuralFingerprintOutsideResources(
@@ -1050,7 +1060,7 @@ function hasOperationStructuralFingerprintOutsideResources(
       collected.sawOperationFingerprint || hasOperationStructuralFingerprint(collected.variants)
     );
   }
-  return fragments.some((group) => {
+  for (const group of fragments) {
     let sawOperationFingerprint = false;
     const branch = collectFragmentsObjectVariants(group, resolve, {
       ...ADS_0004_VARIANT_OPTIONS,
@@ -1058,8 +1068,11 @@ function hasOperationStructuralFingerprintOutsideResources(
         sawOperationFingerprint ||= hasOperationStructuralFingerprint([variant]);
       },
     });
-    return sawOperationFingerprint || hasOperationStructuralFingerprint(branch.variants);
-  });
+    if (sawOperationFingerprint || hasOperationStructuralFingerprint(branch.variants)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function isSingleKeyOperationWrapper(
