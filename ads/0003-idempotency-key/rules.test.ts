@@ -155,6 +155,7 @@ describe("ADS-0003 unit helpers", () => {
       ["photon-ads/ads-0003-idempotency-no-required-problem", "error"],
       ["photon-ads/ads-0003-idempotent-replayed-header", "error"],
       ["photon-ads/ads-0003-idempotency-problems", "error"],
+      ["photon-ads/ads-0003-create-idempotency-key", "warn"],
     ]);
   });
 });
@@ -291,6 +292,80 @@ describe("ADS-0003 end-to-end Redocly CLI enforcement", () => {
       },
     ]);
   });
+  it("warns on collection-creation POST operations that declare no Idempotency-Key", async () => {
+    const itemRoute = (param: string, extra: Record<string, unknown> = {}) => ({
+      parameters: [{ name: param, in: "path", required: true, schema: { type: "string" } }],
+      get: op(`get-${param}`),
+      ...extra,
+    });
+    const created = (operationId: string, parameters?: unknown[]) => ({
+      ...op(operationId, parameters),
+      responses: { "201": { description: "Created." } },
+    });
+    const listResponses = {
+      "200": {
+        description: "OK.",
+        content: {
+          "application/json": {
+            schema: {
+              type: "object",
+              properties: {
+                gadgets: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    required: ["id"],
+                    properties: { id: { type: "string" } },
+                  },
+                },
+                nextPageToken: { type: "string" },
+              },
+            },
+          },
+        },
+      },
+    };
+    expect(
+      await lintAds0003(
+        {
+          "/v1/widgets": { post: created("createWidget", [keyParam("Idempotency-Key")]) },
+          "/v1/widgets/{widgetId}": itemRoute("widgetId"),
+          "/v1/gadgets": { post: created("createGadget") },
+          "/v1/gadgets/{gadgetId}": itemRoute("gadgetId", {
+            put: { ...op("upsertGadget"), responses: { "200": { description: "OK." } } },
+          }),
+          "/v1/gadgets/{gadgetId}/archive": {
+            parameters: [
+              { name: "gadgetId", in: "path", required: true, schema: { type: "string" } },
+            ],
+            post: { ...op("archiveGadget"), responses: { "200": { description: "OK." } } },
+          },
+          "/v1/gadgets/search": {
+            get: { ...op("listGadgetSearch"), responses: listResponses },
+            post: { ...op("searchGadgets"), responses: listResponses },
+          },
+          "/v1/gizmos": { post: created("createGizmo", [keyParam("idempotency-key")]) },
+          "/v1/gizmos/{gizmoId}": itemRoute("gizmoId"),
+          "/v1/doohickeys": {
+            parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }],
+            post: created("createDoohickey"),
+          },
+          "/v1/doohickeys/{doohickeyId}": itemRoute("doohickeyId"),
+          "/v1/things": { $ref: "#/components/pathItems/Things" },
+          "/v1/things/{thingId}": itemRoute("thingId"),
+        },
+        {
+          parameters: { IdempotencyKey: keyParam("Idempotency-Key") },
+          pathItems: { Things: { post: created("createThing") } },
+        },
+        ["ads-0003-create-idempotency-key"],
+      ),
+    ).toEqual([
+      { rule: "ads-0003-create-idempotency-key", pointer: "#/paths/~1v1~1gadgets/post" },
+      { rule: "ads-0003-create-idempotency-key", pointer: "#/paths/~1v1~1things" },
+    ]);
+  });
+
   it("enforces the canonical Idempotency-Key name and schema on POST and PATCH only", async () => {
     const rules = ["ads-0003-idempotency-key-name", "ads-0003-idempotency-key-schema"];
     expect(

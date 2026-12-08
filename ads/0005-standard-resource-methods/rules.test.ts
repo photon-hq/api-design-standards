@@ -450,6 +450,12 @@ describe("ADS-0005 Redocly CLI end-to-end linting", () => {
         "/v1/organizations/{organizationId}/projects": {
           parameters: [pathParam("organizationId")],
           get: {
+            "x-photon-behavior": {
+              readOnly: true,
+              destructive: false,
+              idempotent: true,
+              openWorld: false,
+            },
             operationId: "listOrgProjects",
             summary: "List organization projects",
             responses: {
@@ -465,6 +471,12 @@ describe("ADS-0005 Redocly CLI end-to-end linting", () => {
             },
           },
           post: {
+            "x-photon-behavior": {
+              readOnly: false,
+              destructive: false,
+              idempotent: false,
+              openWorld: false,
+            },
             operationId: "createOrgProject",
             summary: "Create project",
             responses: {
@@ -477,6 +489,12 @@ describe("ADS-0005 Redocly CLI end-to-end linting", () => {
         "/v1/projects/{projectId}": {
           parameters: [pathParam("projectId")],
           get: {
+            "x-photon-behavior": {
+              readOnly: true,
+              destructive: false,
+              idempotent: true,
+              openWorld: false,
+            },
             operationId: "getProject",
             summary: "Get project",
             responses: {
@@ -486,6 +504,12 @@ describe("ADS-0005 Redocly CLI end-to-end linting", () => {
             },
           },
           patch: {
+            "x-photon-behavior": {
+              readOnly: false,
+              destructive: false,
+              idempotent: false,
+              openWorld: false,
+            },
             operationId: "updateProject",
             summary: "Update project",
             requestBody: {
@@ -506,6 +530,12 @@ describe("ADS-0005 Redocly CLI end-to-end linting", () => {
             },
           },
           delete: {
+            "x-photon-behavior": {
+              readOnly: false,
+              destructive: true,
+              idempotent: true,
+              openWorld: false,
+            },
             operationId: "deleteProject",
             summary: "Delete project",
             responses: {
@@ -518,6 +548,12 @@ describe("ADS-0005 Redocly CLI end-to-end linting", () => {
         "/v1/organizations/{organizationId}/billing/invoices": {
           parameters: [pathParam("organizationId")],
           get: {
+            "x-photon-behavior": {
+              readOnly: true,
+              destructive: false,
+              idempotent: true,
+              openWorld: false,
+            },
             operationId: "listOrgInvoices",
             summary: "List organization invoices",
             responses: {
@@ -537,6 +573,12 @@ describe("ADS-0005 Redocly CLI end-to-end linting", () => {
         "/v1/billing/invoices/{invoiceId}": {
           parameters: [pathParam("invoiceId")],
           get: {
+            "x-photon-behavior": {
+              readOnly: true,
+              destructive: false,
+              idempotent: true,
+              openWorld: false,
+            },
             operationId: "getInvoice",
             summary: "Get invoice",
             responses: {
@@ -549,6 +591,12 @@ describe("ADS-0005 Redocly CLI end-to-end linting", () => {
         "/v1/organizations/{organizationId}/members/{memberId}": {
           parameters: [pathParam("organizationId"), pathParam("memberId")],
           patch: {
+            "x-photon-behavior": {
+              readOnly: false,
+              destructive: false,
+              idempotent: false,
+              openWorld: false,
+            },
             operationId: "updateOrgMember",
             summary: "Update org member",
             requestBody: {
@@ -569,6 +617,12 @@ describe("ADS-0005 Redocly CLI end-to-end linting", () => {
             },
           },
           delete: {
+            "x-photon-behavior": {
+              readOnly: false,
+              destructive: true,
+              idempotent: true,
+              openWorld: false,
+            },
             operationId: "deleteOrgMember",
             summary: "Delete org member",
             responses: {
@@ -584,6 +638,12 @@ describe("ADS-0005 Redocly CLI end-to-end linting", () => {
         "/v1/organizations/{organizationId}/members/{memberId}/suspend": {
           parameters: [pathParam("organizationId"), pathParam("memberId")],
           post: {
+            "x-photon-behavior": {
+              readOnly: false,
+              destructive: false,
+              idempotent: false,
+              openWorld: false,
+            },
             operationId: "suspendOrgMember",
             summary: "Suspend org member",
             responses: {
@@ -595,6 +655,12 @@ describe("ADS-0005 Redocly CLI end-to-end linting", () => {
         "/v1/members/{memberId}": {
           parameters: [pathParam("memberId")],
           get: {
+            "x-photon-behavior": {
+              readOnly: true,
+              destructive: false,
+              idempotent: true,
+              openWorld: false,
+            },
             operationId: "getMember",
             summary: "Get member",
             responses: {
@@ -606,6 +672,12 @@ describe("ADS-0005 Redocly CLI end-to-end linting", () => {
         // Non-id lookup lists (excluded without false positives)
         "/v1/scopes": {
           get: {
+            "x-photon-behavior": {
+              readOnly: true,
+              destructive: false,
+              idempotent: true,
+              openWorld: false,
+            },
             operationId: "listScopes",
             summary: "List permission scopes",
             responses: {
@@ -631,6 +703,12 @@ describe("ADS-0005 Redocly CLI end-to-end linting", () => {
         },
         "/v1/countries": {
           get: {
+            "x-photon-behavior": {
+              readOnly: true,
+              destructive: false,
+              idempotent: true,
+              openWorld: false,
+            },
             operationId: "listCountries",
             summary: "List supported countries",
             responses: {
@@ -656,6 +734,12 @@ describe("ADS-0005 Redocly CLI end-to-end linting", () => {
         },
         "/v1/recommendations": {
           get: {
+            "x-photon-behavior": {
+              readOnly: true,
+              destructive: false,
+              idempotent: true,
+              openWorld: false,
+            },
             operationId: "listRecommendations",
             summary: "List recommendations",
             responses: {
@@ -683,6 +767,12 @@ describe("ADS-0005 Redocly CLI end-to-end linting", () => {
         "/v1/projects/{projectId}/dashboard-summary": {
           parameters: [pathParam("projectId")],
           get: {
+            "x-photon-behavior": {
+              readOnly: true,
+              destructive: false,
+              idempotent: true,
+              openWorld: false,
+            },
             operationId: "getDashboardSummary",
             summary: "Composite summary with nested list and metrics",
             responses: {
@@ -705,6 +795,12 @@ describe("ADS-0005 Redocly CLI end-to-end linting", () => {
         "/v1/projects/{projectId}/config": {
           parameters: [pathParam("projectId")],
           get: {
+            "x-photon-behavior": {
+              readOnly: true,
+              destructive: false,
+              idempotent: true,
+              openWorld: false,
+            },
             operationId: "getProjectConfig",
             summary: "Single resource with its own id and nested array",
             responses: {
@@ -731,6 +827,12 @@ describe("ADS-0005 Redocly CLI end-to-end linting", () => {
         "/v1/projects/{projectId}/agent-profile": {
           parameters: [pathParam("projectId")],
           get: {
+            "x-photon-behavior": {
+              readOnly: true,
+              destructive: false,
+              idempotent: true,
+              openWorld: false,
+            },
             operationId: "getAgentProfile",
             summary: "Get agent profile",
             responses: {
@@ -739,6 +841,12 @@ describe("ADS-0005 Redocly CLI end-to-end linting", () => {
             },
           },
           patch: {
+            "x-photon-behavior": {
+              readOnly: false,
+              destructive: false,
+              idempotent: false,
+              openWorld: false,
+            },
             operationId: "updateAgentProfile",
             summary: "Update agent profile",
             requestBody: {
@@ -761,6 +869,12 @@ describe("ADS-0005 Redocly CLI end-to-end linting", () => {
             },
           },
           delete: {
+            "x-photon-behavior": {
+              readOnly: false,
+              destructive: true,
+              idempotent: true,
+              openWorld: false,
+            },
             operationId: "resetAgentProfile",
             summary: "Delete singleton agent profile without body",
             responses: {
@@ -772,6 +886,12 @@ describe("ADS-0005 Redocly CLI end-to-end linting", () => {
         // Safe non-CRUD domain paths and non-collection POST returning 200
         "/v1/addresses": {
           get: {
+            "x-photon-behavior": {
+              readOnly: true,
+              destructive: false,
+              idempotent: true,
+              openWorld: false,
+            },
             operationId: "listAddresses",
             summary: "List addresses",
             responses: {
@@ -793,6 +913,12 @@ describe("ADS-0005 Redocly CLI end-to-end linting", () => {
         "/v1/projects/{projectId}/deletion-check": {
           parameters: [pathParam("projectId")],
           get: {
+            "x-photon-behavior": {
+              readOnly: true,
+              destructive: false,
+              idempotent: true,
+              openWorld: false,
+            },
             operationId: "getDeletionCheck",
             summary: "Check deletion readiness",
             responses: {
@@ -807,6 +933,12 @@ describe("ADS-0005 Redocly CLI end-to-end linting", () => {
         "/v1/projects/{projectId}/webhooks/preview": {
           parameters: [pathParam("projectId")],
           post: {
+            "x-photon-behavior": {
+              readOnly: false,
+              destructive: true,
+              idempotent: false,
+              openWorld: true,
+            },
             operationId: "previewWebhook",
             summary: "Preview webhook payload (custom action, 200 allowed)",
             responses: {
@@ -820,6 +952,12 @@ describe("ADS-0005 Redocly CLI end-to-end linting", () => {
         },
         "/.well-known/openid-configuration": {
           get: {
+            "x-photon-behavior": {
+              readOnly: true,
+              destructive: false,
+              idempotent: true,
+              openWorld: false,
+            },
             operationId: "getOidcConfig",
             summary: "OIDC discovery document",
             responses: {
@@ -1743,6 +1881,12 @@ describe("ADS-0005 Redocly CLI end-to-end linting", () => {
       stringifyYaml({
         parameters: [pathParam("organizationId")],
         get: {
+          "x-photon-behavior": {
+            readOnly: true,
+            destructive: false,
+            idempotent: true,
+            openWorld: false,
+          },
           operationId: "listOas30Projects",
           summary: "List OAS 3.0 projects",
           responses: {
@@ -1780,6 +1924,12 @@ describe("ADS-0005 Redocly CLI end-to-end linting", () => {
         "/v1/projects/{projectId}": {
           parameters: [pathParam("projectId")],
           get: {
+            "x-photon-behavior": {
+              readOnly: true,
+              destructive: false,
+              idempotent: true,
+              openWorld: false,
+            },
             operationId: "getOas30Project",
             summary: "Get OAS 3.0 project",
             responses: {

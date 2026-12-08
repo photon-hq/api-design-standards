@@ -16,6 +16,11 @@ paths:
       operationId: listOrganizationProjects
       summary: List organization projects
       description: Lists projects belonging to an organization, paired with hoisted canonical GET /v1/projects/{projectId}.
+      x-photon-behavior:
+        readOnly: true
+        destructive: false
+        idempotent: true
+        openWorld: false
       parameters:
         - $ref: "#/components/parameters/PageSize"
         - $ref: "#/components/parameters/PageToken"
@@ -42,6 +47,13 @@ paths:
       operationId: createProject
       summary: Create a project
       description: Creates a new project inside an organization.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      x-photon-behavior:
+        readOnly: false
+        destructive: false
+        idempotent: false
+        openWorld: false
       requestBody:
         required: true
         content:
@@ -62,11 +74,19 @@ paths:
               schema:
                 $ref: "#/components/schemas/Project"
         "400":
-          description: Invalid request.
+          description: Invalid request or idempotency key.
           content:
             application/problem+json:
               schema:
-                $ref: "#/components/schemas/ProblemDetails"
+                anyOf:
+                  - $ref: "#/components/schemas/IdempotencyKeyInvalidProblem"
+                  - $ref: "#/components/schemas/ProblemDetails"
+        "409":
+          $ref: "#/components/responses/IdempotencyRequestInProgress"
+        "422":
+          $ref: "#/components/responses/IdempotencyKeyReused"
+        "503":
+          $ref: "#/components/responses/IdempotencyUnavailable"
   /v1/projects/{projectId}:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
@@ -74,6 +94,11 @@ paths:
       operationId: getProject
       summary: Get a project
       description: Retrieves a single project by identifier.
+      x-photon-behavior:
+        readOnly: true
+        destructive: false
+        idempotent: true
+        openWorld: false
       responses:
         "200":
           description: Project details.
@@ -91,6 +116,11 @@ paths:
       operationId: updateProject
       summary: Update a project
       description: Partially updates an existing project and returns the updated representation.
+      x-photon-behavior:
+        readOnly: false
+        destructive: true
+        idempotent: false
+        openWorld: false
       requestBody:
         required: true
         content:
@@ -114,6 +144,11 @@ paths:
       operationId: deleteProject
       summary: Delete a project
       description: Deletes an existing project.
+      x-photon-behavior:
+        readOnly: false
+        destructive: true
+        idempotent: true
+        openWorld: false
       responses:
         "204":
           description: Project deleted.
@@ -130,6 +165,11 @@ paths:
       operationId: getProjectUsage
       summary: Get project usage
       description: Retrieves aggregate usage totals for a project.
+      x-photon-behavior:
+        readOnly: true
+        destructive: false
+        idempotent: true
+        openWorld: false
       responses:
         "200":
           description: Usage summary.
@@ -150,6 +190,11 @@ paths:
       operationId: listApiKeys
       summary: List project API keys
       description: Lists API keys belonging to a project.
+      x-photon-behavior:
+        readOnly: true
+        destructive: false
+        idempotent: true
+        openWorld: false
       responses:
         "200":
           description: Collection of project API keys.
@@ -166,7 +211,14 @@ paths:
     post:
       operationId: createApiKey
       summary: Create a project API key
-      description: Creates a new API key and returns it flat with its one-time secret.
+      description: Creates a new API key and returns it flat with its one-time secret. A retry with the same `Idempotency-Key` returns the created key with `secret` set to null, so a client that lost the first response must rotate or recreate the API key.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      x-photon-behavior:
+        readOnly: false
+        destructive: false
+        idempotent: false
+        openWorld: false
       requestBody:
         required: true
         content:
@@ -180,12 +232,26 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CreatedApiKey"
+        "200":
+          description: The API key that an earlier request with the same `Idempotency-Key` created, with `secret` set to null.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReplayedApiKey"
         "400":
-          description: Invalid request.
+          description: Invalid request or idempotency key.
           content:
             application/problem+json:
               schema:
-                $ref: "#/components/schemas/ProblemDetails"
+                anyOf:
+                  - $ref: "#/components/schemas/IdempotencyKeyInvalidProblem"
+                  - $ref: "#/components/schemas/ProblemDetails"
+        "409":
+          $ref: "#/components/responses/IdempotencyRequestInProgress"
+        "422":
+          $ref: "#/components/responses/IdempotencyKeyReused"
+        "503":
+          $ref: "#/components/responses/IdempotencyUnavailable"
   /v1/projects/{projectId}/api-keys/{apiKeyId}:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
@@ -199,6 +265,11 @@ paths:
       operationId: getApiKey
       summary: Get an API key
       description: Retrieves metadata for a single project API key.
+      x-photon-behavior:
+        readOnly: true
+        destructive: false
+        idempotent: true
+        openWorld: false
       responses:
         "200":
           description: API key details.
@@ -225,6 +296,11 @@ paths:
       operationId: revokeApiKey
       summary: Revoke an API key
       description: Revokes an active project API key.
+      x-photon-behavior:
+        readOnly: false
+        destructive: true
+        idempotent: false
+        openWorld: false
       responses:
         "200":
           description: Revoked API key.
@@ -245,6 +321,11 @@ paths:
       operationId: listWebhooks
       summary: List project webhooks
       description: Lists webhook endpoints configured for a project.
+      x-photon-behavior:
+        readOnly: true
+        destructive: false
+        idempotent: true
+        openWorld: false
       parameters:
         - $ref: "#/components/parameters/PageSize"
         - $ref: "#/components/parameters/PageToken"
@@ -271,6 +352,13 @@ paths:
       operationId: createWebhook
       summary: Create a project webhook
       description: Creates a new webhook endpoint for a project.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      x-photon-behavior:
+        readOnly: false
+        destructive: false
+        idempotent: false
+        openWorld: false
       requestBody:
         required: true
         content:
@@ -291,11 +379,19 @@ paths:
               schema:
                 $ref: "#/components/schemas/Webhook"
         "400":
-          description: Invalid request.
+          description: Invalid request or idempotency key.
           content:
             application/problem+json:
               schema:
-                $ref: "#/components/schemas/ProblemDetails"
+                anyOf:
+                  - $ref: "#/components/schemas/IdempotencyKeyInvalidProblem"
+                  - $ref: "#/components/schemas/ProblemDetails"
+        "409":
+          $ref: "#/components/responses/IdempotencyRequestInProgress"
+        "422":
+          $ref: "#/components/responses/IdempotencyKeyReused"
+        "503":
+          $ref: "#/components/responses/IdempotencyUnavailable"
   /v1/projects/{projectId}/webhooks/{webhookId}:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
@@ -304,6 +400,11 @@ paths:
       operationId: getWebhook
       summary: Get a project webhook
       description: Retrieves a single webhook endpoint by identifier.
+      x-photon-behavior:
+        readOnly: true
+        destructive: false
+        idempotent: true
+        openWorld: false
       responses:
         "200":
           description: Webhook details.
@@ -321,6 +422,11 @@ paths:
       operationId: updateWebhook
       summary: Update a project webhook
       description: Partially updates a webhook endpoint and returns the updated resource.
+      x-photon-behavior:
+        readOnly: false
+        destructive: true
+        idempotent: false
+        openWorld: false
       requestBody:
         required: true
         content:
@@ -344,9 +450,41 @@ paths:
       operationId: deleteWebhook
       summary: Delete a project webhook
       description: Deletes a webhook endpoint.
+      x-photon-behavior:
+        readOnly: false
+        destructive: true
+        idempotent: true
+        openWorld: false
       responses:
         "204":
           description: Webhook deleted.
+        "404":
+          description: Webhook not found.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /v1/projects/{projectId}/webhooks/{webhookId}/test:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/WebhookId"
+    post:
+      operationId: testWebhook
+      summary: Send a test webhook delivery
+      description: Queues a fire-and-forget test delivery for a webhook endpoint, reporting its outcome via events.
+      x-photon-behavior:
+        readOnly: false
+        destructive: true
+        idempotent: false
+        openWorld: true
+      responses:
+        "202":
+          description: Test delivery queued; outcome is delivered asynchronously via events.
+          x-photon-async:
+            outcome: event
+            events:
+              - webhook.test.delivered
+              - webhook.test.failed
         "404":
           description: Webhook not found.
           content:
@@ -360,6 +498,11 @@ paths:
       operationId: getAgentProfile
       summary: Get project agent profile
       description: Retrieves the singleton agent profile for a project.
+      x-photon-behavior:
+        readOnly: true
+        destructive: false
+        idempotent: true
+        openWorld: false
       responses:
         "200":
           description: Agent profile details.
@@ -377,6 +520,11 @@ paths:
       operationId: updateAgentProfile
       summary: Update project agent profile
       description: Partially updates the singleton agent profile for a project.
+      x-photon-behavior:
+        readOnly: false
+        destructive: true
+        idempotent: false
+        openWorld: false
       requestBody:
         required: true
         content:
@@ -403,6 +551,11 @@ paths:
       operationId: startPlanChange
       summary: Start a project plan change
       description: Initiates an asynchronous plan change and returns a trackable Operation.
+      x-photon-behavior:
+        readOnly: false
+        destructive: true
+        idempotent: false
+        openWorld: false
       requestBody:
         required: true
         content:
@@ -440,6 +593,11 @@ paths:
       operationId: listProjectOperations
       summary: List project operations
       description: Lists asynchronous operations belonging to a project.
+      x-photon-behavior:
+        readOnly: true
+        destructive: false
+        idempotent: true
+        openWorld: false
       parameters:
         - $ref: "#/components/parameters/PageSize"
         - $ref: "#/components/parameters/PageToken"
@@ -470,6 +628,11 @@ paths:
       operationId: getProjectOperation
       summary: Get a project operation
       description: Retrieves the current status and outcome of a long-running operation.
+      x-photon-behavior:
+        readOnly: true
+        destructive: false
+        idempotent: true
+        openWorld: false
       responses:
         "200":
           description: Operation details.
@@ -491,6 +654,11 @@ paths:
       operationId: cancelProjectOperation
       summary: Cancel a project operation
       description: Requests cancellation of an in-flight operation.
+      x-photon-behavior:
+        readOnly: false
+        destructive: true
+        idempotent: false
+        openWorld: false
       responses:
         "200":
           description: Updated operation resource.
@@ -516,6 +684,11 @@ paths:
       operationId: getEventTypeSchema
       summary: Get event type metadata
       description: Retrieves documentation metadata for an event type.
+      x-photon-behavior:
+        readOnly: true
+        destructive: false
+        idempotent: true
+        openWorld: false
       responses:
         "200":
           description: Event metadata.
@@ -574,6 +747,40 @@ components:
       schema:
         type: string
         minLength: 1
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Optional client-generated key that lets a client retry the request without repeating its effect.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 255
+        pattern: '^[\x21-\x7e]{1,255}$'
+  responses:
+    IdempotencyRequestInProgress:
+      description: A request with this idempotency key is still running.
+      headers:
+        Retry-After:
+          description: Delay in seconds before retrying with the same key.
+          schema:
+            type: integer
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/IdempotencyRequestInProgressProblem"
+    IdempotencyKeyReused:
+      description: The idempotency key was used with a different request.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/IdempotencyKeyReusedProblem"
+    IdempotencyUnavailable:
+      description: Idempotency is temporarily unavailable.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/IdempotencyUnavailableProblem"
   schemas:
     BaseResource:
       type: object
@@ -649,6 +856,15 @@ components:
           properties:
             secret:
               type: string
+    ReplayedApiKey:
+      allOf:
+        - $ref: "#/components/schemas/ApiKey"
+        - type: object
+          required:
+            - secret
+          properties:
+            secret:
+              type: "null"
     ApiKeyListResponse:
       type: object
       required:
@@ -857,6 +1073,38 @@ components:
           type: string
         detail:
           type: string
+    IdempotencyKeyInvalidProblem:
+      allOf:
+        - $ref: "#/components/schemas/ProblemDetails"
+        - type: object
+          properties:
+            code:
+              type: string
+              const: IDEMPOTENCY_KEY_INVALID
+    IdempotencyRequestInProgressProblem:
+      allOf:
+        - $ref: "#/components/schemas/ProblemDetails"
+        - type: object
+          properties:
+            code:
+              type: string
+              const: IDEMPOTENCY_REQUEST_IN_PROGRESS
+    IdempotencyKeyReusedProblem:
+      allOf:
+        - $ref: "#/components/schemas/ProblemDetails"
+        - type: object
+          properties:
+            code:
+              type: string
+              const: IDEMPOTENCY_KEY_REUSED
+    IdempotencyUnavailableProblem:
+      allOf:
+        - $ref: "#/components/schemas/ProblemDetails"
+        - type: object
+          properties:
+            code:
+              type: string
+              const: IDEMPOTENCY_UNAVAILABLE
     StartPlanChangeRequest:
       type: object
       required:

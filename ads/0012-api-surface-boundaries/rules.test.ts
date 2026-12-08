@@ -746,7 +746,9 @@ describe("ADS-0012 standalone mode (no configured origins)", () => {
 
 describe("ADS-0012 unified Gate OpenAPI mode (parameterized origins & Tier 3 stubs)", () => {
   it("passes valid Tier 1 Public API, Tier 2 Dashboard-scoped, and Tier 3 undocumented callback stubs across ALL ADS-0001..0008 and ADS-0012 rules (including ADS-0008 parameter and request-body descriptions)", async () => {
-    const configPath = await writeGateRedoclyConfig();
+    const configPath = await writeGateRedoclyConfig({
+      "photon-ads/ads-0003-create-idempotency-key": "off",
+    });
     const doc = baseOpenApi({
       paths: {
         "/v1/projects/{projectId}": {
@@ -762,6 +764,12 @@ describe("ADS-0012 unified Gate OpenAPI mode (parameterized origins & Tier 3 stu
           get: {
             operationId: "getProject",
             summary: "Get a project (Tier 1 Public API on both origins)",
+            "x-photon-behavior": {
+              readOnly: true,
+              destructive: false,
+              idempotent: true,
+              openWorld: false,
+            },
             servers: [{ url: API_ORIGIN }, { url: DASHBOARD_ORIGIN }],
             security: [{ bearerAuth: [] }, { sessionCookie: [] }],
             responses: {
@@ -780,6 +788,12 @@ describe("ADS-0012 unified Gate OpenAPI mode (parameterized origins & Tier 3 stu
           post: {
             operationId: "createMfaEnrollment",
             summary: "Start browser MFA enrollment (Tier 2 Dashboard-scoped)",
+            "x-photon-behavior": {
+              readOnly: false,
+              destructive: false,
+              idempotent: false,
+              openWorld: false,
+            },
             servers: [{ url: DASHBOARD_ORIGIN }],
             security: [{ sessionCookie: [] }],
             responses: {
@@ -807,6 +821,12 @@ describe("ADS-0012 unified Gate OpenAPI mode (parameterized origins & Tier 3 stu
           get: {
             operationId: "getMfaEnrollment",
             summary: "Get browser MFA enrollment (Tier 2 Dashboard-scoped)",
+            "x-photon-behavior": {
+              readOnly: true,
+              destructive: false,
+              idempotent: true,
+              openWorld: false,
+            },
             servers: [{ url: DASHBOARD_ORIGIN }],
             security: [{ sessionCookie: [] }],
             responses: {
@@ -1054,7 +1074,14 @@ describe("ADS-0012 unified Gate OpenAPI mode (parameterized origins & Tier 3 stu
           get: syntheticStub("getNestedInternal", [API_ORIGIN]),
         },
         "/v1/projects/preview": {
-          get: syntheticStub("getUndocumentedPreview", [API_ORIGIN]),
+          get: syntheticStub("getUndocumentedPreview", [API_ORIGIN], {
+            "x-photon-behavior": {
+              readOnly: true,
+              destructive: false,
+              idempotent: true,
+              openWorld: false,
+            },
+          }),
         },
         "/v1/internal/provider/dashboard-leak": {
           post: syntheticStub("postDashboardLeakedCallback", [API_ORIGIN, DASHBOARD_ORIGIN]),

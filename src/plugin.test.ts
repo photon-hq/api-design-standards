@@ -17,8 +17,8 @@ import photonAdsPlugin, {
 describe("photon-ads Redocly plugin exports", () => {
   it("exports plugin metadata, catalog helpers, ignore types, and Redocly plugin factory", () => {
     expect(PLUGIN_ID).toBe("photon-ads");
-    expect(ADS_STANDARDS).toHaveLength(9);
-    expect(ADS_RULES).toHaveLength(38);
+    expect(ADS_STANDARDS).toHaveLength(12);
+    expect(ADS_RULES).toHaveLength(47);
 
     expect(getStandardByNumber("0001")?.folder).toBe("0001-resource-identifiers");
     expect(getStandardByNumber("0002")?.folder).toBe("0002-top-level-json-response");
@@ -29,12 +29,16 @@ describe("photon-ads Redocly plugin exports", () => {
     expect(getStandardByNumber("0007")?.folder).toBe("0007-resource-representation");
     expect(getStandardByNumber("0008")?.folder).toBe("0008-field-descriptions");
     expect(getStandardByNumber("0012")?.folder).toBe("0012-api-surface-boundaries");
+    expect(getStandardByNumber("0009")?.folder).toBe("0009-operation-behavior");
+    expect(getStandardByNumber("0010")?.folder).toBe("0010-error-reasons");
+    expect(getStandardByNumber("0011")?.folder).toBe("0011-specification-extensions");
     expect(getStandardByNumber("9999")).toBeUndefined();
 
     expect(getRuleById("photon-ads/ads-0001-resource-primary-id")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0002-top-level-json-object")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0002-no-single-resource-wrapper")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0002-flat-creation-secret")?.severity).toBe("error");
+    expect(getRuleById("photon-ads/ads-0003-create-idempotency-key")?.severity).toBe("warn");
     expect(getRuleById("photon-ads/ads-0004-operation-resource-shape")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0004-operation-status-invariants")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0004-accepted-operation-headers")?.severity).toBe("error");
@@ -61,6 +65,14 @@ describe("photon-ads Redocly plugin exports", () => {
     expect(getRuleById("photon-ads/ads-0008-request-body-property-description")?.severity).toBe(
       "error",
     );
+    expect(getRuleById("photon-ads/ads-0009-behavior-declared")?.severity).toBe("error");
+    expect(getRuleById("photon-ads/ads-0009-mcp-extension")?.severity).toBe("error");
+    expect(getRuleById("photon-ads/ads-0009-behavior-method")?.severity).toBe("error");
+    expect(getRuleById("photon-ads/ads-0009-behavior-review")?.severity).toBe("warn");
+    expect(getRuleById("photon-ads/ads-0010-problem-reason")?.severity).toBe("warn");
+    expect(getRuleById("photon-ads/ads-0010-reason-shape")?.severity).toBe("warn");
+    expect(getRuleById("photon-ads/ads-0011-extension-name")?.severity).toBe("error");
+    expect(getRuleById("photon-ads/ads-0011-union-discriminator")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0012-no-internal-paths")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0012-surface-boundaries")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0012-no-audience-extensions")?.severity).toBe("error");
@@ -81,6 +93,7 @@ describe("photon-ads Redocly plugin exports", () => {
       "photon-ads/ads-0003-idempotency-no-required-problem": "error",
       "photon-ads/ads-0003-idempotent-replayed-header": "error",
       "photon-ads/ads-0003-idempotency-problems": "error",
+      "photon-ads/ads-0003-create-idempotency-key": "warn",
       "photon-ads/ads-0004-operation-resource-shape": "error",
       "photon-ads/ads-0004-operation-status-invariants": "error",
       "photon-ads/ads-0004-accepted-operation-headers": "error",
@@ -103,6 +116,14 @@ describe("photon-ads Redocly plugin exports", () => {
       "photon-ads/ads-0007-canonical-resource-annotated": "error",
       "photon-ads/ads-0008-parameter-description": "error",
       "photon-ads/ads-0008-request-body-property-description": "error",
+      "photon-ads/ads-0009-behavior-declared": "error",
+      "photon-ads/ads-0009-mcp-extension": "error",
+      "photon-ads/ads-0009-behavior-method": "error",
+      "photon-ads/ads-0009-behavior-review": "warn",
+      "photon-ads/ads-0010-problem-reason": "warn",
+      "photon-ads/ads-0010-reason-shape": "warn",
+      "photon-ads/ads-0011-extension-name": "error",
+      "photon-ads/ads-0011-union-discriminator": "error",
       "photon-ads/ads-0012-no-internal-paths": "error",
       "photon-ads/ads-0012-surface-boundaries": "error",
       "photon-ads/ads-0012-no-audience-extensions": "error",
@@ -146,6 +167,7 @@ describe("photon-ads Redocly plugin exports", () => {
       "ads-0002-flat-creation-secret",
       "ads-0002-no-single-resource-wrapper",
       "ads-0002-top-level-json-object",
+      "ads-0003-create-idempotency-key",
       "ads-0003-idempotency-key-method",
       "ads-0003-idempotency-key-name",
       "ads-0003-idempotency-key-optional",
@@ -175,6 +197,14 @@ describe("photon-ads Redocly plugin exports", () => {
       "ads-0007-response-representation-consistency",
       "ads-0008-parameter-description",
       "ads-0008-request-body-property-description",
+      "ads-0009-behavior-declared",
+      "ads-0009-behavior-method",
+      "ads-0009-behavior-review",
+      "ads-0009-mcp-extension",
+      "ads-0010-problem-reason",
+      "ads-0010-reason-shape",
+      "ads-0011-extension-name",
+      "ads-0011-union-discriminator",
       "ads-0012-no-audience-extensions",
       "ads-0012-no-internal-paths",
       "ads-0012-surface-boundaries",

@@ -22,19 +22,16 @@ import {
   extractSingleComponentRef,
   findMatchingHoistedGets,
   formatSegments,
-  getReturnsCollectionEnvelope,
   type HoistedGetCandidate,
   hasAnyGetOnStructuralKey,
-  hasAnyOperationOnStructuralKey,
   type IndexedPathEntry,
   isAddressableResourceVariant,
+  isCollectionCreationPost,
   isCustomActionSubRoute,
   isParamSegment,
   looksLikeOperationResourceVariant,
   looksLikePluralSubCollectionSegment,
   normalizePathTemplate,
-  operationReturnsAddressableResource,
-  QUERY_OR_ACTION_POST_SEGMENTS,
   splitPathSegments,
   structuralPathKey,
   suggestResourceIdParam,
@@ -601,8 +598,7 @@ export const ads0005StandardStatusCodes: RedoclyOas3Rule = createRootRule(
     };
 
     for (const entry of entries) {
-      const { pathTemplate, segments, structuralKey, pathItem } = entry;
-      const isItemPath = segments.length > 0 && isParamSegment(segments[segments.length - 1] ?? "");
+      const { pathTemplate, pathItem } = entry;
 
       // 1. GET must not declare 201 or 202
       if (
@@ -624,75 +620,31 @@ export const ads0005StandardStatusCodes: RedoclyOas3Rule = createRootRule(
 
       // 2. Collection resource creation POST must include 201 or 202
       if (
-        !isItemPath &&
         isRecord(pathItem.post) &&
         isRecord(pathItem.post.responses) &&
-        !ignoreMatcher.isIgnored({ path: pathTemplate, method: "post" })
+        !ignoreMatcher.isIgnored({ path: pathTemplate, method: "post" }) &&
+        isCollectionCreationPost(entry, byStructuralKey, ctx.resolve)
       ) {
-        const hasSamePathGet = hasAnyGetOnStructuralKey(byStructuralKey, structuralKey);
-        const hasDirectItemRoute = hasAnyOperationOnStructuralKey(
-          byStructuralKey,
-          structuralPathKey([...segments, "{}"]),
-        );
-        const lastSegment = segments[segments.length - 1] ?? "";
-        const isQueryOrActionSegment = QUERY_OR_ACTION_POST_SEGMENTS.has(lastSegment.toLowerCase());
+        const responses = pathItem.post.responses;
+        const hasCreatedOrAccepted =
+          responses["201"] !== undefined || responses["202"] !== undefined;
 
-        let isCollectionCreation = hasDirectItemRoute;
-        if (!isCollectionCreation && hasSamePathGet) {
-          const getInfo = getReturnsCollectionEnvelope(
-            pathItem.get,
-            entry.operationLocation("get"),
-            ctx.resolve,
+        if (!hasCreatedOrAccepted) {
+          const declared2xx = Object.keys(responses).filter(
+            (code) => EXACT_2XX_STATUS_RE.test(code) || code.toUpperCase() === "2XX",
           );
-          if (isQueryOrActionSegment) {
-            if (
-              getInfo.isAddressableCollection &&
-              !getReturnsCollectionEnvelope(
-                pathItem.post,
-                entry.operationLocation("post"),
-                ctx.resolve,
-              ).isCollection
-            ) {
-              isCollectionCreation = true;
-            }
-          } else if (getInfo.isCollection) {
-            isCollectionCreation = true;
-          } else if (!getInfo.hasJsonSchema && looksLikePluralSubCollectionSegment(lastSegment)) {
-            isCollectionCreation = true;
-          } else if (
-            operationReturnsAddressableResource(
-              pathItem.post,
-              entry.operationLocation("post"),
-              ctx.resolve,
-              ["200", "201", "2XX"],
-            )
-          ) {
-            isCollectionCreation = true;
-          }
-        }
-
-        if (isCollectionCreation) {
-          const responses = pathItem.post.responses;
-          const hasCreatedOrAccepted =
-            responses["201"] !== undefined || responses["202"] !== undefined;
-
-          if (!hasCreatedOrAccepted) {
-            const declared2xx = Object.keys(responses).filter(
-              (code) => EXACT_2XX_STATUS_RE.test(code) || code.toUpperCase() === "2XX",
-            );
-            const loc = entry.isOperationFromRef("post")
-              ? entry.pathUsageLocation.key()
-              : entry.operationLocation("post").child(["responses"]).key();
-            const suffix =
-              declared2xx.length > 0
-                ? `, not only ${declared2xx.map((c) => `"${c}"`).join(", ")}`
-                : "";
-            report(
-              "post-collection-missing-201-or-202",
-              loc,
-              `POST "${pathTemplate}" creates a resource in a collection and must declare "201" (synchronous creation) or "202" (asynchronous creation)${suffix} (ADS-0005).`,
-            );
-          }
+          const loc = entry.isOperationFromRef("post")
+            ? entry.pathUsageLocation.key()
+            : entry.operationLocation("post").child(["responses"]).key();
+          const suffix =
+            declared2xx.length > 0
+              ? `, not only ${declared2xx.map((c) => `"${c}"`).join(", ")}`
+              : "";
+          report(
+            "post-collection-missing-201-or-202",
+            loc,
+            `POST "${pathTemplate}" creates a resource in a collection and must declare "201" (synchronous creation) or "202" (asynchronous creation)${suffix} (ADS-0005).`,
+          );
         }
       }
 
