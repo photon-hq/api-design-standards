@@ -299,6 +299,8 @@ paths:
 
 The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS-0009 with the following deterministic OpenAPI 3 rules. They check every operation under `paths`, follow `$ref` path items and parameters, and skip `webhooks` and `callbacks`. They find `Idempotency-Key` by a case-insensitive name match at the operation level and the path level, as ADS-0003 does. A rule checks only the marks that are present and boolean, so `photon-ads/ads-0009-behavior-declared` alone reports a missing or malformed `x-photon-behavior`. All four rules accept rule-level `ignore` entries by `path` and optional `method`.
 
+The rules skip an operation marked `"x-photon-documented": false`. In the unified verification document of `ADS-0012` rule 4, that marker stands for a routed endpoint without a published definition, so the operation has no marks to check. `photon-ads/ads-0012-surface-boundaries` reports the endpoint unless it is a third-party callback under `/v1/internal/`, and the definition that documents it declares its marks under rule 1.
+
 | Rule ID | Default Severity | What it enforces |
 | --- | --- | --- |
 | `photon-ads/ads-0009-behavior-declared` | `error` | Rejects an operation without `x-photon-behavior`, a value that is not an object, a missing mark, a mark that is not a boolean, and any key other than `readOnly`, `destructive`, `idempotent`, and `openWorld`. |
@@ -324,3 +326,4 @@ rules:
 
 - **2026-12-08**: Approved and published as `ADS-0009`.
 - **2026-12-08**: In the Good example, `createWebhook` declares `Idempotency-Key`, as ADS-0003 recommends for create operations, and `createWebhook` and `sendMessage` declare the idempotency problem responses that ADS-0003 requires with the key.
+- **2026-12-08**: The lint rules skip operations marked `"x-photon-documented": false`, which `ADS-0012` unified surface verification reports, so an undocumented endpoint gets one finding.

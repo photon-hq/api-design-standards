@@ -1,4 +1,4 @@
-import { createRootRule } from "../../src/openapi-utils.js";
+import { createRootRule, isUndocumentedOperation } from "../../src/openapi-utils.js";
 import { isRecord, type UnknownRecord } from "../../src/schema-utils.js";
 import type {
   AdsRuleMetadata,
@@ -92,7 +92,10 @@ function operationRule(
 ): RedoclyOas3Rule {
   return createRootRule(({ root, ctx, ignoreMatcher }) => {
     for (const entry of collectOperations(root, ctx)) {
-      if (!ignoreMatcher.isIgnored({ path: entry.pathTemplate, method: entry.method })) {
+      if (
+        !isUndocumentedOperation(entry.operation) &&
+        !ignoreMatcher.isIgnored({ path: entry.pathTemplate, method: entry.method })
+      ) {
         check(entry, ctx);
       }
     }
