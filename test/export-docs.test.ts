@@ -127,7 +127,7 @@ describe("docs-reference export", () => {
       expect(first.overview.body).not.toMatch(pattern);
     }
 
-    expect(first.standards).toHaveLength(9);
+    expect(first.standards).toHaveLength(12);
     expect(first.standards.map((standard) => standard.slug)).toEqual([
       "ads-0001",
       "ads-0002",
@@ -137,6 +137,9 @@ describe("docs-reference export", () => {
       "ads-0006",
       "ads-0007",
       "ads-0008",
+      "ads-0009",
+      "ads-0010",
+      "ads-0011",
       "ads-0012",
     ]);
     const ads0001 = first.standards[0];
@@ -248,7 +251,7 @@ describe("docs-reference export", () => {
     expect(ads0004?.description).toBe(
       "Canonical flat Operation schema, status lifecycle invariants, structured nextAction contract, and HTTP polling and cancellation conventions for asynchronous Photon public HTTP APIs.",
     );
-    expect(ads0004?.updated).toBe("2026-12-04");
+    expect(ads0004?.updated).toBe("2026-12-07");
     expect(ads0004?.rules).toEqual([
       {
         id: "photon-ads/ads-0004-operation-resource-shape",
@@ -272,7 +275,7 @@ describe("docs-reference export", () => {
         id: "photon-ads/ads-0004-accepted-location",
         severity: "error",
         summary:
-          "Every other 202 Accepted response must declare a Location response header pointing to the Operation or to the resource whose state shows the outcome, unless an ignore entry records it as a Fire-and-Forget Request.",
+          "Every non-Operation 202 Accepted response must declare either a Location response header or a valid x-photon-async extension (mutually exclusive), and x-photon-async must not appear on Operation 202 or non-202 responses.",
       },
       {
         id: "photon-ads/ads-0004-operation-cancel-method",
@@ -283,6 +286,8 @@ describe("docs-reference export", () => {
     ]);
     expect(ads0004?.body).not.toMatch(/^---/);
     expect(ads0004?.body).not.toMatch(/^#\s+/);
+    expect(ads0004?.body).toContain("## References");
+    expect(ads0004?.body).toContain("x-photon-async");
     expect(ads0004?.body).toContain("## Normative Rules");
     expect(ads0004?.body).toContain("## Examples");
     expect(ads0004?.body).toContain("## Changelog");
@@ -463,7 +468,7 @@ describe("docs-reference export", () => {
       validateMintlifyMdxSafety("ads/0008-field-descriptions/index.md", ads0008?.body ?? ""),
     ).not.toThrow();
 
-    const ads0012 = first.standards[8];
+    const ads0012 = first.standards[11];
     expect(ads0012).toBeDefined();
     expect(ads0012?.ads).toBe("0012");
     expect(ads0012?.slug).toBe("ads-0012");
@@ -504,6 +509,40 @@ describe("docs-reference export", () => {
         expect(standard.description).not.toMatch(pattern);
         expect(standard.body).not.toMatch(pattern);
       }
+    }
+  });
+
+  it("exports the ADS-0010 page and rules", async () => {
+    const exported = await buildDocsReference(REPO_ROOT);
+    const exportedAds0010 = exported.standards.find((standard) => standard.slug === "ads-0010");
+    expect(exportedAds0010?.title).toBe("ADS-0010: Error Reasons");
+    expect(exportedAds0010?.body).not.toMatch(/^##\s+(?:Deterministic\s+)?Lint\s+Rules\b/im);
+
+    const ads0010 = ADS_STANDARDS.find((standard) => standard.ads === "0010");
+    expect(ads0010?.folder).toBe("0010-error-reasons");
+    expect(ads0010?.rules.map((rule) => [rule.id, rule.severity])).toEqual([
+      ["photon-ads/ads-0010-problem-reason", "warn"],
+      ["photon-ads/ads-0010-reason-shape", "warn"],
+    ]);
+
+    const label = "ads/0010-error-reasons/index.md";
+    const { frontmatter, body } = stripFrontmatterAndH1(
+      await readFile(resolve(REPO_ROOT, label), "utf8"),
+    );
+    expect(frontmatter?.title).toBe("ADS-0010: Error Reasons");
+    expect(frontmatter?.sidebarTitle).toBe("ADS-0010 · Error Reasons");
+    expect(frontmatter?.status).toBeUndefined();
+    expect(frontmatter?.updated).toBe("2026-12-07");
+    expect(body).toContain("## Normative Rules");
+    expect(body).toContain("## Examples");
+    expect(body).toContain("## Changelog");
+    expect(body).toContain("Approved and published as `ADS-0010`.");
+    expect(() => validateMintlifyMdxSafety(label, body)).not.toThrow();
+
+    const publishableBody = stripLintRulesSection(body);
+    expect(publishableBody).not.toMatch(/^##\s+(?:Deterministic\s+)?Lint\s+Rules\b/im);
+    for (const pattern of FORBIDDEN_DOCS_PATTERNS) {
+      expect(publishableBody).not.toMatch(pattern);
     }
   });
 
@@ -660,10 +699,85 @@ describe("docs-reference export", () => {
         "ads-0006",
         "ads-0007",
         "ads-0008",
+        "ads-0009",
+        "ads-0010",
+        "ads-0011",
         "ads-0012",
         "ads-0099",
       ]);
       expect(exported.standards.every((standard) => !("status" in standard))).toBe(true);
+    } finally {
+      await rm(fixtureRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("exports ADS-0009 cleanly with Mintlify MDX safety and stripped Lint Rules", async () => {
+    const fixtureRoot = await createTempRepoFixture();
+    process.env.GITHUB_SHA = "d".repeat(40);
+    try {
+      const exported = await buildDocsReference(fixtureRoot);
+      expect(exported.standards.map((standard) => standard.slug)).toEqual([
+        "ads-0001",
+        "ads-0002",
+        "ads-0003",
+        "ads-0004",
+        "ads-0005",
+        "ads-0006",
+        "ads-0007",
+        "ads-0008",
+        "ads-0009",
+        "ads-0010",
+        "ads-0011",
+        "ads-0012",
+      ]);
+
+      const ads0009 = exported.standards[8];
+      expect(ads0009?.ads).toBe("0009");
+      expect(ads0009?.folder).toBe("0009-operation-behavior");
+      expect(ads0009?.title).toBe("ADS-0009: Operation Behavior Marks");
+      expect(ads0009?.sidebarTitle).toBe("ADS-0009 · Operation Behavior");
+      expect(ads0009?.updated).toBe("2026-12-08");
+      expect(ads0009?.rules).toEqual([
+        {
+          id: "photon-ads/ads-0009-behavior-declared",
+          severity: "error",
+          summary:
+            "Every operation under `paths` must declare `x-photon-behavior` as an object with exactly the four boolean marks `readOnly`, `destructive`, `idempotent`, and `openWorld`.",
+        },
+        {
+          id: "photon-ads/ads-0009-mcp-extension",
+          severity: "error",
+          summary:
+            "`x-photon-mcp` must be an object whose only key is the boolean `enabled`. Behavior marks belong in `x-photon-behavior`.",
+        },
+        {
+          id: "photon-ads/ads-0009-behavior-method",
+          severity: "error",
+          summary:
+            "Behavior marks must agree with the HTTP method: a `GET` or `HEAD` is `readOnly: true` and `idempotent: true`, `readOnly: true` never goes with `destructive: true`, and a `POST` or `PATCH` that declares `Idempotency-Key` is `idempotent: false`.",
+        },
+        {
+          id: "photon-ads/ads-0009-behavior-review",
+          severity: "warn",
+          summary:
+            "Flags a `PUT`, `PATCH`, or `DELETE` that is not `destructive: true`, and a `PUT` or `DELETE` that is not `idempotent: true`.",
+        },
+      ]);
+      expect(ads0009?.body).not.toMatch(/^---/);
+      expect(ads0009?.body).not.toMatch(/^#\s+/);
+      expect(ads0009?.body).toContain("## References");
+      expect(ads0009?.body).toContain("## Normative Rules");
+      expect(ads0009?.body).toContain("## Examples");
+      expect(ads0009?.body).toContain("## Changelog");
+      expect(ads0009?.body).toContain("Approved and published as `ADS-0009`.");
+      expect(ads0009?.body).not.toMatch(/^##\s+(?:Deterministic\s+)?Lint\s+Rules\b/im);
+      expect(() =>
+        validateMintlifyMdxSafety("ads/0009-operation-behavior/index.md", ads0009?.body ?? ""),
+      ).not.toThrow();
+      for (const pattern of FORBIDDEN_DOCS_PATTERNS) {
+        expect(ads0009?.description).not.toMatch(pattern);
+        expect(ads0009?.body).not.toMatch(pattern);
+      }
     } finally {
       await rm(fixtureRoot, { recursive: true, force: true });
     }
