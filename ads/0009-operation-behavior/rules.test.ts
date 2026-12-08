@@ -502,6 +502,51 @@ describe("ADS-0009 end-to-end Redocly CLI enforcement", () => {
     expect(problems).toEqual([]);
   });
 
+  it("skips operations marked x-photon-documented: false, which ADS-0012 surface verification reports", async () => {
+    const configPath = await writeRedoclyConfig({
+      "photon-ads/ads-0012-no-internal-paths": {
+        severity: "error",
+        allowUndocumentedInternal: true,
+      },
+      "photon-ads/ads-0012-surface-boundaries": {
+        severity: "error",
+        apiOrigins: ["https://api.example.com"],
+      },
+    });
+    const stub = { security: [], "x-photon-documented": false };
+    const specPath = await writeTempFile(
+      "spec",
+      stringifyYaml({
+        openapi: "3.1.0",
+        info: {
+          title: "Test API",
+          version: "1.0.0",
+          description: "Unified verification document for ADS-0009.",
+          license: { name: "Apache-2.0", url: "https://www.apache.org/licenses/LICENSE-2.0" },
+        },
+        servers: [{ url: "https://api.example.com" }],
+        paths: {
+          "/v1/items": { get: op("listItems"), post: stub },
+          "/v1/internal/vendor/events": { post: stub },
+        },
+      }),
+    );
+    const { report } = runRedoclyLint(specPath, configPath);
+    expect(
+      report.problems
+        .filter(
+          (problem) =>
+            problem.ruleId.startsWith("photon-ads/ads-0009-") ||
+            problem.ruleId.startsWith("photon-ads/ads-0012-"),
+        )
+        .map((problem) => [problem.ruleId, problem.location?.[0]?.pointer])
+        .sort(([a = "", b = ""], [c = "", d = ""]) => a.localeCompare(c) || b.localeCompare(d)),
+    ).toEqual([
+      ["photon-ads/ads-0009-behavior-declared", "#/paths/~1v1~1items/get"],
+      ["photon-ads/ads-0012-surface-boundaries", "#/paths/~1v1~1items/post"],
+    ]);
+  });
+
   it("supports rule-level ignore entries by path and method on every ADS-0009 rule", async () => {
     const configPath = await writeRedoclyConfig({
       "photon-ads/ads-0009-behavior-declared": {
