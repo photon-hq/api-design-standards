@@ -12,10 +12,13 @@ import {
 } from "../../src/openapi-utils.js";
 import {
   ADS_0012_METADATA,
+  AUDIENCE_EXTENSIONS,
   findInternalPathSegments,
+  isAudienceExtension,
   isReservedInternalSegment,
   isSessionOnlySecurity,
   normalizeSurfaceOrigin,
+  parseAudienceExtensionNames,
 } from "./rules.js";
 
 const REPO_ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
@@ -25,6 +28,7 @@ const PLUGIN_DIST = resolve(REPO_ROOT, "dist/src/redocly-plugin.js");
 const VALID_FIXTURE = resolve(REPO_ROOT, "test/fixtures/valid-openapi.yaml");
 const NO_INTERNAL_RULE_ID = "photon-ads/ads-0012-no-internal-paths";
 const SURFACE_BOUNDARIES_RULE_ID = "photon-ads/ads-0012-surface-boundaries";
+const AUDIENCE_RULE_ID = "photon-ads/ads-0012-no-audience-extensions";
 const API_ORIGIN = "https://api.example.com";
 const DASHBOARD_ORIGIN = "https://dashboard.example.com/api";
 
@@ -227,17 +231,39 @@ afterAll(async () => {
 });
 
 describe("ADS-0012 unit helpers", () => {
-  it("exports metadata for both ADS-0012 rules", () => {
+  it("exports metadata for the three ADS-0012 rules", () => {
     expect(ADS_0012_METADATA.ads).toBe("0012");
     expect(ADS_0012_METADATA.slug).toBe("ads-0012");
     expect(ADS_0012_METADATA.folder).toBe("0012-api-surface-boundaries");
-    expect(ADS_0012_METADATA.rules).toHaveLength(2);
+    expect(ADS_0012_METADATA.rules).toHaveLength(3);
     expect(ADS_0012_METADATA.rules[0]?.name).toBe("ads-0012-no-internal-paths");
     expect(ADS_0012_METADATA.rules[0]?.id).toBe(NO_INTERNAL_RULE_ID);
     expect(ADS_0012_METADATA.rules[0]?.severity).toBe("error");
     expect(ADS_0012_METADATA.rules[1]?.name).toBe("ads-0012-surface-boundaries");
     expect(ADS_0012_METADATA.rules[1]?.id).toBe(SURFACE_BOUNDARIES_RULE_ID);
     expect(ADS_0012_METADATA.rules[1]?.severity).toBe("error");
+    expect(ADS_0012_METADATA.rules[2]?.name).toBe("ads-0012-no-audience-extensions");
+    expect(ADS_0012_METADATA.rules[2]?.id).toBe(AUDIENCE_RULE_ID);
+    expect(ADS_0012_METADATA.rules[2]?.severity).toBe("error");
+  });
+
+  it("matches the reviewed audience extensions case-insensitively and adds configured names", () => {
+    const defaults = parseAudienceExtensionNames({});
+    expect([...defaults]).toEqual([...AUDIENCE_EXTENSIONS]);
+    expect(isAudienceExtension("x-internal", defaults)).toBe(true);
+    expect(isAudienceExtension("X-Internal", defaults)).toBe(true);
+    expect(isAudienceExtension("x-photon-audience", defaults)).toBe(true);
+    expect(isAudienceExtension("x-photon-behavior", defaults)).toBe(false);
+    expect(isAudienceExtension("x-enumDescriptions", defaults)).toBe(false);
+    expect(isAudienceExtension("x-partner-only", defaults)).toBe(false);
+
+    const configured = parseAudienceExtensionNames({
+      names: [" X-Partner-Only ", "beta", 42, "x-beta-audience"],
+    });
+    expect(isAudienceExtension("x-partner-only", configured)).toBe(true);
+    expect(isAudienceExtension("x-beta-audience", configured)).toBe(true);
+    expect(isAudienceExtension("beta", configured)).toBe(false);
+    expect(isAudienceExtension("x-internal", configured)).toBe(true);
   });
 
   it("matches only exact static internal segments case-insensitively", () => {
@@ -1959,5 +1985,198 @@ describe("ADS-0012 unified Gate OpenAPI mode (parameterized origins & Tier 3 stu
         p.location?.[0]?.pointer?.startsWith("#/paths/~1v1~1internal~1provider~1cb-target/post/"),
       ),
     ).toBe(true);
+  });
+});
+
+function audienceFlagged(extraGetFields: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    ...baseOpenApi({
+      paths: {
+        "/v1/things": {
+          get: {
+            ...okGet("listThings"),
+            ...extraGetFields,
+            "x-internal": true,
+            parameters: [{ $ref: "#/components/parameters/Filter", "x-photon-internal": true }],
+          },
+          post: {
+            ...okPost("createThing"),
+            "x-photon-behavior": {
+              readOnly: false,
+              destructive: false,
+              idempotent: false,
+              openWorld: false,
+              "x-internal": true,
+            },
+            "X-Internal": true,
+          },
+        },
+      },
+      components: {
+        parameters: {
+          Filter: {
+            name: "filter",
+            in: "query",
+            description: "Filter text.",
+            schema: { type: "string" },
+            "x-ms-visibility": "internal",
+          },
+        },
+        schemas: {
+          Thing: {
+            type: "object",
+            "x-photon-internal": true,
+            properties: {
+              "x-internal": { type: "string", "x-hidden": true },
+              name: { type: "string", default: "thing", examples: [{ "x-internal": true }] },
+              settings: { type: "object", default: { "x-internal": true } },
+            },
+            example: { "x-internal": "value" },
+          },
+        },
+      },
+    }),
+    tags: [{ name: "things", "x-internal": true }],
+  };
+}
+
+const AUDIENCE_POINTERS = [
+  "#/tags/0/x-internal",
+  "#/paths/~1v1~1things/get/x-internal",
+  "#/paths/~1v1~1things/get/parameters/0/x-photon-internal",
+  "#/components/parameters/Filter/x-ms-visibility",
+  "#/paths/~1v1~1things/post/X-Internal",
+  "#/components/schemas/Thing/x-photon-internal",
+  "#/components/schemas/Thing/properties/x-internal/x-hidden",
+];
+
+function audiencePointers(report: RedoclyJsonReport): string[] {
+  return report.problems
+    .filter((problem) => problem.ruleId === AUDIENCE_RULE_ID)
+    .map((problem) => problem.location?.[0]?.pointer ?? "")
+    .sort();
+}
+
+describe("ADS-0012 audience extensions end-to-end", () => {
+  it("reports audience extensions on any element, beside a $ref, and in any letter case", async () => {
+    const doc = audienceFlagged();
+    (doc.info as Record<string, unknown>)["x-audience"] = "external-public";
+    const { report } = await lintOpenApi(doc, await writeRedoclyConfig({}));
+    expect(audiencePointers(report)).toEqual(["#/info/x-audience", ...AUDIENCE_POINTERS].sort());
+    const [problem] = report.problems.filter((p) => p.ruleId === AUDIENCE_RULE_ID);
+    expect(problem?.severity).toBe("error");
+    expect(problem?.message).toContain("for a limited audience or hides it from some readers");
+    expect(problem?.message).toContain("(ADS-0012)");
+  });
+
+  it("does not read property names, examples, defaults, or the values of other extensions", async () => {
+    const { report } = await lintOpenApi(
+      baseOpenApi({
+        paths: {
+          "/v1/things": {
+            post: {
+              ...okPost("createThing"),
+              "x-photon-behavior": { readOnly: false, "x-internal": true },
+              "x-codegen": {
+                nested: { "x-hidden": true, items: [{ "x-audience": "partners" }] },
+                model: { $ref: "#/components/schemas/Thing", "x-internal": true },
+              },
+            },
+          },
+        },
+        components: {
+          schemas: {
+            Thing: {
+              type: "object",
+              properties: { "x-internal": { type: "string" }, "x-audience": { type: "string" } },
+              example: { "x-internal": "value" },
+              default: { "x-audience": "public" },
+            },
+          },
+        },
+      }),
+      await writeRedoclyConfig({}),
+    );
+    expect(audiencePointers(report)).toEqual([]);
+  });
+
+  it("applies to OpenAPI 3.0 documents, reports configured names, and honors ignore entries", async () => {
+    const doc = { ...audienceFlagged({ "x-partner-only": true }), openapi: "3.0.3" };
+
+    const { report: defaults } = await lintOpenApi(doc, await writeRedoclyConfig({}));
+    expect(audiencePointers(defaults)).toEqual([...AUDIENCE_POINTERS].sort());
+
+    const { report: configured } = await lintOpenApi(
+      doc,
+      await writeRedoclyConfig({
+        "photon-ads/ads-0012-no-audience-extensions": {
+          severity: "error",
+          names: ["x-partner-only"],
+          ignore: [
+            { path: "/v1/things", method: "post", reason: "Removed with the next release" },
+            { schema: "Thing", reason: "Removed with the next release" },
+          ],
+        },
+      }),
+    );
+    expect(audiencePointers(configured)).toEqual(
+      [
+        "#/tags/0/x-internal",
+        "#/paths/~1v1~1things/get/x-internal",
+        "#/paths/~1v1~1things/get/x-partner-only",
+        "#/paths/~1v1~1things/get/parameters/0/x-photon-internal",
+        "#/components/parameters/Filter/x-ms-visibility",
+      ].sort(),
+    );
+  });
+
+  it("reports an audience flag on a component that another extension references", async () => {
+    const { report } = await lintOpenApi(
+      baseOpenApi({
+        paths: {
+          "/v1/things": {
+            get: {
+              ...okGet("listThings"),
+              "x-codegen-model": { $ref: "#/components/schemas/Thing" },
+            },
+          },
+        },
+        components: {
+          schemas: {
+            Thing: {
+              type: "object",
+              "x-internal": true,
+              properties: { name: { type: "string" } },
+            },
+          },
+        },
+      }),
+      await writeRedoclyConfig({}),
+    );
+    expect(audiencePointers(report)).toEqual(["#/components/schemas/Thing/x-internal"]);
+  });
+
+  it("ignores x-photon-documented but reports listed extensions in a unified verification document", async () => {
+    const configPath = await writeGateRedoclyConfig();
+    const stubPath = "/v1/internal/telnyx/webhooks";
+    const { report } = await lintOpenApi(
+      baseOpenApi({ paths: { [stubPath]: { post: syntheticStub("receiveTelnyxWebhook") } } }),
+      configPath,
+    );
+    expect(audiencePointers(report)).toEqual([]);
+
+    const { report: flagged } = await lintOpenApi(
+      baseOpenApi({
+        paths: {
+          [stubPath]: {
+            post: syntheticStub("receiveTelnyxWebhook", undefined, { "x-internal": true }),
+          },
+        },
+      }),
+      configPath,
+    );
+    expect(audiencePointers(flagged)).toEqual([
+      "#/paths/~1v1~1internal~1telnyx~1webhooks/post/x-internal",
+    ]);
   });
 });
