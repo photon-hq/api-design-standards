@@ -127,7 +127,7 @@ describe("docs-reference export", () => {
       expect(first.overview.body).not.toMatch(pattern);
     }
 
-    expect(first.standards).toHaveLength(9);
+    expect(first.standards).toHaveLength(10);
     expect(first.standards.map((standard) => standard.slug)).toEqual([
       "ads-0001",
       "ads-0002",
@@ -137,6 +137,7 @@ describe("docs-reference export", () => {
       "ads-0006",
       "ads-0007",
       "ads-0008",
+      "ads-0009",
       "ads-0012",
     ]);
     const ads0001 = first.standards[0];
@@ -459,7 +460,7 @@ describe("docs-reference export", () => {
       validateMintlifyMdxSafety("ads/0008-field-descriptions/index.md", ads0008?.body ?? ""),
     ).not.toThrow();
 
-    const ads0012 = first.standards[8];
+    const ads0012 = first.standards[9];
     expect(ads0012).toBeDefined();
     expect(ads0012?.ads).toBe("0012");
     expect(ads0012?.slug).toBe("ads-0012");
@@ -656,10 +657,81 @@ describe("docs-reference export", () => {
         "ads-0006",
         "ads-0007",
         "ads-0008",
+        "ads-0009",
         "ads-0012",
         "ads-0099",
       ]);
       expect(exported.standards.every((standard) => !("status" in standard))).toBe(true);
+    } finally {
+      await rm(fixtureRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("exports ADS-0009 cleanly with Mintlify MDX safety and stripped Lint Rules", async () => {
+    const fixtureRoot = await createTempRepoFixture();
+    process.env.GITHUB_SHA = "d".repeat(40);
+    try {
+      const exported = await buildDocsReference(fixtureRoot);
+      expect(exported.standards.map((standard) => standard.slug)).toEqual([
+        "ads-0001",
+        "ads-0002",
+        "ads-0003",
+        "ads-0004",
+        "ads-0005",
+        "ads-0006",
+        "ads-0007",
+        "ads-0008",
+        "ads-0009",
+        "ads-0012",
+      ]);
+
+      const ads0009 = exported.standards[8];
+      expect(ads0009?.ads).toBe("0009");
+      expect(ads0009?.folder).toBe("0009-operation-behavior");
+      expect(ads0009?.title).toBe("ADS-0009: Operation Behavior Marks");
+      expect(ads0009?.sidebarTitle).toBe("ADS-0009 · Operation Behavior");
+      expect(ads0009?.updated).toBe("2026-12-08");
+      expect(ads0009?.rules).toEqual([
+        {
+          id: "photon-ads/ads-0009-behavior-declared",
+          severity: "error",
+          summary:
+            "Every operation under `paths` must declare `x-photon-behavior` as an object with exactly the four boolean marks `readOnly`, `destructive`, `idempotent`, and `openWorld`.",
+        },
+        {
+          id: "photon-ads/ads-0009-mcp-extension",
+          severity: "error",
+          summary:
+            "`x-photon-mcp` must be an object whose only key is the boolean `enabled`. Behavior marks belong in `x-photon-behavior`.",
+        },
+        {
+          id: "photon-ads/ads-0009-behavior-method",
+          severity: "error",
+          summary:
+            "Behavior marks must agree with the HTTP method: a `GET` or `HEAD` is `readOnly: true` and `idempotent: true`, `readOnly: true` never goes with `destructive: true`, and a `POST` or `PATCH` that declares `Idempotency-Key` is `idempotent: false`.",
+        },
+        {
+          id: "photon-ads/ads-0009-behavior-review",
+          severity: "warn",
+          summary:
+            "Flags a `PUT`, `PATCH`, or `DELETE` that is not `destructive: true`, and a `PUT` or `DELETE` that is not `idempotent: true`.",
+        },
+      ]);
+      expect(ads0009?.body).not.toMatch(/^---/);
+      expect(ads0009?.body).not.toMatch(/^#\s+/);
+      expect(ads0009?.body).toContain("## References");
+      expect(ads0009?.body).toContain("## Normative Rules");
+      expect(ads0009?.body).toContain("## Examples");
+      expect(ads0009?.body).toContain("## Changelog");
+      expect(ads0009?.body).toContain("Approved and published as `ADS-0009`.");
+      expect(ads0009?.body).not.toMatch(/^##\s+(?:Deterministic\s+)?Lint\s+Rules\b/im);
+      expect(() =>
+        validateMintlifyMdxSafety("ads/0009-operation-behavior/index.md", ads0009?.body ?? ""),
+      ).not.toThrow();
+      for (const pattern of FORBIDDEN_DOCS_PATTERNS) {
+        expect(ads0009?.description).not.toMatch(pattern);
+        expect(ads0009?.body).not.toMatch(pattern);
+      }
     } finally {
       await rm(fixtureRoot, { recursive: true, force: true });
     }
