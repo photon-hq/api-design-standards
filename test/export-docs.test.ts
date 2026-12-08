@@ -127,7 +127,7 @@ describe("docs-reference export", () => {
       expect(first.overview.body).not.toMatch(pattern);
     }
 
-    expect(first.standards).toHaveLength(11);
+    expect(first.standards).toHaveLength(12);
     expect(first.standards.map((standard) => standard.slug)).toEqual([
       "ads-0001",
       "ads-0002",
@@ -139,6 +139,7 @@ describe("docs-reference export", () => {
       "ads-0008",
       "ads-0009",
       "ads-0010",
+      "ads-0011",
       "ads-0012",
     ]);
     const ads0001 = first.standards[0];
@@ -461,7 +462,7 @@ describe("docs-reference export", () => {
       validateMintlifyMdxSafety("ads/0008-field-descriptions/index.md", ads0008?.body ?? ""),
     ).not.toThrow();
 
-    const ads0012 = first.standards[10];
+    const ads0012 = first.standards[11];
     expect(ads0012).toBeDefined();
     expect(ads0012?.ads).toBe("0012");
     expect(ads0012?.slug).toBe("ads-0012");
@@ -694,6 +695,7 @@ describe("docs-reference export", () => {
         "ads-0008",
         "ads-0009",
         "ads-0010",
+        "ads-0011",
         "ads-0012",
         "ads-0099",
       ]);
@@ -719,6 +721,7 @@ describe("docs-reference export", () => {
         "ads-0008",
         "ads-0009",
         "ads-0010",
+        "ads-0011",
         "ads-0012",
       ]);
 

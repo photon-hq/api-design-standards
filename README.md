@@ -18,6 +18,7 @@ Each standard in **Photon API Design Standards (ADS)** defines a service-agnosti
 | [ADS-0008](./ads/0008-field-descriptions/index.md) | Parameter and Request Field Descriptions | `photon-ads/ads-0008-parameter-description`, `photon-ads/ads-0008-request-body-property-description` |
 | [ADS-0009](./ads/0009-operation-behavior/index.md) | Operation Behavior Marks | `photon-ads/ads-0009-behavior-declared`, `photon-ads/ads-0009-mcp-extension`, `photon-ads/ads-0009-behavior-method`, `photon-ads/ads-0009-behavior-review` |
 | [ADS-0010](./ads/0010-error-reasons/index.md) | Error Reasons | `photon-ads/ads-0010-problem-reason`, `photon-ads/ads-0010-reason-shape` |
+| [ADS-0011](./ads/0011-specification-extensions/index.md) | Specification Extensions | `photon-ads/ads-0011-extension-name`, `photon-ads/ads-0011-union-discriminator` |
 | [ADS-0012](./ads/0012-api-surface-boundaries/index.md) | API-First Principle and HTTP Surface Boundaries | `photon-ads/ads-0012-no-internal-paths`, `photon-ads/ads-0012-surface-boundaries` |
 
 Proposals are developed in collaborator pull requests in this repository. Every standard merged to `main` is active as a binding default for new and redesigned Photon public HTTP APIs and is published to the developer docs.
@@ -109,6 +110,8 @@ rules:
       - ENTITLEMENT_REQUIRED
       - PROMOTION_CODE_REJECTED
   photon-ads/ads-0010-reason-shape: warn
+  photon-ads/ads-0011-extension-name: error
+  photon-ads/ads-0011-union-discriminator: error
   photon-ads/ads-0012-no-internal-paths: error
   photon-ads/ads-0012-surface-boundaries: error
 ```
@@ -119,7 +122,7 @@ Each `ignore` entry accepts `path`, `method`, `schema`, and an optional `reason`
 
 - `path`: Exact OpenAPI path template (trailing slash trimmed except `/`). Omitting `method` matches all methods (and path-level parameters) on that path.
 - `method`: Case-insensitive HTTP method (`get`, `post`, `patch`, `put`, `delete`, etc.) narrowing a `path` or `schema` match where operation context applies. Component schema diagnostics (under `components.schemas`) have no HTTP method context, so suppressing them requires a schema-only `ignore` entry.
-- `schema`: Component schema name under `components.schemas` (used by `photon-ads/ads-0001-resource-primary-id`, `photon-ads/ads-0004-operation-resource-shape`, `photon-ads/ads-0004-operation-status-invariants`, `photon-ads/ads-0005-patch-merge-semantics`, `photon-ads/ads-0006-pagination-response-shape`, `photon-ads/ads-0007-*`, `photon-ads/ads-0008-request-body-property-description`, and `photon-ads/ads-0010-*`).
+- `schema`: Component schema name under `components.schemas` (used by `photon-ads/ads-0001-resource-primary-id`, `photon-ads/ads-0004-operation-resource-shape`, `photon-ads/ads-0004-operation-status-invariants`, `photon-ads/ads-0005-patch-merge-semantics`, `photon-ads/ads-0006-pagination-response-shape`, `photon-ads/ads-0007-*`, `photon-ads/ads-0008-request-body-property-description`, `photon-ads/ads-0010-*`, and `photon-ads/ads-0011-*`).
 - `reason`: Optional human-readable explanation for reviewers.
 
 Run Redocly against your OpenAPI 3 specification:
@@ -179,6 +182,10 @@ ads/
     rules.ts       # Deterministic Redocly OpenAPI 3 rules
     rules.test.ts  # Unit and end-to-end Redocly CLI tests
   0010-error-reasons/
+    index.md       # Authoritative Markdown specification and rule table
+    rules.ts       # Deterministic Redocly OpenAPI 3 rules
+    rules.test.ts  # Unit and end-to-end Redocly CLI tests
+  0011-specification-extensions/
     index.md       # Authoritative Markdown specification and rule table
     rules.ts       # Deterministic Redocly OpenAPI 3 rules
     rules.test.ts  # Unit and end-to-end Redocly CLI tests
