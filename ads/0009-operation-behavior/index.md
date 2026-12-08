@@ -142,7 +142,11 @@ paths:
         "201":
           description: Webhook created.
         "400":
-          $ref: "#/components/responses/IdempotencyKeyInvalid"
+          description: The idempotency key is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/IdempotencyKeyInvalidProblem"
         "409":
           $ref: "#/components/responses/IdempotencyRequestInProgress"
         "422":
@@ -184,7 +188,11 @@ paths:
         "201":
           description: Message sent.
         "400":
-          $ref: "#/components/responses/IdempotencyKeyInvalid"
+          description: The idempotency key is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/IdempotencyKeyInvalidProblem"
         "409":
           $ref: "#/components/responses/IdempotencyRequestInProgress"
         "422":

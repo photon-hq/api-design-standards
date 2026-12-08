@@ -218,7 +218,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/MfaEnrollment"
         "400":
-          $ref: "#/components/responses/IdempotencyKeyInvalid"
+          description: The idempotency key is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/IdempotencyKeyInvalidProblem"
         "409":
           $ref: "#/components/responses/IdempotencyRequestInProgress"
         "422":
@@ -251,6 +255,40 @@ components:
       type: apiKey
       in: cookie
       name: session
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Optional client-generated key that lets a client retry the request without repeating its effect.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 255
+        pattern: '^[\x21-\x7e]{1,255}$'
+  responses:
+    IdempotencyRequestInProgress:
+      description: A request with this key is still running.
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/IdempotencyRequestInProgressProblem"
+    IdempotencyKeyReused:
+      description: The key was used with a different request.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/IdempotencyKeyReusedProblem"
+    IdempotencyUnavailable:
+      description: Idempotency is temporarily unavailable.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/IdempotencyUnavailableProblem"
   schemas:
     MfaEnrollment:
       x-photon-resource:
@@ -268,6 +306,38 @@ components:
           enum:
             - pending
             - verified
+    IdempotencyKeyInvalidProblem:
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          const: IDEMPOTENCY_KEY_INVALID
+    IdempotencyRequestInProgressProblem:
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          const: IDEMPOTENCY_REQUEST_IN_PROGRESS
+    IdempotencyKeyReusedProblem:
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          const: IDEMPOTENCY_KEY_REUSED
+    IdempotencyUnavailableProblem:
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          const: IDEMPOTENCY_UNAVAILABLE
 ```
 
 ### Invalid audience flags in a published OpenAPI specification
