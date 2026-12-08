@@ -3,31 +3,47 @@ title: "ADS-0004: Long-Running Operations"
 sidebarTitle: "ADS-0004 · Long-Running Operations"
 description: "Canonical flat Operation schema, status lifecycle invariants, structured nextAction contract, and HTTP polling and cancellation conventions for asynchronous Photon public HTTP APIs."
 ads: "0004"
-updated: "2026-12-04"
+updated: "2026-12-07"
 ---
 
 # ADS-0004: Long-Running Operations
 
-- **Updated**: 2026-12-04
+- **Updated**: 2026-12-07
 
 Consistent asynchronous contracts let callers, generated SDKs, dashboards, CLIs, and AI agents start, poll, resume, and cancel long-running workflows with one shared state machine instead of per-endpoint conventions. This standard is part of Photon API Design Standards and uses the keywords **MUST**, **MUST NOT**, **SHOULD**, and **MAY** as described in RFC 2119.
 
 ## References
 
-- [RFC 9110, Section 15.3.3: 202 Accepted](https://www.rfc-editor.org/rfc/rfc9110#section-15.3.3) says that the representation sent with a `202` response ought to describe the request's current status and point to (or embed) a status monitor.
-- [OData Version 4.01, Part 1: Protocol, Section 8.3.3: Header Location](https://docs.oasis-open.org/odata/odata/v4.01/odata-v4.01-part1-protocol.html#sec_HeaderLocation) requires the `Location` header in a `202 Accepted` response, to give the URL where the client can request the status of the asynchronous request.
+- [RFC 9110, Section 15.3.3: 202 Accepted](https://www.rfc-editor.org/rfc/rfc9110#section-15.3.3) specifies that a `202 Accepted` representation ought to describe the request's current status and point to (or embed) a status monitor.
+- [OData Version 4.01, Part 1: Protocol, Section 8.3.3: Header Location](https://docs.oasis-open.org/odata/odata/v4.01/odata-v4.01-part1-protocol.html#sec_HeaderLocation) requires the `Location` header in a `202 Accepted` response to give the URL where the client can check the status of the asynchronous request.
 
 ## Scope and Asynchronous Patterns
 
 Not every `202 Accepted` endpoint requires a separate `Operation` resource. Photon public HTTP APIs distinguish three asynchronous patterns:
 
-1. **Long-Running Operations**: Multi-step provisioning, billing mutations, external provider handshakes, or batch workflows whose asynchronous execution is tracked independently of a single domain entity. These endpoints **MUST** return `202 Accepted` with a `Location` header pointing to `GET <scope>/operations/{operationId}`, an advisory `Retry-After` header when non-terminal, and a canonical flat `Operation` JSON body.
-2. **Lifecycle-Bearing Resources**: Domain resources whose own canonical representation carries a durable lifecycle state (for example a resource awaiting provisioning, verification, or review). Creating or mutating such a resource **MAY** return `202 Accepted` with a `Location` header pointing to the resource itself rather than introducing a separate `Operation` resource.
-3. **Fire-and-Forget Requests**: Requests that have no pollable status resource. This covers ephemeral or queued signals (for example typing indicators or best-effort queued notifications) and asynchronous mutations whose outcome, failure included, the service reports only through events delivered by webhook or WebSocket (for example adding a member to a group conversation on an external messaging platform). These endpoints **MAY** return `202 Accepted` without a `Location` header. When callers must be able to read a mutation's progress or outcome over HTTP, the mutation is a Long-Running Operation or a Lifecycle-Bearing Resource instead.
+1. **Long-Running Operations**: Multi-step provisioning, billing mutations, external provider handshakes, or batch workflows whose asynchronous execution is tracked independently of a single domain entity. These endpoints **MUST** return `202 Accepted` with a `Location` header pointing to `GET <scope>/operations/{operationId}`, an advisory `Retry-After` header when non-terminal, and a canonical flat `Operation` JSON body. They **MUST NOT** declare `x-photon-async`.
+2. **Lifecycle-Bearing Resources**: Domain resources whose own canonical representation carries a durable lifecycle state (for example a resource awaiting provisioning, verification, or review). Creating or mutating such a resource **MAY** return `202 Accepted` with a `Location` header pointing to the resource itself rather than introducing a separate `Operation` resource. These endpoints **MUST** declare a `Location` response header and **MUST NOT** declare `x-photon-async`.
+3. **Fire-and-Forget Requests**: Requests that have no pollable status resource. This covers ephemeral or queued signals (for example typing indicators or best-effort queued notifications) and asynchronous mutations whose outcome, failure included, the service reports only through events delivered by webhook or WebSocket (for example adding a member to a group conversation on an external messaging platform). These endpoints **MAY** return `202 Accepted` without a `Location` header, and **MUST** declare the `x-photon-async` OpenAPI extension on the `202` Response Object instead. When callers must be able to read a mutation's progress or outcome over HTTP, the mutation is a Long-Running Operation or a Lifecycle-Bearing Resource instead.
 
-Every `202 Accepted` response **MUST** declare a `Location` header, except the response of a Fire-and-Forget Request. `Location` points to the `Operation` (pattern 1) or to the resource whose state shows the outcome (pattern 2), so a caller always knows where to check progress.
+### `202 Accepted` contract (`Location` vs `x-photon-async`)
 
-The normative rules below apply to **Long-Running Operations**.
+Every `202 Accepted` response in an OpenAPI contract **MUST** explicitly declare how callers learn its outcome:
+
+- **Long-Running Operations (Pattern 1)** and **Lifecycle-Bearing Resources (Pattern 2)** **MUST** declare a `Location` response header (case-insensitive) pointing to the pollable `Operation` or domain resource, and **MUST NOT** declare `x-photon-async`.
+- **Fire-and-Forget Requests (Pattern 3)** **MUST NOT** declare a `Location` response header and **MUST** declare a valid `x-photon-async` extension on the `202` Response Object.
+- Non-`202` responses (such as `200`, `201`, `204`, or `4xx`) **MUST NOT** declare `x-photon-async`.
+
+The `x-photon-async` extension is a closed object with exactly two allowed shapes:
+
+1. **Event-reported outcome** (`outcome: "event"`): The service reports completion and failure asynchronously through webhook or WebSocket events.
+   - `outcome` (required): exact string `"event"`.
+   - `events` (required): non-empty array of unique strings, each matching `/^[a-z][a-z0-9_-]*(?:\.[a-z0-9_-]+)+$/` (lowercase dot-delimited event type names with at least two segments, such as `message.read`, `platform.connection.status.changed`, `space.member.add_failed`, or `external-webhook.received`).
+   - No other keys are allowed.
+2. **No outcome reported** (`outcome: "none"`): The request is an ephemeral or best-effort signal with no follow-up status resource or event.
+   - `outcome` (required): exact string `"none"`.
+   - **MUST NOT** include `events` or any other keys.
+
+The normative rules in the sections below apply to **Long-Running Operations** unless noted otherwise.
 
 ## Normative Rules
 
@@ -299,9 +315,29 @@ paths:
       summary: Uses DELETE instead of POST .../operations/{operationId}/cancel
 ```
 
-### Non-operation `202 Accepted` endpoints (unaffected)
+### Non-operation `202 Accepted` endpoints
 
-**Good** — lifecycle-bearing resource returning `202 Accepted` with `Location` pointing to the domain resource itself (`POST /v1/projects/{projectId}/domains`):
+**Good** — lifecycle-bearing resource (Pattern 2) declaring a `Location` header pointing to the domain resource itself (`POST /v1/projects/{projectId}/domains`):
+
+```yaml
+paths:
+  /v1/projects/{projectId}/domains:
+    post:
+      responses:
+        "202":
+          description: Domain awaiting verification.
+          headers:
+            Location:
+              required: true
+              description: Canonical URL for the domain resource.
+              schema:
+                type: string
+                format: uri
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Domain"
+```
 
 ```json
 {
@@ -313,18 +349,73 @@ paths:
 }
 ```
 
-**Good** — fire-and-forget `202 Accepted` with no `Location` header (`POST /v1/projects/{projectId}/typing`):
+**Good** — fire-and-forget event-reported mutation (Pattern 3, `outcome: event`) declaring `x-photon-async` without `Location` (`POST /v1/projects/{projectId}/spaces/{spaceId}/members`):
 
-```json
-{
-  "accepted": true
-}
+```yaml
+paths:
+  /v1/projects/{projectId}/spaces/{spaceId}/members:
+    post:
+      responses:
+        "202":
+          description: Membership change queued; outcome is delivered by event.
+          x-photon-async:
+            outcome: event
+            events:
+              - space.member.added
+              - space.member.add_failed
 ```
 
-**Good** — event-reported mutation returning `202 Accepted` with no `Location` header (`POST /v1/projects/{projectId}/groups/{groupId}/members`). The service reports success or failure as a webhook or WebSocket event, and the group exposes no pending membership state:
+**Good** — fire-and-forget ephemeral signal (Pattern 3, `outcome: none`) declaring `x-photon-async` without `Location` (`POST /v1/projects/{projectId}/typing`):
 
-```http
-HTTP/1.1 202 Accepted
+```yaml
+paths:
+  /v1/projects/{projectId}/typing:
+    post:
+      responses:
+        "202":
+          description: Typing indicator accepted.
+          x-photon-async:
+            outcome: none
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accepted]
+                properties:
+                  accepted:
+                    type: boolean
+```
+
+**Bad** — `202 Accepted` missing both `Location` and `x-photon-async`, combining `Location` with `x-photon-async`, or declaring an invalid `x-photon-async` shape:
+
+```yaml
+paths:
+  /v1/projects/{projectId}/notifications:
+    post:
+      responses:
+        "202":
+          description: Missing both Location and x-photon-async.
+  /v1/projects/{projectId}/exports:
+    post:
+      responses:
+        "202":
+          description: Combines Location and x-photon-async.
+          headers:
+            Location:
+              schema:
+                type: string
+                format: uri
+          x-photon-async:
+            outcome: none
+  /v1/projects/{projectId}/signals:
+    post:
+      responses:
+        "202":
+          description: Invalid x-photon-async shape (events forbidden with outcome none).
+          x-photon-async:
+            outcome: none
+            events:
+              - signal.sent
 ```
 
 ## Lint Rules
@@ -338,7 +429,7 @@ The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS
 3. The schema is a single-key `{ operation: <object> }` wrapper.
 4. The schema carries an Operation structural fingerprint: `operationId` without `id`, or a `status`/`state` discriminator paired with operation lifecycle markers (`completedAt`, `resolvedAt`, `endedAt`, `submittedAt`, `nextAction`, `cancellable`, `response`/`result` alongside `error`/`failure`, or `error`/`failure` alongside `type`/`kind` and a timestamp).
 
-`photon-ads/ads-0004-operation-resource-shape`, `photon-ads/ads-0004-operation-status-invariants`, and `photon-ads/ads-0004-accepted-operation-headers` ignore `202` responses that do not match these signals, such as Lifecycle-Bearing Resources and Fire-and-Forget Requests. `photon-ads/ads-0004-accepted-location` checks those other `202` responses, whatever their body, and reports each one that declares no `Location` header. It skips the `202` responses that match these signals, so a missing `Location` on an Operation response is reported only by `photon-ads/ads-0004-accepted-operation-headers`. Each `202` response without `Location` is reported once.
+For `202` responses, `photon-ads/ads-0004-operation-resource-shape`, `photon-ads/ads-0004-operation-status-invariants`, and `photon-ads/ads-0004-accepted-operation-headers` inspect only responses matching these Operation signals. `photon-ads/ads-0004-accepted-location` inspects all other `202` responses (Lifecycle-Bearing Resources and Fire-and-Forget Requests), enforcing mutually exclusive `Location` or valid `x-photon-async`, while skipping the missing-`Location` check on Operation `202` responses (so missing `Location` on an Operation `202` is reported once by `photon-ads/ads-0004-accepted-operation-headers`) and rejecting misplaced `x-photon-async` on Operation `202` responses and all non-`202` responses.
 
 **Union analysis bound**: Composed `allOf`/`oneOf`/`anyOf` Operation schemas are flattened up to 256 distinct object variants; schemas exceeding that bound fail with an incomplete-analysis error rather than silently skipping unanalyzed branches.
 
@@ -347,28 +438,12 @@ The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS
 | `photon-ads/ads-0004-operation-resource-shape` | `error` | Enforces flat top-level Operation objects (no `{ operation: ... }` wrapper), `{operationId}` path parameter naming on operation routes, canonical fields (`id`, `type`, `status`, `createdAt`, `updatedAt`, `completedAt`, `response`, `error`) while flagging non-canonical synonyms (`operationId`, `kind`, `state`, `submittedAt`, `resolvedAt`, `endedAt`, `result`, `failure`), canonical six-state `status` values, RFC 3339 `date-time` timestamp formats, boolean `cancellable`, and RFC 9457 core properties (`type`, `title`, `status`, `code`) on non-null `error` objects. |
 | `photon-ads/ads-0004-operation-status-invariants` | `error` | Enforces status-branch invariants across discriminated Operation variants: `requires_action` requires a non-null structured `nextAction` with `snake_case` `type`, valid `expiresAt` (`format: date-time`, flagging `deadline`/`validUntil`), required `url` (`format: uri`) on `redirect`, no free-text `message`, and no sensitive credential keys; non-`requires_action` branches disallow non-null `nextAction`; non-terminal branches keep `completedAt`, `response`, and `error` strictly `null`; `failed` requires non-null `error`, non-null `completedAt`, and `response: null`; `succeeded` requires `error: null` and non-null `completedAt`; `cancelled` requires non-null `completedAt`, `response: null`, and `error: null`. |
 | `photon-ads/ads-0004-accepted-operation-headers` | `error` | Requires every `202 Accepted` response returning an Operation resource to declare a `Location` response header (case-insensitive). |
-| `photon-ads/ads-0004-accepted-location` | `error` | Requires every other operation `202 Accepted` response to declare a `Location` response header (case-insensitive), whatever its body. Follows `$ref` responses and path items. Accepts `path` and `method` `ignore` entries, one for each Fire-and-Forget Request. |
+| `photon-ads/ads-0004-accepted-location` | `error` | Requires every non-Operation `202 Accepted` response to declare either a `Location` response header (case-insensitive) or a valid `x-photon-async` extension (mutually exclusive), and forbids `x-photon-async` on Operation `202` responses and on all non-`202` responses. Follows `$ref` path items and `$ref` responses (inspecting both raw and resolved response objects) and accepts `path` and optional `method` `ignore` entries. |
 | `photon-ads/ads-0004-operation-cancel-method` | `error` | Forbids `DELETE` on `.../operations/{operationId}` and `.../operations/{operationId}/cancel`, and requires `POST .../operations/{operationId}/cancel` to declare a `200` JSON response. |
-
-Record each Fire-and-Forget Request as an `ignore` entry on `photon-ads/ads-0004-accepted-location`, with a `reason` that says how the caller learns the outcome, or that the request has no outcome to report. A `202` response that matches the Operation signals above is an Operation, not a Fire-and-Forget Request: the Operation rules check it, and an `ignore` entry on `photon-ads/ads-0004-accepted-location` does not apply to it.
-
-**Good**: `ignore` entries in `redocly.yaml` for the two Fire-and-Forget Requests in the Examples:
-
-```yaml
-rules:
-  photon-ads/ads-0004-accepted-location:
-    severity: error
-    ignore:
-      - path: /v1/projects/{projectId}/typing
-        method: post
-        reason: Best-effort typing indicator with no outcome to report
-      - path: /v1/projects/{projectId}/groups/{groupId}/members
-        method: post
-        reason: Outcome is reported only by webhook and WebSocket events
-```
 
 ## Changelog
 
 - **2026-11-25**: Approved and published as `ADS-0004`.
 - **2026-12-01**: Clarified that Fire-and-Forget Requests include asynchronous mutations whose outcome is reported only through webhook or WebSocket events, and that mutations whose progress or outcome must be readable over HTTP use a Long-Running Operation or a Lifecycle-Bearing Resource.
 - **2026-12-04**: Added that every `202 Accepted` response declares `Location`, except a Fire-and-Forget Request, with a new lint rule.
+- **2026-12-07**: Replaced Fire-and-Forget `Location` waivers with the `x-photon-async` OpenAPI extension (`outcome: "event"` with unique dot-delimited `events`, or `outcome: "none"`), required mutually exclusive `Location` or `x-photon-async` on every non-Operation `202` response, and prohibited `x-photon-async` on Operation `202` and non-`202` responses.

@@ -3,7 +3,6 @@ import {
   createRootRule,
   extractOperationJsonResponseSchemas,
   extractResponseJsonSchemas,
-  hasHeaderCaseInsensitive,
   iterateRootPathItems,
   reportOnce,
 } from "../../src/openapi-utils.js";
@@ -16,6 +15,7 @@ import {
   extractComponentSchemaName,
   foldSchemaFragments,
   formatAllowedTypes,
+  getRefIntermediateHops,
   isNonNullObjectConstraint,
   isNonNullStringConstraint,
   isRecord,
@@ -26,8 +26,8 @@ import {
   MAX_OBJECT_VARIANTS,
   propertyTypeConstraint,
   type ResolverFn,
-  resolveRecordWithLocation,
   type SchemaFragment,
+  safeResolveRecord,
   safeResolveSchema,
   selectPropertyReportLocation,
   someSchemaBranch,
@@ -81,7 +81,7 @@ export const ADS_0004_METADATA: AdsStandardMetadata = {
       id: `${PLUGIN_ID}/ads-0004-accepted-location`,
       severity: "error",
       summary:
-        "Every other 202 Accepted response must declare a Location response header pointing to the Operation or to the resource whose state shows the outcome, unless an ignore entry records it as a Fire-and-Forget Request.",
+        "Every non-Operation 202 Accepted response must declare either a Location response header or a valid x-photon-async extension (mutually exclusive), and x-photon-async must not appear on Operation 202 or non-202 responses.",
     },
     {
       name: "ads-0004-operation-cancel-method",
@@ -92,6 +92,122 @@ export const ADS_0004_METADATA: AdsStandardMetadata = {
     },
   ],
 };
+
+export const ASYNC_EXTENSION = "x-photon-async";
+export const ASYNC_EVENT_NAME_RE = /^[a-z][a-z0-9_-]*(?:\.[a-z0-9_-]+)+$/;
+
+export type AsyncExtensionValidationResult =
+  | { readonly valid: true; readonly outcome: "event"; readonly events: readonly string[] }
+  | { readonly valid: true; readonly outcome: "none" }
+  | { readonly valid: false; readonly errors: readonly string[] };
+
+export function isValidAsyncEventName(value: string): boolean {
+  return ASYNC_EVENT_NAME_RE.test(value);
+}
+
+export function validateAsyncExtension(value: unknown): AsyncExtensionValidationResult {
+  if (!isRecord(value)) {
+    return {
+      valid: false,
+      errors: [
+        'must be an object with "outcome": "event" (plus non-empty unique "events") or "outcome": "none"',
+      ],
+    };
+  }
+
+  const outcome = value.outcome;
+  if (outcome === undefined) {
+    return {
+      valid: false,
+      errors: ['must declare "outcome" as "event" or "none"'],
+    };
+  }
+  if (outcome !== "event" && outcome !== "none") {
+    return {
+      valid: false,
+      errors: ['"outcome" must be "event" or "none"'],
+    };
+  }
+
+  const errors: string[] = [];
+
+  if (outcome === "none") {
+    const extraKeys = Object.keys(value)
+      .filter((key) => key !== "outcome")
+      .sort();
+    if (extraKeys.includes("events")) {
+      errors.push('must not include "events" when "outcome" is "none"');
+    }
+    const unsupportedKeys = extraKeys.filter((key) => key !== "events");
+    if (unsupportedKeys.length > 0) {
+      errors.push(
+        `contains unsupported key(s) ${unsupportedKeys.map((k) => `"${k}"`).join(", ")}; only "outcome" is allowed when "outcome" is "none"`,
+      );
+    }
+    return errors.length === 0 ? { valid: true, outcome: "none" } : { valid: false, errors };
+  }
+
+  const extraKeys = Object.keys(value)
+    .filter((key) => key !== "outcome" && key !== "events")
+    .sort();
+  if (extraKeys.length > 0) {
+    errors.push(
+      `contains unsupported key(s) ${extraKeys.map((k) => `"${k}"`).join(", ")}; only "outcome" and "events" are allowed when "outcome" is "event"`,
+    );
+  }
+
+  const rawEvents = value.events;
+  if (!Array.isArray(rawEvents) || rawEvents.length === 0) {
+    errors.push(
+      'must declare a non-empty "events" array of event type names when "outcome" is "event"',
+    );
+    return { valid: false, errors };
+  }
+
+  let hasNonString = false;
+  const invalidNames: string[] = [];
+  const seen = new Set<string>();
+  const duplicates: string[] = [];
+  const validEvents: string[] = [];
+
+  for (const item of rawEvents) {
+    if (typeof item !== "string") {
+      hasNonString = true;
+      continue;
+    }
+    if (!isValidAsyncEventName(item)) {
+      if (!invalidNames.includes(item)) {
+        invalidNames.push(item);
+      }
+    }
+    if (seen.has(item)) {
+      if (!duplicates.includes(item)) {
+        duplicates.push(item);
+      }
+    } else {
+      seen.add(item);
+      validEvents.push(item);
+    }
+  }
+
+  if (hasNonString) {
+    errors.push('"events" entries must be strings');
+  }
+  if (invalidNames.length > 0) {
+    errors.push(
+      `"events" contains invalid event type name(s) ${invalidNames.map((n) => `"${n}"`).join(", ")}; each must match ${ASYNC_EVENT_NAME_RE} (lowercase dot-delimited with at least two segments)`,
+    );
+  }
+  if (duplicates.length > 0) {
+    errors.push(
+      `"events" must not contain duplicate event type name(s): ${duplicates.map((n) => `"${n}"`).join(", ")}`,
+    );
+  }
+
+  return errors.length === 0
+    ? { valid: true, outcome: "event", events: validEvents }
+    : { valid: false, errors };
+}
 
 export const CANONICAL_OPERATION_STATUSES = [
   "pending",
@@ -1049,6 +1165,7 @@ function collectOperationResponses(
         } else {
           inspectStatusResponse("2XX", "cancel", false);
         }
+        inspectStatusResponse("202", "accepted", true);
         continue;
       }
 
@@ -2432,6 +2549,68 @@ export const ads0004AcceptedOperationHeaders: RedoclyOas3Rule = createRootRule(
   },
 );
 
+interface AsyncDeclaration {
+  readonly value: unknown;
+  readonly location: RedoclyLocation;
+}
+
+interface InspectedResponse {
+  readonly resolvedOk: boolean;
+  readonly hasLocation: boolean;
+  readonly asyncDeclarations: readonly AsyncDeclaration[];
+}
+
+function inspectResponseForAsyncAndLocation(
+  rawResponse: unknown,
+  usageLocation: RedoclyLocation,
+  opFromRef: boolean,
+  pathUsageLocation: RedoclyLocation,
+  resolve: ResolverFn,
+): InspectedResponse | null {
+  if (!isRecord(rawResponse)) {
+    return null;
+  }
+
+  const layers: Array<{ readonly node: UnknownRecord; readonly fromRef: boolean }> = [
+    { node: rawResponse, fromRef: false },
+  ];
+
+  let resolvedOk = true;
+  if (typeof rawResponse.$ref === "string") {
+    const resolved = safeResolveRecord(resolve, rawResponse, usageLocation.source?.absoluteRef);
+    if (!resolved?.node) {
+      resolvedOk = false;
+    } else {
+      for (const hop of getRefIntermediateHops(rawResponse, resolved, { reverse: false })) {
+        layers.push({ node: hop.node, fromRef: true });
+      }
+      layers.push({ node: resolved.node, fromRef: true });
+    }
+  }
+
+  let hasLocation = false;
+  const asyncDeclarations: AsyncDeclaration[] = [];
+
+  for (const layer of layers) {
+    if (responseHasLocationHeader(layer.node)) {
+      hasLocation = true;
+    }
+    if (Object.hasOwn(layer.node, ASYNC_EXTENSION)) {
+      const location = opFromRef
+        ? pathUsageLocation.key()
+        : layer.fromRef
+          ? usageLocation.key()
+          : usageLocation.child([ASYNC_EXTENSION]).key();
+      asyncDeclarations.push({
+        value: layer.node[ASYNC_EXTENSION],
+        location,
+      });
+    }
+  }
+
+  return { resolvedOk, hasLocation, asyncDeclarations };
+}
+
 export const ads0004AcceptedLocation: RedoclyOas3Rule = createRootRule(
   ({ root, ctx, ignoreMatcher, reportOnce: report }) => {
     const operationAccepted = new Set(
@@ -2441,7 +2620,7 @@ export const ads0004AcceptedLocation: RedoclyOas3Rule = createRootRule(
     );
 
     for (const pathEntry of iterateRootPathItems(root, ctx)) {
-      const { pathTemplate, pathItem } = pathEntry;
+      const { pathTemplate, pathItem, pathUsageLocation } = pathEntry;
       if (!pathItem) {
         continue;
       }
@@ -2450,28 +2629,87 @@ export const ads0004AcceptedLocation: RedoclyOas3Rule = createRootRule(
         if (
           !isRecord(operation) ||
           !isRecord(operation.responses) ||
-          operationAccepted.has(`${method} ${pathTemplate}`) ||
           ignoreMatcher.isIgnored({ path: pathTemplate, method })
         ) {
           continue;
         }
-        const rawResponse = operation.responses["202"];
-        const usageLocation = pathEntry.operationLocation(method).child(["responses", "202"]);
-        const resolved = resolveRecordWithLocation(ctx.resolve, rawResponse, usageLocation);
-        if (
-          !resolved ||
-          hasHeaderCaseInsensitive(resolved.node.headers, "location") ||
-          (isRecord(rawResponse) && hasHeaderCaseInsensitive(rawResponse.headers, "location"))
-        ) {
-          continue;
+
+        const isOperationAccepted = operationAccepted.has(`${method} ${pathTemplate}`);
+        const opLoc = pathEntry.operationLocation(method);
+        const opFromRef = pathEntry.isOperationFromRef(method);
+        const methodUpper = method.toUpperCase();
+
+        for (const [statusCode, rawResponse] of Object.entries(operation.responses)) {
+          if (statusCode.toLowerCase().startsWith("x-")) {
+            continue;
+          }
+          const usageLocation = opLoc.child(["responses", statusCode]);
+          const inspected = inspectResponseForAsyncAndLocation(
+            rawResponse,
+            usageLocation,
+            opFromRef,
+            pathUsageLocation,
+            ctx.resolve,
+          );
+          if (!inspected) {
+            continue;
+          }
+
+          const firstAsync = inspected.asyncDeclarations[0];
+
+          if (statusCode !== "202") {
+            if (firstAsync) {
+              report(
+                `async-non-202:${pathTemplate}:${method}:${statusCode}`,
+                firstAsync.location,
+                `${methodUpper} "${pathTemplate}" (${statusCode}): "${ASYNC_EXTENSION}" is only allowed on non-Operation 202 Accepted responses (ADS-0004).`,
+              );
+            }
+            continue;
+          }
+
+          if (isOperationAccepted) {
+            if (firstAsync) {
+              report(
+                `async-on-operation-202:${pathTemplate}:${method}`,
+                firstAsync.location,
+                `${methodUpper} "${pathTemplate}" (202): Operation 202 Accepted response must not declare "${ASYNC_EXTENSION}". Long-Running Operations must declare a "Location" header pointing to the poll URL instead (ADS-0004).`,
+              );
+            }
+            continue;
+          }
+
+          if (firstAsync) {
+            for (const decl of inspected.asyncDeclarations) {
+              const validation = validateAsyncExtension(decl.value);
+              if (!validation.valid) {
+                for (const err of validation.errors) {
+                  report(
+                    `async-invalid:${pathTemplate}:${method}:${err}`,
+                    decl.location,
+                    `${methodUpper} "${pathTemplate}" (202): invalid "${ASYNC_EXTENSION}" — ${err} (ADS-0004).`,
+                  );
+                }
+              }
+            }
+            if (inspected.hasLocation) {
+              report(
+                `accepted-location-async-conflict:${pathTemplate}:${method}`,
+                firstAsync.location,
+                `${methodUpper} "${pathTemplate}" (202): 202 Accepted response must not declare both a "Location" header and "${ASYNC_EXTENSION}". Declare "Location" for a Lifecycle-Bearing Resource or "${ASYNC_EXTENSION}" for a Fire-and-Forget Request, never both (ADS-0004).`,
+              );
+            }
+            continue;
+          }
+
+          if (!inspected.hasLocation && inspected.resolvedOk) {
+            report(
+              `accepted-location:${pathTemplate}:${method}`,
+              opFromRef ? pathUsageLocation.key() : usageLocation.key(),
+              `${methodUpper} "${pathTemplate}" (202): 202 Accepted response must declare either a "Location" header (pointing to the pollable resource) or "${ASYNC_EXTENSION}" (for a Fire-and-Forget Request) (ADS-0004).`,
+            );
+          }
         }
-        report(
-          `accepted-location:${pathTemplate}:${method}`,
-          pathEntry.isOperationFromRef(method)
-            ? pathEntry.pathUsageLocation.key()
-            : usageLocation.key(),
-          `${method.toUpperCase()} "${pathTemplate}" 202 Accepted response must declare a "Location" header pointing to the Operation or to the resource whose state shows the outcome. Record a Fire-and-Forget Request as an ignore entry whose reason says how the caller learns the outcome, or that it has no outcome to report (ADS-0004).`,
-        );
       }
     }
   },
