@@ -211,7 +211,7 @@ paths:
     post:
       operationId: createApiKey
       summary: Create a project API key
-      description: Creates a new API key and returns it flat with its one-time secret.
+      description: Creates a new API key and returns it flat with its one-time secret. A retry with the same `Idempotency-Key` returns the created key with `secret` set to null, so a client that lost the first response must rotate or recreate the API key.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       x-photon-behavior:
@@ -232,6 +232,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CreatedApiKey"
+        "200":
+          description: The API key that an earlier request with the same `Idempotency-Key` created, with `secret` set to null.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReplayedApiKey"
         "400":
           description: Invalid request or idempotency key.
           content:
@@ -850,6 +856,15 @@ components:
           properties:
             secret:
               type: string
+    ReplayedApiKey:
+      allOf:
+        - $ref: "#/components/schemas/ApiKey"
+        - type: object
+          required:
+            - secret
+          properties:
+            secret:
+              type: "null"
     ApiKeyListResponse:
       type: object
       required:
