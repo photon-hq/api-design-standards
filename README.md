@@ -79,12 +79,7 @@ rules:
   photon-ads/ads-0004-operation-resource-shape: error
   photon-ads/ads-0004-operation-status-invariants: error
   photon-ads/ads-0004-accepted-operation-headers: error
-  photon-ads/ads-0004-accepted-location:
-    severity: error
-    ignore:
-      - path: /v1/projects/{projectId}/typing
-        method: post
-        reason: Fire-and-forget typing indicator with no outcome to report
+  photon-ads/ads-0004-accepted-location: error
   photon-ads/ads-0004-operation-cancel-method: error
   photon-ads/ads-0005-addressable-resource-read: error
   photon-ads/ads-0005-standard-http-methods: error

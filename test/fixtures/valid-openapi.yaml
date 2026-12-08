@@ -428,6 +428,33 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
+  /v1/projects/{projectId}/webhooks/{webhookId}/test:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/WebhookId"
+    post:
+      operationId: testWebhook
+      summary: Send a test webhook delivery
+      description: Queues a fire-and-forget test delivery for a webhook endpoint, reporting its outcome via events.
+      x-photon-behavior:
+        readOnly: false
+        destructive: true
+        idempotent: false
+        openWorld: true
+      responses:
+        "202":
+          description: Test delivery queued; outcome is delivered asynchronously via events.
+          x-photon-async:
+            outcome: event
+            events:
+              - webhook.test.delivered
+              - webhook.test.failed
+        "404":
+          description: Webhook not found.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
   /v1/projects/{projectId}/agent-profile:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
