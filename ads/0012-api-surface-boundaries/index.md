@@ -3,12 +3,12 @@ title: "ADS-0012: API-First Principle and HTTP Surface Boundaries"
 sidebarTitle: "ADS-0012 · API Surface Boundaries"
 description: "API-First default for Photon capabilities, the three-tier HTTP surface taxonomy (Public API, Dashboard-scoped API, and reserved /v1/internal/ third-party integration callbacks), OpenAPI path hygiene, and what a published OpenAPI specification may contain."
 ads: "0012"
-updated: "2026-12-05"
+updated: "2026-12-08"
 ---
 
 # ADS-0012: API-First Principle and HTTP Surface Boundaries
 
-- **Updated**: 2026-12-05
+- **Updated**: 2026-12-08
 
 An API-First platform gives external developers, SDKs, CLIs, AI agents, and first-party web applications the same reliable HTTP contracts, while keeping browser-bound flows and third-party provider callbacks clearly separated from public APIs. This standard defines Photon's API-First principle, the three-tier HTTP surface taxonomy, graduation rules from Dashboard-scoped endpoints to the Public API, OpenAPI path hygiene, and what a published OpenAPI specification may contain. It is part of Photon API Design Standards and uses the keywords **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT**, and **MAY** as described in RFC 2119.
 
@@ -208,6 +208,8 @@ paths:
       summary: Start browser MFA enrollment (Dashboard-scoped, standard /v1 path)
       security:
         - browserSession: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
       responses:
         "201":
           description: MFA enrollment challenge created.
@@ -215,6 +217,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MfaEnrollment"
+        "400":
+          description: The idempotency key is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/IdempotencyKeyInvalidProblem"
+        "409":
+          $ref: "#/components/responses/IdempotencyRequestInProgress"
+        "422":
+          $ref: "#/components/responses/IdempotencyKeyReused"
+        "503":
+          $ref: "#/components/responses/IdempotencyUnavailable"
   /v1/auth/mfa-enrollments/{mfaEnrollmentId}:
     parameters:
       - name: mfaEnrollmentId
@@ -241,6 +255,42 @@ components:
       type: apiKey
       in: cookie
       name: session
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Optional client-generated key that lets a client retry the request without repeating its effect.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 255
+        pattern: '^[\x21-\x7e]{1,255}$'
+  responses:
+    IdempotencyRequestInProgress:
+      description: A request with this key is still running.
+      headers:
+        Retry-After:
+          description: Seconds to wait before retrying with the same key.
+          required: true
+          schema:
+            type: integer
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/IdempotencyRequestInProgressProblem"
+    IdempotencyKeyReused:
+      description: The key was used with a different request.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/IdempotencyKeyReusedProblem"
+    IdempotencyUnavailable:
+      description: Idempotency is temporarily unavailable.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/IdempotencyUnavailableProblem"
   schemas:
     MfaEnrollment:
       x-photon-resource:
@@ -258,6 +308,38 @@ components:
           enum:
             - pending
             - verified
+    IdempotencyKeyInvalidProblem:
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          const: IDEMPOTENCY_KEY_INVALID
+    IdempotencyRequestInProgressProblem:
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          const: IDEMPOTENCY_REQUEST_IN_PROGRESS
+    IdempotencyKeyReusedProblem:
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          const: IDEMPOTENCY_KEY_REUSED
+    IdempotencyUnavailableProblem:
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          const: IDEMPOTENCY_UNAVAILABLE
 ```
 
 ### Invalid audience flags in a published OpenAPI specification
@@ -355,3 +437,4 @@ rules:
 
 - **2026-12-05**: Approved and published as `ADS-0012`, establishing Photon's API-First principle, the three-tier HTTP surface taxonomy (Public API, Dashboard-scoped API, and reserved `/v1/internal/...` third-party integration callbacks), OpenAPI path hygiene, and unified OpenAPI surface-boundary verification (`Operation.servers` and `x-photon-documented`).
 - **2026-12-05**: Added rule 5, which limits every published or served OpenAPI specification to what customers can call, requires first-party-only operations to be omitted rather than flagged, and forbids audience extensions, with a lint rule for the extensions.
+- **2026-12-08**: The create operation in the Dashboard-scoped example declares `Idempotency-Key` and the idempotency problem responses, as `ADS-0003` recommends for create operations.

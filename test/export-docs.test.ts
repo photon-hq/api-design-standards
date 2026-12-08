@@ -305,7 +305,7 @@ describe("docs-reference export", () => {
     expect(ads0005?.description).toBe(
       "Standard HTTP methods, read symmetry for addressable resources, canonical success status codes, representation consistency, URL path naming, and RFC 7396 JSON Merge Patch semantics across Photon public HTTP APIs.",
     );
-    expect(ads0005?.updated).toBe("2026-11-28");
+    expect(ads0005?.updated).toBe("2026-12-08");
     expect(ads0005?.rules).toEqual([
       {
         id: "photon-ads/ads-0005-addressable-resource-read",
@@ -405,7 +405,7 @@ describe("docs-reference export", () => {
     expect(ads0007?.folder).toBe("0007-resource-representation");
     expect(ads0007?.title).toBe("ADS-0007: Resource Representation Consistency");
     expect(ads0007?.sidebarTitle).toBe("ADS-0007 · Resource Representation");
-    expect(ads0007?.updated).toBe("2026-12-01");
+    expect(ads0007?.updated).toBe("2026-12-08");
     expect(ads0007?.rules.map((rule) => rule.id)).toEqual([
       "photon-ads/ads-0007-response-representation-consistency",
       "photon-ads/ads-0007-collection-slice-subset",
@@ -476,7 +476,7 @@ describe("docs-reference export", () => {
     expect(ads0012?.folder).toBe("0012-api-surface-boundaries");
     expect(ads0012?.title).toBe("ADS-0012: API-First Principle and HTTP Surface Boundaries");
     expect(ads0012?.sidebarTitle).toBe("ADS-0012 · API Surface Boundaries");
-    expect(ads0012?.updated).toBe("2026-12-05");
+    expect(ads0012?.updated).toBe("2026-12-08");
     expect(ads0012?.rules).toEqual([
       {
         id: "photon-ads/ads-0012-no-internal-paths",

@@ -131,6 +131,8 @@ paths:
           description: Webhooks of the project.
     post:
       operationId: createWebhook
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
       x-photon-behavior:
         readOnly: false
         destructive: false
@@ -139,6 +141,18 @@ paths:
       responses:
         "201":
           description: Webhook created.
+        "400":
+          description: The idempotency key is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/IdempotencyKeyInvalidProblem"
+        "409":
+          $ref: "#/components/responses/IdempotencyRequestInProgress"
+        "422":
+          $ref: "#/components/responses/IdempotencyKeyReused"
+        "503":
+          $ref: "#/components/responses/IdempotencyUnavailable"
   /v1/projects/{projectId}/webhooks/{webhookId}:
     delete:
       operationId: deleteWebhook
@@ -173,6 +187,18 @@ paths:
       responses:
         "201":
           description: Message sent.
+        "400":
+          description: The idempotency key is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/IdempotencyKeyInvalidProblem"
+        "409":
+          $ref: "#/components/responses/IdempotencyRequestInProgress"
+        "422":
+          $ref: "#/components/responses/IdempotencyKeyReused"
+        "503":
+          $ref: "#/components/responses/IdempotencyUnavailable"
   /v1/projects/{projectId}/plan-changes:
     post:
       operationId: startPlanChange
@@ -230,7 +256,7 @@ components:
           type: ["null"]
 ```
 
-`updateWebhook` is a merge `PATCH` that only sets fields to the given values, so it is idempotent without a key. `sendMessage` is destructive because a sent message cannot be recalled. It is not idempotent, because sending it again without a key sends another message, so it declares `Idempotency-Key` for retries. `startPlanChange` is destructive because a downgrade releases lines and email domains for good. Its `x-photon-mcp` keeps it out of the MCP server, and the CLI still reads its marks.
+`createWebhook` is not idempotent, because sending it again without a key creates a second webhook, so it declares `Idempotency-Key` for retries. `updateWebhook` is a merge `PATCH` that only sets fields to the given values, so it is idempotent without a key. `sendMessage` is destructive because a sent message cannot be recalled. It is not idempotent, because sending it again without a key sends another message, so it declares `Idempotency-Key` for retries. `startPlanChange` is destructive because a downgrade releases lines and email domains for good. Its `x-photon-mcp` keeps it out of the MCP server, and the CLI still reads its marks.
 
 **Bad**: a `GET` that is not read-only, a behavior mark in `x-photon-mcp`, a `POST` with a missing mark, a string mark, and `idempotent: true` together with `Idempotency-Key`, and a `DELETE` with no marks:
 
@@ -297,3 +323,4 @@ rules:
 ## Changelog
 
 - **2026-12-08**: Approved and published as `ADS-0009`.
+- **2026-12-08**: In the Good example, `createWebhook` declares `Idempotency-Key`, as ADS-0003 recommends for create operations, and `createWebhook` and `sendMessage` declare the idempotency problem responses that ADS-0003 requires with the key.

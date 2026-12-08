@@ -3,12 +3,12 @@ title: "ADS-0005: Standard Resource Methods and Lifecycle"
 sidebarTitle: "ADS-0005 · Standard Resource Methods"
 description: "Standard HTTP methods, read symmetry for addressable resources, canonical success status codes, representation consistency, URL path naming, and RFC 7396 JSON Merge Patch semantics across Photon public HTTP APIs."
 ads: "0005"
-updated: "2026-11-28"
+updated: "2026-12-08"
 ---
 
 # ADS-0005: Standard Resource Methods and Lifecycle
 
-- **Updated**: 2026-11-28
+- **Updated**: 2026-12-08
 
 Consistent HTTP methods, read symmetry, status codes, and URL structure let callers, generated SDKs, dashboards, CLIs, and automated agents navigate every Photon resource lifecycle without endpoint-specific special cases. This standard is part of Photon API Design Standards and uses the keywords **MUST**, **MUST NOT**, **SHOULD**, and **MAY** as described in RFC 2119.
 
@@ -151,6 +151,8 @@ paths:
                 $ref: "#/components/schemas/WebhookListResponse"
     post:
       summary: Create a project webhook
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
       responses:
         "201":
           description: Created webhook
@@ -164,6 +166,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Webhook"
+        "400":
+          description: The idempotency key is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/IdempotencyKeyInvalidProblem"
+        "409":
+          $ref: "#/components/responses/IdempotencyRequestInProgress"
+        "422":
+          $ref: "#/components/responses/IdempotencyKeyReused"
+        "503":
+          $ref: "#/components/responses/IdempotencyUnavailable"
   /v1/projects/{projectId}/webhooks/{webhookId}:
     get:
       summary: Get a project webhook
@@ -512,3 +526,4 @@ The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS
 - **2026-11-26**: Codified RFC 9110 safe, side-effect-free semantics for `GET` and `HEAD` in §1, added browser redirect handoff guidance, and prohibited `Idempotency-Key` header parameters and unmistakable state-mutating terminal action verbs on `GET` and `HEAD`.
 - **2026-11-27**: Clarified the narrow exception for protocol-mandated inbound browser callbacks (`GET .../callback` per RFC 6749 OAuth, SSO, and third-party integration redirects) with single-use initiator-bound correlation, convergent replay, and non-cacheable `302` redirect guardrails, while keeping outbound `/redirect` relays and regular `GET` operations strictly side-effect-free.
 - **2026-11-28**: Codified RFC 7396 JSON Merge Patch semantics for `PATCH` partial updates in §6 (three-state omitted/`null`/value rules, recursive plain-object merge vs wholesale array/map replacement, atomicity, prohibition of RFC 6902 JSON Patch and field masks, optional top-level fields, and strict unknown-property rejection), returning `422 Unprocessable Content` (`VALIDATION_FAILED`) for schema-invalid payloads and `400 Bad Request` for malformed JSON.
+- **2026-12-08**: The create operation in the standard CRUD example declares `Idempotency-Key` and the idempotency problem responses, as `ADS-0003` recommends for create operations.
