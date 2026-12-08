@@ -3,12 +3,12 @@ title: "ADS-0007: Resource Representation Consistency"
 sidebarTitle: "ADS-0007 · Resource Representation"
 description: "Single canonical resource schemas, per-service Operation resources, cross-method response consistency, strict collection slices, mutation input symmetry, sub-resources, and the x-photon-resource OpenAPI extension across Photon public HTTP APIs."
 ads: "0007"
-updated: "2026-12-01"
+updated: "2026-12-08"
 ---
 
 # ADS-0007: Resource Representation Consistency
 
-- **Updated**: 2026-12-01
+- **Updated**: 2026-12-08
 
 When a resource uses one canonical schema across reads, lists, and mutations, callers, generated SDKs, CLIs, dashboards, and automated agents can cache, diff, and update state without endpoint-specific field mappers or per-method type conversions. This standard is part of Photon API Design Standards and uses the keywords **MUST**, **MUST NOT**, **SHOULD**, and **MAY** as described in RFC 2119.
 
@@ -294,6 +294,17 @@ components:
             secret:
               type: string
               readOnly: true
+
+    ReplayedApiKey:
+      allOf:
+        - $ref: "#/components/schemas/ApiKey"
+        - type: object
+          required:
+            - secret
+          properties:
+            secret:
+              type: "null"
+              readOnly: true
 paths:
   /v1/projects/{projectId}:
     get:
@@ -318,6 +329,9 @@ paths:
   /v1/projects/{projectId}/api-keys:
     post:
       summary: Create an API key
+      description: A retry with the same `Idempotency-Key` returns the created API key with `secret` set to null, so a client that lost the first response must rotate or recreate the API key.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
       responses:
         "201":
           description: Created API key with flat one-time secret
@@ -325,6 +339,20 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CreatedApiKey"
+        "200":
+          description: API key that an earlier request with the same `Idempotency-Key` created, with `secret` set to null
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReplayedApiKey"
+        "400":
+          $ref: "#/components/responses/IdempotencyKeyInvalid"
+        "409":
+          $ref: "#/components/responses/IdempotencyRequestInProgress"
+        "422":
+          $ref: "#/components/responses/IdempotencyKeyReused"
+        "503":
+          $ref: "#/components/responses/IdempotencyUnavailable"
 ```
 
 ### Per-service `Operation` canonical resource
@@ -617,3 +645,4 @@ The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS
 
 - **2026-11-28**: Approved and published as `ADS-0007`, defining the canonical resource model, per-service `Operation` canonical resources, cross-method response consistency, collection slices, mutation input symmetry, the `x-photon-resource` OpenAPI extension, and sub-resource rules for owned value objects, embedded resources and nested slices, and URL-nested collection and singleton sub-resources.
 - **2026-12-01**: Required canonical `x-photon-resource: { type }` on named `components.schemas` entries referenced by addressable single-resource `GET 200` (including per-service `Operation` resources) and mutable singleton `GET 200` JSON responses in §1 and §6, while keeping derived `x-photon-resource: { role, canonical }` annotations optional and explicitly exempting non-JSON responses, collection list `GET 200` responses, and read-only static `GET 200` endpoints.
+- **2026-12-08**: The API key create in the canonical resource example declares `Idempotency-Key` and the idempotency problem responses, as `ADS-0003` recommends for create operations, and documents the same-key retry response with `secret` set to null that `ADS-0003` requires for one-time secrets.
