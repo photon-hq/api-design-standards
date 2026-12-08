@@ -3,13 +3,11 @@ title: "ADS-0008: Parameter and Request Field Descriptions"
 sidebarTitle: "ADS-0008 · Field Descriptions"
 description: "Every parameter and request-body field of a Photon public HTTP API has a description that tells a caller what the value means."
 ads: "0008"
-status: "Approved"
 updated: "2026-12-05"
 ---
 
 # ADS-0008: Parameter and Request Field Descriptions
 
-- **Status**: Approved
 - **Updated**: 2026-12-05
 
 Photon generates its SDK reference docs, CLI `--help` text, and MCP tool input schemas from the OpenAPI contract. A parameter or request field without a description reaches each of them as a bare name, and the caller has to guess what to send. This standard requires a description on every parameter and every request-body field, and says what a description should tell the caller. It is part of Photon API Design Standards and uses the keywords **MUST**, **SHOULD**, **SHOULD NOT**, and **MAY** as described in RFC 2119.

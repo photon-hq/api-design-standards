@@ -3,13 +3,11 @@ title: "ADS-0013: API Versioning"
 sidebarTitle: "ADS-0013 · API Versioning"
 description: "Dated API version identifiers, lifecycle states, compatibility guarantees, HTTP header selection and echo, dated OpenAPI documents, and event channel bindings across Photon APIs."
 ads: "0013"
-status: "Approved"
 updated: "2026-12-05"
 ---
 
 # ADS-0013: API Versioning
 
-- **Status**: Approved
 - **Updated**: 2026-12-05
 
 ## Summary
