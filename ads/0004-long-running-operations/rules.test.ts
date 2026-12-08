@@ -1178,6 +1178,420 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
     expect(exitCode).toBe(0);
   });
 
+  it("does not fingerprint canonical non-Operation resources as Operations, but still detects unannotated branches, annotated Operations, wrappers, and external Operations", async () => {
+    const pathParam = (name: string) => ({
+      name,
+      in: "path",
+      required: true,
+      description: `${name} path parameter.`,
+      schema: { type: "string" },
+    });
+    const accepted = (schema: Record<string, unknown>) => ({
+      description: "Accepted",
+      headers: { Location: { schema: { type: "string", format: "uri" } } },
+      content: { "application/json": { schema } },
+    });
+    const operationShaped = {
+      type: "object",
+      "x-photon-resource": { type: "projects.operation" },
+      required: ["id", "status", "submittedAt"],
+      properties: {
+        id: { type: "string" },
+        status: { type: "string", enum: ["queued", "done"] },
+        submittedAt: { type: "string", format: "date-time" },
+      },
+    };
+    const externalFile = "ads-0004-external-operation.yaml";
+    const seventeenVariants = (prefix: string) =>
+      Array.from({ length: 17 }, (_, index) => ({
+        type: "object",
+        required: [`${prefix}${index}`],
+        properties: { [`${prefix}${index}`]: { type: "string" } },
+      }));
+    const lifecycleFields = {
+      status: { type: "string", enum: ["pending_verification", "verified", "failed"] },
+      submittedAt: { type: "string", format: "date-time" },
+      createdAt: { type: "string", format: "date-time" },
+      updatedAt: { type: "string", format: "date-time" },
+    };
+    const doc = baseOpenApi({
+      paths: {
+        "/v1/projects/{projectId}/domains/{domainId}": {
+          parameters: [pathParam("projectId"), pathParam("domainId")],
+          patch: {
+            operationId: "updateDomain",
+            summary: "Update a lifecycle-bearing domain that re-verifies asynchronously",
+            responses: {
+              "200": {
+                description: "Updated",
+                content: {
+                  "application/json": { schema: { $ref: "#/components/schemas/Domain" } },
+                },
+              },
+              "202": accepted({ $ref: "#/components/schemas/Domain" }),
+            },
+          },
+        },
+        "/v1/projects/{projectId}/domains/{domainId}/verify": {
+          parameters: [pathParam("projectId"), pathParam("domainId")],
+          post: {
+            operationId: "verifyDomain",
+            summary: "Return the domain, or a pending marker while billing confirms",
+            responses: {
+              "202": accepted({
+                oneOf: [
+                  { $ref: "#/components/schemas/DomainPending" },
+                  { $ref: "#/components/schemas/Domain" },
+                ],
+              }),
+            },
+          },
+        },
+        "/v1/projects/{projectId}/domains/{domainId}/renew": {
+          parameters: [pathParam("projectId"), pathParam("domainId")],
+          post: {
+            operationId: "renewDomain",
+            summary: "Return the domain through an allOf wrapper",
+            responses: {
+              "202": accepted({
+                allOf: [{ $ref: "#/components/schemas/Domain" }],
+                description: "The domain, renewing.",
+              }),
+            },
+          },
+        },
+        "/v1/projects/{projectId}/domains/{domainId}/transfer": {
+          parameters: [pathParam("projectId"), pathParam("domainId")],
+          post: {
+            operationId: "transferDomain",
+            summary: "Union beside the schema's own properties",
+            responses: {
+              "202": accepted({
+                type: "object",
+                properties: { note: { type: "string" } },
+                oneOf: [
+                  { $ref: "#/components/schemas/DomainPending" },
+                  { $ref: "#/components/schemas/Domain" },
+                ],
+              }),
+            },
+          },
+        },
+        "/v1/projects/{projectId}/exports": {
+          parameters: [pathParam("projectId")],
+          post: {
+            operationId: "startExport",
+            summary: "Own properties that make the remaining branch Operation-shaped",
+            responses: {
+              "202": accepted({
+                type: "object",
+                properties: { submittedAt: { type: "string", format: "date-time" } },
+                oneOf: [
+                  { $ref: "#/components/schemas/DomainPending" },
+                  { $ref: "#/components/schemas/Domain" },
+                ],
+              }),
+            },
+          },
+        },
+        "/v1/projects/{projectId}/domains/{domainId}/park": {
+          parameters: [pathParam("projectId"), pathParam("domainId")],
+          post: {
+            operationId: "parkDomain",
+            summary: "A oneOf with the domain beside an anyOf of plain properties",
+            responses: {
+              "202": accepted({
+                oneOf: [
+                  { $ref: "#/components/schemas/DomainPending" },
+                  { $ref: "#/components/schemas/Domain" },
+                ],
+                anyOf: [{ type: "object", properties: { note: { type: "string" } } }],
+              }),
+            },
+          },
+        },
+        "/v1/projects/{projectId}/migrations": {
+          parameters: [pathParam("projectId")],
+          post: {
+            operationId: "startMigration",
+            summary: "An anyOf branch that makes the remaining oneOf branch Operation-shaped",
+            responses: {
+              "202": accepted({
+                oneOf: [
+                  { $ref: "#/components/schemas/DomainPending" },
+                  { $ref: "#/components/schemas/Domain" },
+                ],
+                anyOf: [
+                  {
+                    type: "object",
+                    properties: { submittedAt: { type: "string", format: "date-time" } },
+                  },
+                ],
+              }),
+            },
+          },
+        },
+        "/v1/projects/{projectId}/domains/{domainId}/claim": {
+          parameters: [pathParam("projectId"), pathParam("domainId")],
+          post: {
+            operationId: "claimDomain",
+            summary: "A named union of a pending marker and the domain",
+            responses: {
+              "202": accepted({ $ref: "#/components/schemas/DomainChoice" }),
+            },
+          },
+        },
+        "/v1/projects/{projectId}/archives": {
+          parameters: [pathParam("projectId")],
+          post: {
+            operationId: "startArchive",
+            summary: "Keywords beside the $ref make the remaining branch Operation-shaped",
+            responses: {
+              "202": accepted({
+                $ref: "#/components/schemas/DomainChoice",
+                properties: { submittedAt: { type: "string", format: "date-time" } },
+              }),
+            },
+          },
+        },
+        "/v1/projects/{projectId}/domains/{domainId}/restore": {
+          parameters: [pathParam("projectId"), pathParam("domainId")],
+          post: {
+            operationId: "restoreDomain",
+            summary: "An allOf beside the $ref names a canonical resource",
+            responses: {
+              "202": accepted({
+                $ref: "#/components/schemas/DomainChoice",
+                allOf: [{ $ref: "#/components/schemas/DomainSnapshot" }],
+              }),
+            },
+          },
+        },
+        "/v1/projects/{projectId}/domains/{domainId}/merge": {
+          parameters: [pathParam("projectId"), pathParam("domainId")],
+          post: {
+            operationId: "mergeDomain",
+            summary: "The annotation sits beside the second of two $refs to the same fields",
+            responses: {
+              "202": accepted({
+                allOf: [
+                  { $ref: "#/components/schemas/DomainFields" },
+                  {
+                    $ref: "#/components/schemas/DomainFields",
+                    "x-photon-resource": { type: "projects.domain" },
+                  },
+                ],
+              }),
+            },
+          },
+        },
+        "/v1/projects/{projectId}/batches": {
+          parameters: [pathParam("projectId")],
+          post: {
+            operationId: "startBatch",
+            summary: "More variants than the cap, where the remaining branch supplies the id",
+            responses: {
+              "202": accepted({
+                $ref: "#/components/schemas/BatchChoice",
+                anyOf: seventeenVariants("tag"),
+              }),
+            },
+          },
+        },
+        "/v1/projects/{projectId}/registrations": {
+          parameters: [pathParam("projectId")],
+          post: {
+            operationId: "createRegistration",
+            summary: "Create a canonical resource whose component is a discriminated union",
+            responses: {
+              "202": accepted({ $ref: "#/components/schemas/Registration" }),
+            },
+          },
+        },
+        "/v1/projects/{projectId}/imports": {
+          parameters: [pathParam("projectId")],
+          post: {
+            operationId: "startImport",
+            summary: "Union with an unannotated Operation-shaped branch",
+            responses: {
+              "202": accepted({
+                oneOf: [
+                  { $ref: "#/components/schemas/Domain" },
+                  { $ref: "#/components/schemas/ImportJob" },
+                ],
+              }),
+            },
+          },
+        },
+        "/v1/projects/{projectId}/builds": {
+          parameters: [pathParam("projectId")],
+          post: {
+            operationId: "startBuild",
+            summary: "Operation annotated as the service's canonical Operation resource",
+            responses: {
+              "202": accepted({ $ref: "#/components/schemas/Build" }),
+            },
+          },
+        },
+        "/v1/projects/{projectId}/jobs": {
+          parameters: [pathParam("projectId")],
+          post: {
+            operationId: "startJob",
+            summary: "Annotated resource that is only an operation wrapper",
+            responses: {
+              "202": accepted({ $ref: "#/components/schemas/Job" }),
+            },
+          },
+        },
+        "/v1/projects/{projectId}/reports": {
+          parameters: [pathParam("projectId")],
+          post: {
+            operationId: "startReport",
+            summary: "External Operation sharing a name with a local canonical resource",
+            responses: {
+              "202": accepted({ $ref: `./${externalFile}#/components/schemas/Report` }),
+            },
+          },
+        },
+      },
+      components: {
+        schemas: {
+          Domain: {
+            type: "object",
+            "x-photon-resource": { type: "projects.domain" },
+            required: ["id", "projectId", "hostname", "status", "createdAt", "updatedAt"],
+            properties: {
+              id: { type: "string" },
+              projectId: { type: "string" },
+              hostname: { type: "string" },
+              ...lifecycleFields,
+            },
+          },
+          DomainPending: {
+            type: "object",
+            required: ["status", "retryAfterSeconds"],
+            properties: {
+              status: { type: "string", const: "pending" },
+              retryAfterSeconds: { type: "integer" },
+            },
+          },
+          DomainChoice: {
+            oneOf: [
+              { $ref: "#/components/schemas/DomainPending" },
+              { $ref: "#/components/schemas/Domain" },
+            ],
+          },
+          DomainFields: {
+            type: "object",
+            required: ["id", "status"],
+            properties: {
+              id: { type: "string" },
+              status: { type: "string" },
+              submittedAt: { type: "string", format: "date-time" },
+            },
+          },
+          BatchChoice: {
+            type: "object",
+            required: ["operationId"],
+            properties: { operationId: { type: "string" } },
+            allOf: [{ anyOf: seventeenVariants("kind") }],
+            oneOf: [
+              { $ref: "#/components/schemas/Domain" },
+              { $ref: "#/components/schemas/BatchItem" },
+            ],
+          },
+          BatchItem: {
+            type: "object",
+            required: ["id"],
+            properties: { id: { type: "string" } },
+          },
+          DomainSnapshot: {
+            type: "object",
+            "x-photon-resource": { type: "projects.snapshot" },
+            required: ["id", "status"],
+            properties: {
+              id: { type: "string" },
+              status: { type: "string" },
+              submittedAt: { type: "string", format: "date-time" },
+            },
+          },
+          Registration: {
+            "x-photon-resource": { type: "projects.registration" },
+            oneOf: [
+              {
+                type: "object",
+                required: ["id", "type", "status"],
+                properties: {
+                  id: { type: "string" },
+                  type: { type: "string", const: "organization" },
+                  companyName: { type: "string" },
+                  ...lifecycleFields,
+                },
+              },
+              {
+                type: "object",
+                required: ["id", "type", "status"],
+                properties: {
+                  id: { type: "string" },
+                  type: { type: "string", const: "individual" },
+                  lastName: { type: "string" },
+                  ...lifecycleFields,
+                },
+              },
+            ],
+          },
+          ImportJob: {
+            type: "object",
+            required: ["id", "status", "submittedAt"],
+            properties: {
+              id: { type: "string" },
+              status: { type: "string", enum: ["queued", "done"] },
+              submittedAt: { type: "string", format: "date-time" },
+            },
+          },
+          Build: operationShaped,
+          Job: {
+            type: "object",
+            "x-photon-resource": { type: "projects.job" },
+            required: ["operation"],
+            properties: {
+              operation: {
+                type: "object",
+                required: ["id", "status"],
+                properties: { id: { type: "string" }, status: { type: "string" } },
+              },
+            },
+          },
+          Report: {
+            type: "object",
+            "x-photon-resource": { type: "projects.report" },
+            required: ["id"],
+            properties: { id: { type: "string" } },
+          },
+        },
+      },
+    });
+    await writeFile(
+      join(tempDir, externalFile),
+      stringifyYaml({ components: { schemas: { Report: operationShaped } } }),
+      "utf8",
+    );
+
+    const { report } = await lintOpenApi(doc);
+    const flaggedPaths = new Set(
+      ads0004Problems(report).map((problem) => /"([^"]+)"/.exec(problem.message)?.[1]),
+    );
+    expect([...flaggedPaths].sort()).toEqual([
+      "/v1/projects/{projectId}/archives",
+      "/v1/projects/{projectId}/builds",
+      "/v1/projects/{projectId}/exports",
+      "/v1/projects/{projectId}/imports",
+      "/v1/projects/{projectId}/jobs",
+      "/v1/projects/{projectId}/migrations",
+      "/v1/projects/{projectId}/reports",
+    ]);
+  });
+
   it("enforces ads-0004-operation-resource-shape for wrappers, synonyms, status vocabulary, required fields, timestamps, error shape, and path params", async () => {
     const doc = baseOpenApi({
       paths: {

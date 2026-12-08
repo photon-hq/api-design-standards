@@ -6,6 +6,7 @@ import {
   iterateRootPathItems,
   reportOnce,
 } from "../../src/openapi-utils.js";
+import { PHOTON_RESOURCE_EXTENSION } from "../../src/resource-compat.js";
 import {
   ALL_JSON_TYPE_SET,
   ALL_JSON_TYPES,
@@ -240,6 +241,7 @@ const RFC9457_CORE_FIELDS = ["type", "title", "status", "code"] as const;
 const OPERATION_ITEM_PATH_RE = /(?:^|\/)operations\/\{([^}]+)\}\/?$/;
 const OPERATION_CANCEL_PATH_RE = /(?:^|\/)operations\/\{([^}]+)\}\/cancel\/?$/;
 const OPERATION_DELETE_PATH_RE = /(?:^|\/)operations\/\{[^}]+\}(?:\/cancel)?\/?$/;
+const OPERATION_RESOURCE_ENTITY = "operation";
 const OPERATION_SCHEMA_NAME_RE =
   /^(?:[A-Za-z0-9._-]*Operation)(?:Response|Status|Resource)?$|^(?:[a-z0-9._-]*[_.-])?operation(?:[_.-](?:response|status|resource))?$/;
 const SNAKE_CASE_RE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
@@ -801,13 +803,18 @@ function collectFlattenedObjectVariants(
 ): {
   readonly variants: readonly FlattenedObjectVariant[];
   readonly truncated: boolean;
+  readonly sawOperationWrapper: boolean;
   readonly sawOperationFingerprint: boolean;
 } {
+  let sawOperationWrapper = false;
   let sawOperationFingerprint = false;
   const result = collectBaseFlattenedObjectVariants(schema, resolve, baseLocation, {
     ...ADS_0004_VARIANT_OPTIONS,
     onTruncatedVariant: (variant, res) => {
-      if (!sawOperationFingerprint && hasOperationStructuralFingerprint([variant], res)) {
+      if (!sawOperationWrapper && hasOperationWrapper([variant], res)) {
+        sawOperationWrapper = true;
+      }
+      if (!sawOperationFingerprint && hasOperationStructuralFingerprint([variant])) {
         sawOperationFingerprint = true;
       }
     },
@@ -815,6 +822,7 @@ function collectFlattenedObjectVariants(
   return {
     variants: result.variants,
     truncated: result.truncated,
+    sawOperationWrapper,
     sawOperationFingerprint,
   };
 }
@@ -908,6 +916,165 @@ function schemaHasOperationComponentName(
   );
 }
 
+function schemaFragment(node: unknown, from: string | undefined): SchemaFragment {
+  return { node, ...(from !== undefined ? { from } : {}) };
+}
+
+interface RefTarget {
+  readonly node: unknown;
+  readonly from: string | undefined;
+  /** The keywords beside each `$ref` on the way, which apply together with the target. */
+  readonly siblings: readonly SchemaFragment[];
+}
+
+function resolveRefTarget(
+  schema: unknown,
+  resolve: ResolverFn,
+  from: string | undefined,
+): RefTarget {
+  let node = schema;
+  let nodeFrom = from;
+  const siblings: SchemaFragment[] = [];
+  const seen = new Set<unknown>();
+  while (isRecord(node) && typeof node.$ref === "string" && !seen.has(node)) {
+    seen.add(node);
+    const resolved = safeResolveSchema(resolve, node, nodeFrom);
+    if (!resolved) {
+      break;
+    }
+    const keywords = Object.entries(node).filter(([keyword]) => keyword !== "$ref");
+    if (keywords.length > 0) {
+      siblings.push(schemaFragment(Object.fromEntries(keywords), nodeFrom));
+    }
+    node = resolved.node;
+    nodeFrom = resolved.location?.source?.absoluteRef ?? nodeFrom;
+  }
+  return { node, from: nodeFrom, siblings };
+}
+
+/**
+ * A schema annotated as a canonical resource other than an Operation
+ * (ADS-0007 §6), such as `projects.domain`. A `202` that returns one is a
+ * lifecycle-bearing resource, so its lifecycle fields are not an Operation
+ * structural fingerprint.
+ */
+function isCanonicalNonOperationResource(node: unknown): boolean {
+  const annotation = isRecord(node) ? node[PHOTON_RESOURCE_EXTENSION] : undefined;
+  return (
+    isRecord(annotation) &&
+    typeof annotation.type === "string" &&
+    annotation.type.split(".").at(-1) !== OPERATION_RESOURCE_ENTITY
+  );
+}
+
+/**
+ * A schema that is a canonical non-Operation resource: one that resolves to
+ * the annotated component, or that has such a member in its `allOf` or
+ * beside a `$ref` on the way, since every instance of the schema is an
+ * instance of each of them.
+ */
+function isCanonicalResourceSchema(
+  schema: unknown,
+  resolve: ResolverFn,
+  from: string | undefined,
+  seen: Set<unknown> = new Set(),
+): boolean {
+  if (!isRecord(schema) || seen.has(schema)) {
+    return false;
+  }
+  seen.add(schema);
+  const target = resolveRefTarget(schema, resolve, from);
+  if (isCanonicalNonOperationResource(target.node)) {
+    return true;
+  }
+  const allOf = isRecord(target.node) ? target.node.allOf : undefined;
+  const members: readonly SchemaFragment[] = [
+    ...(Array.isArray(allOf) ? allOf.map((member) => schemaFragment(member, target.from)) : []),
+    ...target.siblings,
+  ];
+  return members.some((member) =>
+    isCanonicalResourceSchema(member.node, resolve, member.from, seen),
+  );
+}
+
+const UNION_KEYWORDS = new Set(["oneOf", "anyOf", "discriminator"]);
+
+/**
+ * The parts of a `202` schema the structural fingerprint applies to, each as
+ * the fragments that apply together: none when the schema is a canonical
+ * non-Operation resource; when only some direct `oneOf`/`anyOf` branches
+ * are, each combination of the other branches, one from each union, with the
+ * schema's own keywords and those beside every `$ref` on the way; and
+ * otherwise `null`, meaning the whole schema.
+ */
+function structuralFingerprintFragments(
+  schema: unknown,
+  resolve: ResolverFn,
+  from: string | undefined,
+): Iterable<readonly SchemaFragment[]> | null {
+  if (isCanonicalResourceSchema(schema, resolve, from)) {
+    return [];
+  }
+  const target = resolveRefTarget(schema, resolve, from);
+  if (!isRecord(target.node)) {
+    return null;
+  }
+  const unions = [target.node.oneOf, target.node.anyOf].filter(Array.isArray);
+  const kept = unions.map((branches) =>
+    branches.filter((branch) => !isCanonicalResourceSchema(branch, resolve, target.from)),
+  );
+  if (kept.every((branches, index) => branches.length === unions[index]?.length)) {
+    return null;
+  }
+  const base = Object.fromEntries(
+    Object.entries(target.node).filter(([keyword]) => !UNION_KEYWORDS.has(keyword)),
+  );
+  return fragmentCombinations([schemaFragment(base, target.from)], kept, target);
+}
+
+/** Each combination of one branch from every union, one at a time. */
+function* fragmentCombinations(
+  chosen: readonly SchemaFragment[],
+  unions: readonly (readonly unknown[])[],
+  target: ReturnType<typeof resolveRefTarget>,
+): Generator<readonly SchemaFragment[]> {
+  const [branches, ...rest] = unions;
+  if (branches === undefined) {
+    yield [...chosen, ...target.siblings];
+    return;
+  }
+  for (const branch of branches) {
+    yield* fragmentCombinations([...chosen, schemaFragment(branch, target.from)], rest, target);
+  }
+}
+
+function hasOperationStructuralFingerprintOutsideResources(
+  schema: unknown,
+  collected: ReturnType<typeof collectFlattenedObjectVariants>,
+  resolve: ResolverFn,
+  from: string | undefined,
+): boolean {
+  const fragments = structuralFingerprintFragments(schema, resolve, from);
+  if (fragments === null) {
+    return (
+      collected.sawOperationFingerprint || hasOperationStructuralFingerprint(collected.variants)
+    );
+  }
+  for (const group of fragments) {
+    let sawOperationFingerprint = false;
+    const branch = collectFragmentsObjectVariants(group, resolve, {
+      ...ADS_0004_VARIANT_OPTIONS,
+      onTruncatedVariant: (variant) => {
+        sawOperationFingerprint ||= hasOperationStructuralFingerprint([variant]);
+      },
+    });
+    if (sawOperationFingerprint || hasOperationStructuralFingerprint(branch.variants)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function isSingleKeyOperationWrapper(
   variant: FlattenedObjectVariant,
   resolve: ResolverFn,
@@ -930,16 +1097,17 @@ function isSingleKeyOperationWrapper(
   return hasStructuredNested ? opProp : null;
 }
 
-function hasOperationStructuralFingerprint(
+function hasOperationWrapper(
   variants: readonly FlattenedObjectVariant[],
   resolve: ResolverFn,
 ): boolean {
+  return variants.some((variant) => isSingleKeyOperationWrapper(variant, resolve) !== null);
+}
+
+function hasOperationStructuralFingerprint(variants: readonly FlattenedObjectVariant[]): boolean {
   for (const variant of variants) {
     if (!variant.isObjectLike && variant.properties.size === 0) {
       continue;
-    }
-    if (isSingleKeyOperationWrapper(variant, resolve) !== null) {
-      return true;
     }
     const props = variant.properties;
     if (props.has("operationId") && !props.has("id")) {
@@ -1123,8 +1291,14 @@ function collectOperationResponses(
                 knownOperationNodes,
               ) ||
               schemaHasOperationComponentName(schema, ctx.resolve, from) ||
-              collected.sawOperationFingerprint ||
-              hasOperationStructuralFingerprint(collected.variants, ctx.resolve);
+              collected.sawOperationWrapper ||
+              hasOperationWrapper(collected.variants, ctx.resolve) ||
+              hasOperationStructuralFingerprintOutsideResources(
+                schema,
+                collected,
+                ctx.resolve,
+                from,
+              );
             if (!matches) {
               continue;
             }
