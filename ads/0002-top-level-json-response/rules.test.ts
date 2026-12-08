@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { stringify as stringifyYaml } from "yaml";
 import type { RedoclyResolveResult } from "../../src/types.js";
+import { isolateFromAds0013 } from "../0013-api-versioning/test-helpers.js";
 import {
   ADS_0002_METADATA,
   findNonObjectTopLevelKinds,
@@ -1455,7 +1456,8 @@ describe("ADS-0002 Redocly CLI end-to-end linting", () => {
       },
     });
 
-    const { exitCode, report } = await lintOpenApi(doc);
+    const ads0002OnlyConfig = await writeRedoclyConfig(isolateFromAds0013());
+    const { exitCode, report } = await lintOpenApi(doc, ads0002OnlyConfig);
     expect(exitCode).toBe(0);
     expect(adsProblems(report)).toEqual([]);
   });
