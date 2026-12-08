@@ -3,13 +3,11 @@ title: "ADS-0002: Top-Level JSON Response Structure"
 sidebarTitle: "ADS-0002 · Top-Level JSON Responses"
 description: "Flat top-level JSON objects for Photon public HTTP API responses, prohibiting bare arrays, single-resource wrapper envelopes, and split resource-and-secret creation wrappers."
 ads: "0002"
-status: "Approved"
 updated: "2026-11-22"
 ---
 
 # ADS-0002: Top-Level JSON Response Structure
 
-- **Status**: Approved
 - **Updated**: 2026-11-22
 
 Consistent top-level JSON response shapes let callers, generated SDKs, and agents read resource fields directly without unwrapping per-endpoint envelopes or switching parsing logic between creation and retrieval responses. This standard is part of Photon API Design Standards and uses the keywords **MUST**, **MUST NOT**, **SHOULD**, and **MAY** as described in RFC 2119.

@@ -6,12 +6,7 @@ import { Lexer, type Token, type Tokens } from "marked";
 import { parse as parseYaml } from "yaml";
 import { ADS_STANDARDS, PLUGIN_ID } from "../src/catalog.js";
 import { createPhotonAdsPlugin } from "../src/plugin.js";
-import type {
-  AdsRuleSeverity,
-  AdsStandardMetadata,
-  AdsStatus,
-  RedoclyPlugin,
-} from "../src/types.js";
+import type { AdsRuleSeverity, AdsStandardMetadata, RedoclyPlugin } from "../src/types.js";
 
 export interface DocsReferenceRule {
   id: string;
@@ -26,7 +21,6 @@ export interface DocsReferenceStandard {
   title: string;
   sidebarTitle: string;
   description: string;
-  status: AdsStatus;
   updated: string;
   rules: DocsReferenceRule[];
   body: string;
@@ -55,7 +49,6 @@ export interface BuildDocsReferenceOptions {
   plugin?: RedoclyPlugin;
 }
 
-const VALID_STATUSES = new Set<AdsStatus>(["Draft", "Reviewing", "Approved", "Deprecated"]);
 const ADS_FOLDER_RE = /^(\d{4})-([a-z0-9]+(?:-[a-z0-9]+)*)$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const SEMVER_RE =
@@ -438,17 +431,17 @@ export async function buildDocsReference(
     const title = parseFrontmatterString(frontmatter, "title", label);
     const sidebarTitle = parseFrontmatterString(frontmatter, "sidebarTitle", label);
     const description = parseFrontmatterString(frontmatter, "description", label);
+    assertCondition(
+      !Object.hasOwn(frontmatter, "status"),
+      `${label}: frontmatter must not declare "status"; ADS documents do not use an approval status lifecycle because every standard merged to main is active.`,
+    );
+
     const frontmatterAds = parseFrontmatterString(frontmatter, "ads", label);
-    const status = parseFrontmatterString(frontmatter, "status", label) as AdsStatus;
     const updated = parseFrontmatterString(frontmatter, "updated", label);
 
     assertCondition(
       frontmatterAds === adsNumber,
       `${label}: frontmatter ads="${frontmatterAds}" does not match folder number "${adsNumber}".`,
-    );
-    assertCondition(
-      VALID_STATUSES.has(status),
-      `${label}: invalid status "${status}". Expected one of ${[...VALID_STATUSES].join(", ")}.`,
     );
     assertCondition(
       DATE_RE.test(updated),
@@ -496,10 +489,6 @@ export async function buildDocsReference(
       );
     }
 
-    if (status !== "Approved") {
-      continue;
-    }
-
     const exportedBody = stripLintRulesSection(body);
     assertCondition(
       exportedBody.length > 0,
@@ -514,7 +503,6 @@ export async function buildDocsReference(
       title,
       sidebarTitle,
       description,
-      status,
       updated,
       rules,
       body: exportedBody,
@@ -537,7 +525,7 @@ export async function buildDocsReference(
 
   assertCondition(
     standards.length > 0,
-    "At least one Approved ADS standard is required to export docs-reference.json.",
+    "At least one ADS standard is required to export docs-reference.json.",
   );
 
   standards.sort((a, b) => a.ads.localeCompare(b.ads, "en"));
