@@ -1433,6 +1433,12 @@ describe("ADS-0002 Redocly CLI end-to-end linting", () => {
       paths: {
         "/v1/complex": {
           post: {
+            "x-photon-behavior": {
+              readOnly: false,
+              destructive: false,
+              idempotent: false,
+              openWorld: false,
+            },
             operationId: "createComplex",
             summary: "Returns deeply composed object",
             responses: {
