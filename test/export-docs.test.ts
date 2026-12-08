@@ -127,7 +127,7 @@ describe("docs-reference export", () => {
       expect(first.overview.body).not.toMatch(pattern);
     }
 
-    expect(first.standards).toHaveLength(10);
+    expect(first.standards).toHaveLength(11);
     expect(first.standards.map((standard) => standard.slug)).toEqual([
       "ads-0001",
       "ads-0002",
@@ -138,6 +138,7 @@ describe("docs-reference export", () => {
       "ads-0007",
       "ads-0008",
       "ads-0009",
+      "ads-0010",
       "ads-0012",
     ]);
     const ads0001 = first.standards[0];
@@ -460,7 +461,7 @@ describe("docs-reference export", () => {
       validateMintlifyMdxSafety("ads/0008-field-descriptions/index.md", ads0008?.body ?? ""),
     ).not.toThrow();
 
-    const ads0012 = first.standards[9];
+    const ads0012 = first.standards[10];
     expect(ads0012).toBeDefined();
     expect(ads0012?.ads).toBe("0012");
     expect(ads0012?.slug).toBe("ads-0012");
@@ -501,6 +502,40 @@ describe("docs-reference export", () => {
         expect(standard.description).not.toMatch(pattern);
         expect(standard.body).not.toMatch(pattern);
       }
+    }
+  });
+
+  it("exports the ADS-0010 page and rules", async () => {
+    const exported = await buildDocsReference(REPO_ROOT);
+    const exportedAds0010 = exported.standards.find((standard) => standard.slug === "ads-0010");
+    expect(exportedAds0010?.title).toBe("ADS-0010: Error Reasons");
+    expect(exportedAds0010?.body).not.toMatch(/^##\s+(?:Deterministic\s+)?Lint\s+Rules\b/im);
+
+    const ads0010 = ADS_STANDARDS.find((standard) => standard.ads === "0010");
+    expect(ads0010?.folder).toBe("0010-error-reasons");
+    expect(ads0010?.rules.map((rule) => [rule.id, rule.severity])).toEqual([
+      ["photon-ads/ads-0010-problem-reason", "warn"],
+      ["photon-ads/ads-0010-reason-shape", "warn"],
+    ]);
+
+    const label = "ads/0010-error-reasons/index.md";
+    const { frontmatter, body } = stripFrontmatterAndH1(
+      await readFile(resolve(REPO_ROOT, label), "utf8"),
+    );
+    expect(frontmatter?.title).toBe("ADS-0010: Error Reasons");
+    expect(frontmatter?.sidebarTitle).toBe("ADS-0010 · Error Reasons");
+    expect(frontmatter?.status).toBeUndefined();
+    expect(frontmatter?.updated).toBe("2026-12-07");
+    expect(body).toContain("## Normative Rules");
+    expect(body).toContain("## Examples");
+    expect(body).toContain("## Changelog");
+    expect(body).toContain("Approved and published as `ADS-0010`.");
+    expect(() => validateMintlifyMdxSafety(label, body)).not.toThrow();
+
+    const publishableBody = stripLintRulesSection(body);
+    expect(publishableBody).not.toMatch(/^##\s+(?:Deterministic\s+)?Lint\s+Rules\b/im);
+    for (const pattern of FORBIDDEN_DOCS_PATTERNS) {
+      expect(publishableBody).not.toMatch(pattern);
     }
   });
 
@@ -658,6 +693,7 @@ describe("docs-reference export", () => {
         "ads-0007",
         "ads-0008",
         "ads-0009",
+        "ads-0010",
         "ads-0012",
         "ads-0099",
       ]);
@@ -682,6 +718,7 @@ describe("docs-reference export", () => {
         "ads-0007",
         "ads-0008",
         "ads-0009",
+        "ads-0010",
         "ads-0012",
       ]);
 

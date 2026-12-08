@@ -7,6 +7,7 @@ import { ADS_0006_METADATA } from "../ads/0006-list-pagination/rules.js";
 import { ADS_0007_METADATA } from "../ads/0007-resource-representation/rules.js";
 import { ADS_0008_METADATA } from "../ads/0008-field-descriptions/rules.js";
 import { ADS_0009_METADATA } from "../ads/0009-operation-behavior/rules.js";
+import { ADS_0010_METADATA } from "../ads/0010-error-reasons/rules.js";
 import { ADS_0012_METADATA } from "../ads/0012-api-surface-boundaries/rules.js";
 import type { AdsRuleMetadata, AdsRuleSeverity, AdsStandardMetadata } from "./types.js";
 
@@ -22,6 +23,7 @@ export const ADS_STANDARDS: readonly AdsStandardMetadata[] = [
   ADS_0007_METADATA,
   ADS_0008_METADATA,
   ADS_0009_METADATA,
+  ADS_0010_METADATA,
   ADS_0012_METADATA,
 ];
 
