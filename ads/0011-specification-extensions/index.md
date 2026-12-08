@@ -36,11 +36,12 @@ When OpenAPI has a field for a fact, the contract **MUST** state the fact in tha
 - Deprecation goes in `deprecated` on the operation, parameter, header, or schema.
 - The permissions an operation needs go in its security requirement. An `oauth2` or `openIdConnect` requirement lists scopes, and OpenAPI 3.1 lets a requirement for another scheme type list role names. An extension **MUST NOT** be the only place that states them.
 - The `enum` keyword cannot carry a description for each value, so a schema that lists its values in `enum` puts their descriptions in `x-enumDescriptions` (rule 3). A schema that lists its values as `oneOf` or `anyOf` subschemas, each with `const` and `description`, already states them in OpenAPI and needs no extension.
+- OpenAPI has no field for the behavior marks of an operation, so these marks go in `x-photon-behavior` (ADS-0009).
 
 ### 2. Photon extensions start with `x-photon-` and are named for what they describe
 
 - An extension that Photon defines **MUST** start with `x-photon-`, in lowercase.
-- Its name **MUST** say what it describes, such as `x-photon-resource` (ADS-0007).
+- Its name **MUST** say what it describes, such as `x-photon-resource` (ADS-0007), `x-photon-behavior` (ADS-0009), and `x-photon-mcp`.
 - It **MUST NOT** use a generic name that does not say what it describes, such as `x-photon-extension`, `x-photon-metadata`, or `x-photon-data`. The Lint Rules section lists the generic names that lint rejects.
 - The structure and meaning of each Photon extension **MUST** be defined in a standard.
 
