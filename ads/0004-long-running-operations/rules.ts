@@ -1003,8 +1003,9 @@ const UNION_KEYWORDS = new Set(["oneOf", "anyOf", "discriminator"]);
  * The parts of a `202` schema the structural fingerprint applies to, each as
  * the fragments that apply together: none when the schema is a canonical
  * non-Operation resource; when only some direct `oneOf`/`anyOf` branches
- * are, each other branch with the schema's own keywords and those beside
- * every `$ref` on the way; and otherwise `null`, meaning the whole schema.
+ * are, each combination of the other branches, one from each union, with the
+ * schema's own keywords and those beside every `$ref` on the way; and
+ * otherwise `null`, meaning the whole schema.
  */
 function structuralFingerprintFragments(
   schema: unknown,
@@ -1018,25 +1019,23 @@ function structuralFingerprintFragments(
   if (!isRecord(target.node)) {
     return null;
   }
-  const { oneOf, anyOf } = target.node;
-  if (Array.isArray(oneOf) === Array.isArray(anyOf)) {
-    return null;
-  }
-  const branches: readonly unknown[] = Array.isArray(oneOf) ? oneOf : (anyOf as unknown[]);
-  const kept = branches.filter(
-    (branch) => !isCanonicalResourceSchema(branch, resolve, target.from),
+  const unions = [target.node.oneOf, target.node.anyOf].filter(Array.isArray);
+  const kept = unions.map((branches) =>
+    branches.filter((branch) => !isCanonicalResourceSchema(branch, resolve, target.from)),
   );
-  if (kept.length === branches.length) {
+  if (kept.every((branches, index) => branches.length === unions[index]?.length)) {
     return null;
   }
   const base = Object.fromEntries(
     Object.entries(target.node).filter(([keyword]) => !UNION_KEYWORDS.has(keyword)),
   );
-  return kept.map((branch) => [
-    schemaFragment(base, target.from),
-    schemaFragment(branch, target.from),
-    ...target.siblings,
-  ]);
+  let groups: SchemaFragment[][] = [[schemaFragment(base, target.from)]];
+  for (const branches of kept) {
+    groups = groups.flatMap((group) =>
+      branches.map((branch) => [...group, schemaFragment(branch, target.from)]),
+    );
+  }
+  return groups.map((group) => [...group, ...target.siblings]);
 }
 
 function hasOperationStructuralFingerprintOutsideResources(

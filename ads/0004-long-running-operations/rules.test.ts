@@ -1294,6 +1294,43 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
             },
           },
         },
+        "/v1/projects/{projectId}/domains/{domainId}/park": {
+          parameters: [pathParam("projectId"), pathParam("domainId")],
+          post: {
+            operationId: "parkDomain",
+            summary: "A oneOf with the domain beside an anyOf of plain properties",
+            responses: {
+              "202": accepted({
+                oneOf: [
+                  { $ref: "#/components/schemas/DomainPending" },
+                  { $ref: "#/components/schemas/Domain" },
+                ],
+                anyOf: [{ type: "object", properties: { note: { type: "string" } } }],
+              }),
+            },
+          },
+        },
+        "/v1/projects/{projectId}/migrations": {
+          parameters: [pathParam("projectId")],
+          post: {
+            operationId: "startMigration",
+            summary: "An anyOf branch that makes the remaining oneOf branch Operation-shaped",
+            responses: {
+              "202": accepted({
+                oneOf: [
+                  { $ref: "#/components/schemas/DomainPending" },
+                  { $ref: "#/components/schemas/Domain" },
+                ],
+                anyOf: [
+                  {
+                    type: "object",
+                    properties: { submittedAt: { type: "string", format: "date-time" } },
+                  },
+                ],
+              }),
+            },
+          },
+        },
         "/v1/projects/{projectId}/domains/{domainId}/claim": {
           parameters: [pathParam("projectId"), pathParam("domainId")],
           post: {
@@ -1550,6 +1587,7 @@ describe("ADS-0004 Redocly end-to-end rules", () => {
       "/v1/projects/{projectId}/exports",
       "/v1/projects/{projectId}/imports",
       "/v1/projects/{projectId}/jobs",
+      "/v1/projects/{projectId}/migrations",
       "/v1/projects/{projectId}/reports",
     ]);
   });
