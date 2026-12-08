@@ -3,12 +3,12 @@ title: "ADS-0009: Operation Behavior Marks"
 sidebarTitle: "ADS-0009 · Operation Behavior"
 description: "Every operation declares x-photon-behavior with readOnly, destructive, idempotent and openWorld, which map one to one to MCP tool annotations, so clients know how careful to be."
 ads: "0009"
-updated: "2026-12-04"
+updated: "2026-12-08"
 ---
 
 # ADS-0009: Operation Behavior Marks
 
-- **Updated**: 2026-12-04
+- **Updated**: 2026-12-08
 
 Clients read the behavior marks of an operation to decide how careful to be. A CLI decides whether to ask a person to confirm before it runs the operation. A client decides whether to retry it automatically. The MCP server decides which tool annotations to publish. A mark that calls an operation safer than it is removes a confirmation, so every operation declares its marks, and every value is checked. This standard defines the `x-photon-behavior` OpenAPI extension, what each mark means, and how the marks are checked. It is part of Photon API Design Standards and uses the keywords **MUST**, **MUST NOT**, **SHOULD**, and **MAY** as described in RFC 2119.
 
@@ -186,6 +186,11 @@ paths:
       responses:
         "202":
           description: Plan change started.
+          headers:
+            Location:
+              description: URL of the Operation that tracks the plan change.
+              schema:
+                type: string
 ```
 
 `updateWebhook` is a merge `PATCH` that only sets fields to the given values, so it is idempotent without a key. `sendMessage` is destructive because a sent message cannot be recalled. It is not idempotent, because sending it again without a key sends another message, so it declares `Idempotency-Key` for retries. `startPlanChange` is destructive because a downgrade releases lines and email domains for good. Its `x-photon-mcp` keeps it out of the MCP server, and the CLI still reads its marks.
@@ -254,4 +259,4 @@ rules:
 
 ## Changelog
 
-- **2026-12-04**: Drafted as `ADS-0009`.
+- **2026-12-08**: Approved and published as `ADS-0009`.

@@ -690,7 +690,7 @@ describe("docs-reference export", () => {
       expect(ads0009?.folder).toBe("0009-operation-behavior");
       expect(ads0009?.title).toBe("ADS-0009: Operation Behavior Marks");
       expect(ads0009?.sidebarTitle).toBe("ADS-0009 · Operation Behavior");
-      expect(ads0009?.updated).toBe("2026-12-04");
+      expect(ads0009?.updated).toBe("2026-12-08");
       expect(ads0009?.rules).toEqual([
         {
           id: "photon-ads/ads-0009-behavior-declared",
@@ -723,7 +723,7 @@ describe("docs-reference export", () => {
       expect(ads0009?.body).toContain("## Normative Rules");
       expect(ads0009?.body).toContain("## Examples");
       expect(ads0009?.body).toContain("## Changelog");
-      expect(ads0009?.body).toContain("Drafted as `ADS-0009`.");
+      expect(ads0009?.body).toContain("Approved and published as `ADS-0009`.");
       expect(ads0009?.body).not.toMatch(/^##\s+(?:Deterministic\s+)?Lint\s+Rules\b/im);
       expect(() =>
         validateMintlifyMdxSafety("ads/0009-operation-behavior/index.md", ads0009?.body ?? ""),
