@@ -146,6 +146,8 @@ paths:
           headers:
             Photon-Version:
               $ref: "#/components/headers/PhotonVersion"
+            ETag:
+              $ref: "#/components/headers/ETag"
         "400":
           description: Invalid or missing API version.
           content:
@@ -174,6 +176,8 @@ paths:
       operationId: updateProject
       summary: Update a project
       description: Partially updates an existing project and returns the updated representation.
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
       x-photon-behavior:
         readOnly: false
         destructive: true
@@ -195,6 +199,8 @@ paths:
           headers:
             Photon-Version:
               $ref: "#/components/headers/PhotonVersion"
+            ETag:
+              $ref: "#/components/headers/ETag"
         "400":
           description: Invalid or missing API version.
           content:
@@ -213,6 +219,12 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/RetiredApiVersionProblem"
+        "412":
+          description: The supplied If-Match entity-tag did not match the current project state.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/PreconditionFailedProblem"
         "502":
           description: Upstream failure while rendering the selected API version.
           content:
@@ -1234,6 +1246,13 @@ components:
         minLength: 1
         maxLength: 255
         pattern: '^[\x21-\x7e]{1,255}$'
+    IfMatch:
+      name: If-Match
+      in: header
+      required: false
+      description: Optional strong RFC 9110 entity-tag from a previous response for optimistic concurrency control.
+      schema:
+        type: string
   responses:
     IdempotencyRequestInProgress:
       description: A request with this idempotency key is still running.
@@ -1810,6 +1829,16 @@ components:
               type: array
               items:
                 type: string
+    PreconditionFailedProblem:
+      allOf:
+        - $ref: "#/components/schemas/ProblemDetails"
+        - type: object
+          required:
+            - code
+          properties:
+            code:
+              type: string
+              const: PRECONDITION_FAILED
     UpstreamFailureProblem:
       allOf:
         - $ref: "#/components/schemas/ProblemDetails"
@@ -1821,6 +1850,10 @@ components:
               type: string
               const: UPSTREAM_FAILURE
   headers:
+    ETag:
+      description: Opaque RFC 9110 entity-tag representing the current resource state.
+      schema:
+        type: string
     PhotonVersion:
       description: API version that shaped this response.
       schema:

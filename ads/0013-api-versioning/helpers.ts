@@ -3,10 +3,12 @@ import { isUndocumentedOperation, iterateRootPathItems } from "../../src/openapi
 import {
   combineTypeConstraintAllOf,
   computeTypeConstraint,
+  getRefIntermediateHops,
   isRecord,
   MAX_OBJECT_VARIANTS,
   resolveRecordWithLocation,
   safeResolveSchema,
+  setNodeCacheEntry,
   type TypeConstraint,
   UNCONSTRAINED_TYPE_CONSTRAINT,
   type UnknownRecord,
@@ -309,71 +311,164 @@ export type SingleDateSchemaCheck =
   | { readonly ok: true; readonly date: string }
   | { readonly ok: false; readonly reason: string };
 
+interface LiteralCollectionResult {
+  readonly typeOk: boolean;
+  readonly values: readonly string[] | null;
+  readonly hitCycle: boolean;
+}
+
 function collectEffectiveStringLiterals(
   schema: unknown,
   ctx: RedoclyUserContext,
   from: string | undefined,
-  seen = new Set<unknown>(),
 ): { readonly typeOk: boolean; readonly values: readonly string[] | null } {
-  if (!isRecord(schema) || seen.has(schema)) {
-    return { typeOk: false, values: null };
-  }
-  seen.add(schema);
+  const memo = new Map<object, Map<string, LiteralCollectionResult>>();
 
-  const constraint = computeTypeConstraint(schema, ctx.resolve, from);
-  const typeOk = constraint.allowed.size === 1 && constraint.allowed.has("string");
-
-  const candidates: Array<Set<string>> = [];
-  if (typeof schema.const === "string") {
-    candidates.push(new Set([schema.const]));
-  } else if (schema.const !== undefined) {
-    return { typeOk: false, values: [] };
-  }
-
-  if (Array.isArray(schema.enum)) {
-    const enumStrings = new Set<string>();
-    for (const item of schema.enum) {
-      if (typeof item !== "string") {
-        return { typeOk: false, values: [] };
-      }
-      enumStrings.add(item);
+  const visit = (
+    node: unknown,
+    currentFrom: string | undefined,
+    ancestors: ReadonlySet<unknown>,
+    followRef: boolean,
+  ): LiteralCollectionResult => {
+    if (node === false) {
+      return { typeOk: false, values: [], hitCycle: false };
     }
-    candidates.push(enumStrings);
-  }
+    if (!isRecord(node)) {
+      return { typeOk: false, values: null, hitCycle: false };
+    }
+    if (ancestors.has(node)) {
+      return { typeOk: false, values: null, hitCycle: true };
+    }
 
-  if (typeof schema.$ref === "string") {
-    const resolved = safeResolveSchema(ctx.resolve, schema, from);
-    if (resolved && isRecord(resolved.node)) {
-      const refRes = collectEffectiveStringLiterals(
-        resolved.node,
-        ctx,
-        resolved.location?.source?.absoluteRef ?? from,
-        seen,
-      );
-      if (refRes.values !== null) {
-        candidates.push(new Set(refRes.values));
+    const cacheKey = `${followRef ? "1" : "0"}:${currentFrom ?? ""}`;
+    const cached = memo.get(node)?.get(cacheKey);
+    if (cached) {
+      return cached;
+    }
+
+    const nextAncestors = new Set<unknown>(ancestors);
+    nextAncestors.add(node);
+
+    const constraint = computeTypeConstraint(node, ctx.resolve, currentFrom);
+    const typeOk = constraint.allowed.size === 1 && constraint.allowed.has("string");
+
+    const candidates: Array<Set<string>> = [];
+    let hitCycle = false;
+
+    if (typeof node.const === "string") {
+      candidates.push(new Set([node.const]));
+    } else if (node.const !== undefined) {
+      const result: LiteralCollectionResult = { typeOk: false, values: [], hitCycle: false };
+      setNodeCacheEntry(memo, node, cacheKey, result);
+      return result;
+    }
+
+    if (Array.isArray(node.enum)) {
+      const enumStrings = new Set<string>();
+      for (const item of node.enum) {
+        if (typeof item === "string") {
+          enumStrings.add(item);
+        }
+      }
+      candidates.push(enumStrings);
+    }
+
+    if (followRef && typeof node.$ref === "string") {
+      const resolved = safeResolveSchema(ctx.resolve, node, currentFrom);
+      if (resolved) {
+        for (const hop of getRefIntermediateHops(node, resolved, { reverse: false })) {
+          const hopRes = visit(
+            hop.node,
+            hop.location?.source?.absoluteRef ?? currentFrom,
+            nextAncestors,
+            false,
+          );
+          if (hopRes.hitCycle) {
+            hitCycle = true;
+          }
+          if (hopRes.values !== null) {
+            candidates.push(new Set(hopRes.values));
+          }
+        }
+        const refRes = visit(
+          resolved.node,
+          resolved.location?.source?.absoluteRef ?? currentFrom,
+          nextAncestors,
+          true,
+        );
+        if (refRes.hitCycle) {
+          hitCycle = true;
+        }
+        if (refRes.values !== null) {
+          candidates.push(new Set(refRes.values));
+        }
       }
     }
-  }
 
-  if (Array.isArray(schema.allOf)) {
-    for (const branch of schema.allOf) {
-      const branchRes = collectEffectiveStringLiterals(branch, ctx, from, new Set(seen));
-      if (branchRes.values !== null) {
-        candidates.push(new Set(branchRes.values));
+    if (Array.isArray(node.allOf)) {
+      for (const branch of node.allOf) {
+        const branchRes = visit(branch, currentFrom, nextAncestors, true);
+        if (branchRes.hitCycle) {
+          hitCycle = true;
+        }
+        if (branchRes.values !== null) {
+          candidates.push(new Set(branchRes.values));
+        }
       }
     }
-  }
 
-  if (candidates.length === 0) {
-    return { typeOk, values: null };
-  }
+    for (const unionKey of ["oneOf", "anyOf"] as const) {
+      const branches = node[unionKey];
+      if (!Array.isArray(branches) || branches.length === 0) {
+        continue;
+      }
+      const counts = new Map<string, number>();
+      let allBranchesBounded = true;
+      for (const branch of branches) {
+        if (!computeTypeConstraint(branch, ctx.resolve, currentFrom).allowed.has("string")) {
+          continue;
+        }
+        const branchRes = visit(branch, currentFrom, nextAncestors, true);
+        if (branchRes.hitCycle) {
+          hitCycle = true;
+        }
+        if (branchRes.values === null) {
+          allBranchesBounded = false;
+          break;
+        }
+        for (const value of new Set(branchRes.values)) {
+          counts.set(value, (counts.get(value) ?? 0) + 1);
+        }
+      }
+      if (allBranchesBounded) {
+        const unionValues = new Set<string>();
+        for (const [value, count] of counts.entries()) {
+          if (unionKey === "anyOf" || count === 1) {
+            unionValues.add(value);
+          }
+        }
+        candidates.push(unionValues);
+      }
+    }
 
-  let intersected = new Set(candidates[0]);
-  for (const next of candidates.slice(1)) {
-    intersected = new Set([...intersected].filter((value) => next.has(value)));
-  }
-  return { typeOk, values: [...intersected] };
+    let values: readonly string[] | null = null;
+    if (candidates.length > 0) {
+      let intersected = new Set(candidates[0]);
+      for (const next of candidates.slice(1)) {
+        intersected = new Set([...intersected].filter((value) => next.has(value)));
+      }
+      values = [...intersected];
+    }
+
+    const result: LiteralCollectionResult = { typeOk, values, hitCycle };
+    if (!hitCycle) {
+      setNodeCacheEntry(memo, node, cacheKey, result);
+    }
+    return result;
+  };
+
+  const res = visit(schema, from, new Set(), true);
+  return { typeOk: res.typeOk, values: res.values };
 }
 
 function intersectStringLiterals(
@@ -469,107 +564,155 @@ function mergePropertyMaps(
   for (const [key, fragments] of source.entries()) {
     const existing = target.get(key);
     if (existing) {
-      existing.push(...fragments);
+      for (const fragment of fragments) {
+        if (
+          !existing.some((prev) => prev.schema === fragment.schema && prev.from === fragment.from)
+        ) {
+          existing.push(fragment);
+        }
+      }
     } else {
       target.set(key, [...fragments]);
     }
   }
 }
 
+interface FlattenObjectResult {
+  readonly branches: readonly FlattenedObjectBranch[];
+  readonly hitCycle: boolean;
+}
+
 export function flattenObjectBranches(
   schema: unknown,
   ctx: RedoclyUserContext,
   from: string | undefined,
-  seen = new Set<unknown>(),
 ): FlattenedObjectBranch[] {
-  if (!isRecord(schema) || seen.has(schema)) {
-    return [];
-  }
-  const nextSeen = new Set(seen);
-  nextSeen.add(schema);
+  const memo = new Map<object, Map<string, FlattenObjectResult>>();
 
-  let baseBranches: FlattenedObjectBranch[] = [{ properties: new Map(), required: new Set() }];
-
-  const combineAllOf = (incoming: FlattenedObjectBranch[]): void => {
-    if (incoming.length === 0) {
-      return;
+  const visit = (
+    node: unknown,
+    currentFrom: string | undefined,
+    seen: ReadonlySet<unknown>,
+  ): FlattenObjectResult => {
+    if (node === true) {
+      return { branches: [{ properties: new Map(), required: new Set() }], hitCycle: false };
     }
-    const combined: FlattenedObjectBranch[] = [];
-    for (const left of baseBranches) {
-      for (const right of incoming) {
+    if (!isRecord(node)) {
+      return { branches: [], hitCycle: false };
+    }
+    if (!computeTypeConstraint(node, ctx.resolve, currentFrom).allowed.has("object")) {
+      return { branches: [], hitCycle: false };
+    }
+    if (seen.has(node)) {
+      return { branches: [], hitCycle: true };
+    }
+
+    const cacheKey = currentFrom ?? "";
+    const cached = memo.get(node)?.get(cacheKey);
+    if (cached) {
+      return cached;
+    }
+
+    const nextSeen = new Set(seen);
+    nextSeen.add(node);
+
+    let hitCycle = false;
+    let baseBranches: FlattenedObjectBranch[] = [{ properties: new Map(), required: new Set() }];
+
+    const combineAllOf = (res: FlattenObjectResult): void => {
+      if (res.hitCycle) {
+        hitCycle = true;
+      }
+      const incoming = res.branches;
+      if (incoming.length === 0) {
+        return;
+      }
+      const combined: FlattenedObjectBranch[] = [];
+      for (const left of baseBranches) {
+        for (const right of incoming) {
+          if (combined.length >= MAX_OBJECT_VARIANTS) {
+            break;
+          }
+          const merged = new Map<string, PropertySchemaFragment[]>();
+          mergePropertyMaps(merged, left.properties);
+          mergePropertyMaps(merged, right.properties);
+          const required = new Set<string>([...left.required, ...right.required]);
+          combined.push({ properties: merged, required });
+        }
         if (combined.length >= MAX_OBJECT_VARIANTS) {
           break;
         }
-        const merged = new Map<string, PropertySchemaFragment[]>();
-        mergePropertyMaps(merged, left.properties);
-        mergePropertyMaps(merged, right.properties);
-        const required = new Set<string>([...left.required, ...right.required]);
-        combined.push({ properties: merged, required });
       }
-      if (combined.length >= MAX_OBJECT_VARIANTS) {
-        break;
+      baseBranches = combined;
+    };
+
+    if (typeof node.$ref === "string") {
+      const resolved = safeResolveSchema(ctx.resolve, node, currentFrom);
+      if (resolved && isRecord(resolved.node)) {
+        combineAllOf(
+          visit(resolved.node, resolved.location?.source?.absoluteRef ?? currentFrom, nextSeen),
+        );
       }
     }
-    baseBranches = combined;
+
+    if (Array.isArray(node.allOf)) {
+      for (const part of node.allOf) {
+        combineAllOf(visit(part, currentFrom, nextSeen));
+      }
+    }
+
+    for (const unionKey of ["oneOf", "anyOf"] as const) {
+      const union = node[unionKey];
+      if (Array.isArray(union) && union.length > 0) {
+        const unionBranches: FlattenedObjectBranch[] = [];
+        let unionHitCycle = false;
+        for (const part of union) {
+          const partRes = visit(part, currentFrom, nextSeen);
+          if (partRes.hitCycle) {
+            unionHitCycle = true;
+          }
+          unionBranches.push(...partRes.branches);
+        }
+        combineAllOf({ branches: unionBranches, hitCycle: unionHitCycle });
+      }
+    }
+
+    const localProps = new Map<string, PropertySchemaFragment[]>();
+    if (isRecord(node.properties)) {
+      for (const [propName, propSchema] of Object.entries(node.properties)) {
+        localProps.set(propName, [
+          {
+            schema: propSchema,
+            ...(currentFrom !== undefined ? { from: currentFrom } : {}),
+          },
+        ]);
+      }
+    }
+
+    const localRequired = new Set<string>();
+    if (Array.isArray(node.required)) {
+      for (const field of node.required) {
+        if (typeof field === "string") {
+          localRequired.add(field);
+        }
+      }
+    }
+
+    if (localProps.size > 0 || localRequired.size > 0) {
+      combineAllOf({
+        branches: [{ properties: localProps, required: localRequired }],
+        hitCycle: false,
+      });
+    }
+
+    const result: FlattenObjectResult = { branches: baseBranches, hitCycle };
+    if (!hitCycle) {
+      setNodeCacheEntry(memo, node, cacheKey, result);
+    }
+    return result;
   };
 
-  if (typeof schema.$ref === "string") {
-    const resolved = safeResolveSchema(ctx.resolve, schema, from);
-    if (resolved && isRecord(resolved.node)) {
-      combineAllOf(
-        flattenObjectBranches(
-          resolved.node,
-          ctx,
-          resolved.location?.source?.absoluteRef ?? from,
-          nextSeen,
-        ),
-      );
-    }
-  }
-
-  if (Array.isArray(schema.allOf)) {
-    for (const part of schema.allOf) {
-      combineAllOf(flattenObjectBranches(part, ctx, from, nextSeen));
-    }
-  }
-
-  for (const unionKey of ["oneOf", "anyOf"] as const) {
-    const union = schema[unionKey];
-    if (Array.isArray(union) && union.length > 0) {
-      const unionBranches: FlattenedObjectBranch[] = [];
-      for (const part of union) {
-        unionBranches.push(...flattenObjectBranches(part, ctx, from, nextSeen));
-      }
-      combineAllOf(unionBranches);
-    }
-  }
-
-  const localProps = new Map<string, PropertySchemaFragment[]>();
-  if (isRecord(schema.properties)) {
-    for (const [propName, propSchema] of Object.entries(schema.properties)) {
-      localProps.set(propName, [
-        {
-          schema: propSchema,
-          ...(from !== undefined ? { from } : {}),
-        },
-      ]);
-    }
-  }
-
-  const localRequired = new Set<string>();
-  if (Array.isArray(schema.required)) {
-    for (const field of schema.required) {
-      if (typeof field === "string") {
-        localRequired.add(field);
-      }
-    }
-  }
-
-  if (localProps.size > 0 || localRequired.size > 0) {
-    combineAllOf([{ properties: localProps, required: localRequired }]);
-  }
-
-  return baseBranches.filter((branch) => branch.properties.size > 0 || branch.required.size > 0);
+  return [...visit(schema, from, new Set()).branches];
 }
 
 export function extractBranchProblemCodes(
@@ -580,8 +723,8 @@ export function extractBranchProblemCodes(
   if (!codeFragments || codeFragments.length === 0) {
     return [];
   }
-  const { values } = intersectStringLiterals(codeFragments, ctx);
-  return values ?? [];
+  const { typeOk, values } = intersectStringLiterals(codeFragments, ctx);
+  return typeOk ? (values ?? []) : [];
 }
 
 export function isPropertyStringArraySchema(

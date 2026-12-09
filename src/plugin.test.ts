@@ -17,8 +17,8 @@ import photonAdsPlugin, {
 describe("photon-ads Redocly plugin exports", () => {
   it("exports plugin metadata, catalog helpers, ignore types, and Redocly plugin factory", () => {
     expect(PLUGIN_ID).toBe("photon-ads");
-    expect(ADS_STANDARDS).toHaveLength(13);
-    expect(ADS_RULES).toHaveLength(55);
+    expect(ADS_STANDARDS).toHaveLength(14);
+    expect(ADS_RULES).toHaveLength(59);
 
     expect(getStandardByNumber("0001")?.folder).toBe("0001-resource-identifiers");
     expect(getStandardByNumber("0002")?.folder).toBe("0002-top-level-json-response");
@@ -33,6 +33,9 @@ describe("photon-ads Redocly plugin exports", () => {
     expect(getStandardByNumber("0011")?.folder).toBe("0011-specification-extensions");
     expect(getStandardByNumber("0012")?.folder).toBe("0012-api-surface-boundaries");
     expect(getStandardByNumber("0013")?.folder).toBe("0013-api-versioning");
+    expect(getStandardByNumber("0014")?.folder).toBe(
+      "0014-optimistic-concurrency-and-version-hygiene",
+    );
     expect(getStandardByNumber("9999")).toBeUndefined();
 
     expect(getRuleById("photon-ads/ads-0001-resource-primary-id")?.severity).toBe("error");
@@ -85,6 +88,10 @@ describe("photon-ads Redocly plugin exports", () => {
     expect(getRuleById("photon-ads/ads-0013-version-response-header")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0013-version-error-problems")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0013-webhook-api-version")?.severity).toBe("error");
+    expect(getRuleById("photon-ads/ads-0014-no-internal-version-fields")?.severity).toBe("error");
+    expect(getRuleById("photon-ads/ads-0014-no-expected-version-params")?.severity).toBe("error");
+    expect(getRuleById("photon-ads/ads-0014-conditional-request-contract")?.severity).toBe("error");
+    expect(getRuleById("photon-ads/ads-0014-etag-field-shape")?.severity).toBe("error");
     expect(getRuleById("photon-ads/does-not-exist")).toBeUndefined();
 
     const recommended = getRecommendedRulesConfig();
@@ -144,6 +151,10 @@ describe("photon-ads Redocly plugin exports", () => {
       "photon-ads/ads-0013-version-response-header": "error",
       "photon-ads/ads-0013-version-error-problems": "error",
       "photon-ads/ads-0013-webhook-api-version": "error",
+      "photon-ads/ads-0014-no-internal-version-fields": "error",
+      "photon-ads/ads-0014-no-expected-version-params": "error",
+      "photon-ads/ads-0014-conditional-request-contract": "error",
+      "photon-ads/ads-0014-etag-field-shape": "error",
     });
 
     const ignoreEntry: AdsIgnoreEntry = {
@@ -233,6 +244,10 @@ describe("photon-ads Redocly plugin exports", () => {
       "ads-0013-version-response-header",
       "ads-0013-webhook-api-version",
       "ads-0013-x-photon-versions-valid",
+      "ads-0014-conditional-request-contract",
+      "ads-0014-etag-field-shape",
+      "ads-0014-no-expected-version-params",
+      "ads-0014-no-internal-version-fields",
     ]);
   });
 });

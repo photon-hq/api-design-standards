@@ -1,8 +1,12 @@
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { stringify as stringifyYaml } from "yaml";
 import {
   createLintHarness,
   docSchemas,
   type LintHarness,
+  PLUGIN_DIST,
   validVersionedDoc,
   widgetGetResponses,
 } from "./test-helpers.js";
@@ -158,6 +162,228 @@ describe("ADS-0013 error problem and webhook rules", () => {
         rulesFilter: ["ads-0013-version-error-problems"],
       });
       expect(findings).toHaveLength(2);
+    });
+
+    it("accepts single-branch oneOf/anyOf code unions and rejects wrong literals on version problem responses", async () => {
+      const doc = validVersionedDoc();
+      const schemas = docSchemas(doc);
+      schemas.InvalidApiVersionProblem = {
+        allOf: [
+          { $ref: "#/components/schemas/ProblemDetails" },
+          {
+            type: "object",
+            required: ["code", "supportedVersions"],
+            properties: {
+              code: { oneOf: [{ const: "INVALID_API_VERSION" }] },
+              supportedVersions: { type: "array", items: { type: "string" } },
+            },
+          },
+        ],
+      };
+      schemas.RetiredApiVersionProblem = {
+        allOf: [
+          { $ref: "#/components/schemas/ProblemDetails" },
+          {
+            type: "object",
+            required: ["code", "supportedVersions"],
+            properties: {
+              code: { anyOf: [{ const: "RETIRED_API_VERSION" }] },
+              supportedVersions: { type: "array", items: { type: "string" } },
+            },
+          },
+        ],
+      };
+      schemas.UpstreamFailureProblem = {
+        allOf: [
+          { $ref: "#/components/schemas/ProblemDetails" },
+          {
+            type: "object",
+            required: ["code"],
+            properties: {
+              code: { oneOf: [{ const: "UPSTREAM_FAILURE" }] },
+            },
+          },
+        ],
+      };
+
+      const validFindings = await harness.lintDoc(doc, {
+        rulesFilter: ["ads-0013-version-error-problems"],
+      });
+      expect(validFindings).toEqual([]);
+
+      schemas.UpstreamFailureProblem = {
+        allOf: [
+          { $ref: "#/components/schemas/ProblemDetails" },
+          {
+            type: "object",
+            required: ["code"],
+            properties: {
+              code: { oneOf: [{ const: "CONFLICT" }] },
+            },
+          },
+        ],
+      };
+
+      const invalidFindings = await harness.lintDoc(doc, {
+        rulesFilter: ["ads-0013-version-error-problems"],
+      });
+      expect(invalidFindings).toHaveLength(1);
+      expect(invalidFindings[0]?.message).toContain("UPSTREAM_FAILURE");
+
+      schemas.UpstreamFailureProblem = {
+        allOf: [
+          { $ref: "#/components/schemas/ProblemDetails" },
+          {
+            type: "object",
+            required: ["code"],
+            properties: {
+              code: { anyOf: [false, { const: "UPSTREAM_FAILURE" }] },
+            },
+          },
+        ],
+      };
+      expect(
+        await harness.lintDoc(doc, { rulesFilter: ["ads-0013-version-error-problems"] }),
+      ).toEqual([]);
+
+      schemas.UpstreamFailureProblem = {
+        allOf: [
+          { $ref: "#/components/schemas/ProblemDetails" },
+          {
+            type: "object",
+            required: ["code"],
+            properties: {
+              code: {
+                type: "string",
+                const: "UPSTREAM_FAILURE",
+                anyOf: [{ enum: ["UPSTREAM_FAILURE", 1] }],
+              },
+            },
+          },
+        ],
+      };
+      expect(
+        await harness.lintDoc(doc, { rulesFilter: ["ads-0013-version-error-problems"] }),
+      ).toEqual([]);
+
+      schemas.UpstreamFailureProblem = {
+        allOf: [
+          { $ref: "#/components/schemas/ProblemDetails" },
+          {
+            type: "object",
+            required: ["code"],
+            properties: {
+              code: {
+                oneOf: [{ const: "UPSTREAM_FAILURE" }, { enum: ["UPSTREAM_FAILURE", "CONFLICT"] }],
+              },
+            },
+          },
+        ],
+      };
+      const overlapFindings = await harness.lintDoc(doc, {
+        rulesFilter: ["ads-0013-version-error-problems"],
+      });
+      expect(overlapFindings).toHaveLength(1);
+      expect(overlapFindings[0]?.message).toContain("UPSTREAM_FAILURE");
+
+      schemas.UpstreamFailureProblem = {
+        allOf: [
+          { $ref: "#/components/schemas/ProblemDetails" },
+          {
+            type: "object",
+            required: ["code"],
+            properties: {
+              code: {
+                anyOf: [{ type: "integer", const: "UPSTREAM_FAILURE" }, { const: "CONFLICT" }],
+              },
+            },
+          },
+        ],
+      };
+      const unsatFindings = await harness.lintDoc(doc, {
+        rulesFilter: ["ads-0013-version-error-problems"],
+      });
+      expect(unsatFindings).toHaveLength(1);
+      expect(unsatFindings[0]?.message).toContain("UPSTREAM_FAILURE");
+
+      schemas.UpstreamFailureProblem = {
+        allOf: [
+          { $ref: "#/components/schemas/ProblemDetails" },
+          {
+            type: "object",
+            required: ["code"],
+            properties: {
+              code: {
+                oneOf: [
+                  { const: "UPSTREAM_FAILURE" },
+                  { type: "integer", enum: ["UPSTREAM_FAILURE", 1] },
+                ],
+              },
+            },
+          },
+        ],
+      };
+      expect(
+        await harness.lintDoc(doc, { rulesFilter: ["ads-0013-version-error-problems"] }),
+      ).toEqual([]);
+
+      schemas.BaseString = { type: "string" };
+      schemas.UpstreamCodeAlias = {
+        $ref: "#/components/schemas/BaseString",
+        const: "UPSTREAM_FAILURE",
+      };
+      schemas.UpstreamFailureProblem = {
+        allOf: [
+          { $ref: "#/components/schemas/ProblemDetails" },
+          {
+            type: "object",
+            required: ["code"],
+            properties: {
+              code: { anyOf: [{ $ref: "#/components/schemas/UpstreamCodeAlias" }] },
+            },
+          },
+        ],
+      };
+      expect(
+        await harness.lintDoc(doc, { rulesFilter: ["ads-0013-version-error-problems"] }),
+      ).toEqual([]);
+
+      schemas.CodeDag0 = { type: "string", const: "UPSTREAM_FAILURE" };
+      for (let i = 1; i <= 25; i += 1) {
+        schemas[`CodeDag${i}`] = {
+          anyOf: [
+            { $ref: `#/components/schemas/CodeDag${i - 1}` },
+            { $ref: `#/components/schemas/CodeDag${i - 1}` },
+          ],
+        };
+      }
+      schemas.UpstreamFailureProblem = {
+        allOf: [
+          { $ref: "#/components/schemas/ProblemDetails" },
+          {
+            type: "object",
+            required: ["code"],
+            properties: {
+              code: { $ref: "#/components/schemas/CodeDag25" },
+            },
+          },
+        ],
+      };
+      const isolatedAds0013Config = join(harness.tempDir, "ads-0013-error-only.yaml");
+      await writeFile(
+        isolatedAds0013Config,
+        stringifyYaml({
+          plugins: [PLUGIN_DIST],
+          rules: { "photon-ads/ads-0013-version-error-problems": "error" },
+        }),
+        "utf8",
+      );
+      expect(
+        await harness.lintDoc(doc, {
+          configPath: isolatedAds0013Config,
+          rulesFilter: ["ads-0013-version-error-problems"],
+        }),
+      ).toEqual([]);
     });
   });
 

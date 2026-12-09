@@ -11,6 +11,7 @@ import { ads0010Rules } from "../ads/0010-error-reasons/rules.js";
 import { ads0011Rules } from "../ads/0011-specification-extensions/rules.js";
 import { ads0012Rules } from "../ads/0012-api-surface-boundaries/rules.js";
 import { ads0013Rules } from "../ads/0013-api-versioning/rules.js";
+import { ads0014Rules } from "../ads/0014-optimistic-concurrency-and-version-hygiene/rules.js";
 import { getRecommendedRulesConfig, PLUGIN_ID } from "./catalog.js";
 import type { RedoclyPlugin } from "./types.js";
 
@@ -37,6 +38,7 @@ export function createPhotonAdsPlugin(): RedoclyPlugin {
         ...ads0011Rules,
         ...ads0012Rules,
         ...ads0013Rules,
+        ...ads0014Rules,
       },
     },
   };
