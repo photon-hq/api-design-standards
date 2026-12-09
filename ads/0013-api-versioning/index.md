@@ -3,12 +3,12 @@ title: "ADS-0013: API Versioning"
 sidebarTitle: "ADS-0013 · API Versioning"
 description: "Dated API version identifiers, lifecycle states, compatibility guarantees, HTTP header selection and echo, dated OpenAPI documents, and event channel bindings across Photon APIs."
 ads: "0013"
-updated: "2026-12-05"
+updated: "2026-12-09"
 ---
 
 # ADS-0013: API Versioning
 
-- **Updated**: 2026-12-05
+- **Updated**: 2026-12-09
 
 ## Summary
 
@@ -22,7 +22,7 @@ This standard applies to:
 
 - Every programmatic public HTTP operation on Photon API surfaces (`ADS-0012`), except narrowly justified protocol or binary exemptions (standard OAuth 2.0, OIDC, or RFC 8628 discovery and token endpoints; standard OTLP ingestion endpoints; third-party provider callbacks; browser-session-only setup flows; and raw non-JSON binary or multipart transfer routes).
 - Every dated OpenAPI 3.1 document served by a service. Downstream OpenAPI aggregators own the aggregated `info` object and enforce per-service document metadata at source ingestion, so document-root rules (`info.version` and `x-photon-versions`) apply to dated service documents rather than aggregated bundles.
-- Every public event channel contract: outbound webhooks, WebSocket subscriptions, and App event bindings.
+- Every public event channel contract: outbound webhooks, WebSocket subscriptions, App event bindings, and subscription control-plane bindings of external standard event protocols (such as MCP Events). Outbound deliveries whose wire envelope and schema-evolution rules are defined by an external standard protocol follow that protocol's native envelope (Rule 25).
 
 ## Terminology
 
@@ -80,13 +80,15 @@ The canonical term across documentation, schemas, error messages, SDKs, CLIs, an
 
 ### 5. Event Channels: Webhooks, WebSocket, and Apps
 
-23. **Explicit event version binding**: Every event binding (`apiVersion` on webhook destinations, WebSocket `subscribe` frames, and Apps) **MUST** validate `apiVersion` as a strict `YYYY-MM-DD` date, **MUST** require an explicit pin with no implicit server default, and **MUST** reject unknown or retired versions.
+23. **Explicit event version binding**: Every event binding (`apiVersion` on webhook destinations, WebSocket `subscribe` frames, Apps, and external event protocol subscriptions) **MUST** validate `apiVersion` as a strict `YYYY-MM-DD` date, **MUST** require an explicit pin with no implicit server default, and **MUST** reject unknown or retired versions.
     - *Controlled migration exception (**MAY**)*: During a controlled fleet migration window only, a deployment **MAY** serve a WebSocket `subscribe` frame that omits `apiVersion` as one fixed API version. *Rationale*: Allows existing WebSocket callers to migrate without downtime alongside HTTP callers before strict rejection is enabled; the target contract remains strictly required.
-24. **Version-independent event identity**: Event identifiers (`event.id` and `webhook-id`) **MUST** be independent of the rendered API version so the same underlying occurrence shares one identifier regardless of the binding's API version.
-25. **Webhooks**: Outbound webhook deliveries **MUST** carry `apiVersion` in the signed event envelope alongside Standard Webhooks headers (`webhook-id`, `webhook-timestamp`, `webhook-signature`), and **MUST NOT** send a `Photon-Version` HTTP header. A destination's `apiVersion` **MUST** change only while the destination is disabled, or in the same request that disables it, preserving destination identity and signing secrets while rejecting retired versions (the destination receives no events while disabled).
+24. **Version-independent event identity**: Event identifiers (`event.id`, `webhook-id`, and external protocol event identifiers such as `EventOccurrence.eventId`) **MUST** be independent of the rendered API version so the same underlying occurrence shares one identifier regardless of the binding's API version.
+25. **Webhooks**: Outbound webhook deliveries (except as specified below for external standard event protocols) **MUST** carry `apiVersion` in the signed event envelope alongside Standard Webhooks headers (`webhook-id`, `webhook-timestamp`, `webhook-signature`), and **MUST NOT** send a `Photon-Version` HTTP header. A destination's `apiVersion` **MUST** change only while the destination is disabled, or in the same request that disables it, preserving destination identity and signing secrets while rejecting retired versions (the destination receives no events while disabled).
+    - *External standard event protocols (such as MCP Events)*: When an outbound webhook delivery implements an external standard event protocol whose wire envelope and schema-evolution contract are defined outside Photon (for example, MCP Events `EventOccurrence`, where a top-level `type` field is reserved for control notifications and receivers evolve by event `name` and additive `payloadSchema`), outbound deliveries **MUST** emit that protocol's native envelope, **MUST NOT** wrap the Photon event envelope or inject `apiVersion` into the external payload, and **MUST NOT** send a `Photon-Version` HTTP header. The subscription control-plane API remains a versioned Photon HTTP surface (`Photon-Version` header plus an explicit non-retired `YYYY-MM-DD` `apiVersion` binding under Rule 23), and delivery telemetry **MUST** record the bound `apiVersion` per subscription for auditing and retirement. External protocol event channels **MUST** preserve backward-compatible projected `payloadSchema` contracts under each external event `name` (publishing any breaking payload change under a new external event `name`) and keep payloads bounded within the external protocol's size limits.
+    - *In-place refresh exception (**MAY**)*: Where an external-protocol event subscription is ephemeral (TTL-bounded) and has no disabled state, its bound `apiVersion` **MAY** be updated in place during an idempotent subscription refresh **only** while the projected external `payloadSchema` for every subscribed event remains backward-compatible. *Rationale*: External protocol clients cannot select Photon API versions or branch on `apiVersion`, and requiring delete-and-recreate on refresh would drop in-flight deliveries and re-trigger callback verification while preventing smooth rollout ahead of version retirement.
 26. **WebSocket subscriptions**: WebSocket transport framing (such as `/v1`) and event payload `apiVersion` **MUST** remain orthogonal. Every `subscribe` frame **MUST** supply `apiVersion`: missing, malformed, alias, or unknown versions **MUST** fail with fatal, non-retryable `protocol_violation` (`reason: "api_version_invalid"`, carrying `supportedVersions`); retired versions **MUST** fail with fatal, non-retryable `protocol_violation` (`reason: "api_version_retired"`, carrying `supportedVersions`); and valid catalog versions that the running server cannot temporarily render **MUST** fail with fatal, retryable `upstream_unavailable` (`reason: "api_version_unsupported"`, carrying `retryAfterMs` and omitting `supportedVersions`).
 27. **Apps**: An App owns a single event `apiVersion` applied in place across installations without requiring customer re-approval. Installations **MUST** expose event delivery reachability through `eventDelivery` with values `"deliverable"`, `"undeliverable"`, or `null`.
-28. **Retirement and temporary unrenderability**: Retiring an API version **MUST** disable remaining bound webhook destinations through an audited process and **MUST NOT** silently rebind them to another version. A delivery worker encountering a valid catalog version it cannot temporarily render **MUST** defer and retry with alerting rather than permanently dead-lettering the event.
+28. **Retirement and temporary unrenderability**: Retiring an API version **MUST** disable remaining bound webhook destinations (and refuse or let expire remaining external-protocol event subscriptions) through an audited process and **MUST NOT** silently rebind them to another version. A delivery worker encountering a valid catalog version it cannot temporarily render **MUST** defer and retry with alerting rather than permanently dead-lettering the event.
     - *Client default exception (**MAY**)*: Generated SDKs and CLIs **MAY** embed their build-time API version as a default `Photon-Version` pin provided callers can override it explicitly per client or per request. *Rationale*: Keeps wire requests explicitly pinned without forcing callers to repeat the header manually on every call.
 
 ## Examples
@@ -238,8 +240,9 @@ The following deterministic Redocly rules are exported by `@photon-hq/api-design
 
 ### Behavior Not Lintable on a Single OpenAPI Document
 
-Single-document OpenAPI linting cannot verify cross-commit contract freezing (`maintain` locks), cross-version breaking-change diffs, runtime `Vary` merging, browser CORS middleware headers, post-write `502` non-retry semantics, payload-free error sanitization, idempotent cross-version replay, or asynchronous webhook/WebSocket/App runtime delivery rules. Enforce these through service tests, versioning locks, contract diff gates, and deployment readiness checks.
+Single-document OpenAPI linting cannot verify cross-commit contract freezing (`maintain` locks), cross-version breaking-change diffs, runtime `Vary` merging, browser CORS middleware headers, post-write `502` non-retry semantics, payload-free error sanitization, idempotent cross-version replay, or asynchronous webhook, WebSocket, App, and external-protocol event runtime delivery rules. Enforce these through service tests, versioning locks, contract diff gates, and deployment readiness checks.
 
 ## Changelog
 
 - **2026-12-05**: Approved and published as `ADS-0013`.
+- **2026-12-09**: Clarified how external standard event protocols (such as MCP Events) interact with API versioning across Scope and Rules 23–25 and 28: subscription control-plane APIs bind an explicit `YYYY-MM-DD` `apiVersion` recorded in delivery telemetry, outbound deliveries emit the external protocol's native envelope without wrapping the Photon event envelope, injecting `apiVersion`, or sending `Photon-Version`, event identity independence includes external protocol identifiers (such as `EventOccurrence.eventId`), ephemeral TTL-bounded subscriptions without a disabled state allow in-place `apiVersion` refresh only while projected `payloadSchema` contracts remain backward-compatible, and API version retirement refuses or lets expire remaining external-protocol event subscriptions without silent rebinding.
