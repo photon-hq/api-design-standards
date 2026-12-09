@@ -11,6 +11,7 @@ import { ADS_0010_METADATA } from "../ads/0010-error-reasons/rules.js";
 import { ADS_0011_METADATA } from "../ads/0011-specification-extensions/rules.js";
 import { ADS_0012_METADATA } from "../ads/0012-api-surface-boundaries/rules.js";
 import { ADS_0013_METADATA } from "../ads/0013-api-versioning/rules.js";
+import { ADS_0014_METADATA } from "../ads/0014-optimistic-concurrency-and-version-hygiene/rules.js";
 import type { AdsRuleMetadata, AdsRuleSeverity, AdsStandardMetadata } from "./types.js";
 
 export { PLUGIN_ID };
@@ -29,6 +30,7 @@ export const ADS_STANDARDS: readonly AdsStandardMetadata[] = [
   ADS_0011_METADATA,
   ADS_0012_METADATA,
   ADS_0013_METADATA,
+  ADS_0014_METADATA,
 ];
 
 export const ADS_RULES: readonly AdsRuleMetadata[] = ADS_STANDARDS.flatMap(

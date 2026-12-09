@@ -1074,3 +1074,26 @@ export function isTrackedPropertyReadOnly(
 ): boolean {
   return prop.fragments.some((frag) => isSchemaReadOnly(frag.node, resolve, frag.from, options));
 }
+
+function localAllowsEmptyString(node: UnknownRecord): boolean {
+  if (typeof node.const === "string" && node.const !== "") {
+    return false;
+  }
+  if (Array.isArray(node.enum) && node.enum.length > 0 && !node.enum.includes("")) {
+    return false;
+  }
+  return !(typeof node.minLength === "number" && node.minLength >= 1);
+}
+
+export function propertyAllowsEmptyString(prop: TrackedProperty, resolve: ResolverFn): boolean {
+  return prop.fragments.every((frag) =>
+    walkSchemaLattice<boolean>(frag.node, resolve, frag.from, {
+      falseValue: false,
+      unknownValue: true,
+      isAbsorbing: (value) => !value,
+      local: localAllowsEmptyString,
+      combineAllOf: (a, b) => a && b,
+      combineUnion: (values) => values.some(Boolean),
+    }),
+  );
+}

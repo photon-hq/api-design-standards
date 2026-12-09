@@ -10,6 +10,7 @@ import {
   isRecord,
   locationKey,
   MAX_OBJECT_VARIANTS,
+  propertyAllowsEmptyString,
   propertyTypeConstraint,
   type ResolverFn,
   type SchemaFragment,
@@ -297,29 +298,6 @@ function declaredReasonLiterals(prop: TrackedProperty, resolve: ResolverFn): Rea
   );
 }
 
-function localAllowsEmptyString(node: UnknownRecord): boolean {
-  if (typeof node.const === "string" && node.const !== "") {
-    return false;
-  }
-  if (Array.isArray(node.enum) && !node.enum.includes("")) {
-    return false;
-  }
-  return !(typeof node.minLength === "number" && node.minLength >= 1);
-}
-
-function reasonAllowsEmptyString(prop: TrackedProperty, resolve: ResolverFn): boolean {
-  return prop.fragments.every((frag) =>
-    walkSchemaLattice<boolean>(frag.node, resolve, frag.from, {
-      falseValue: false,
-      unknownValue: true,
-      isAbsorbing: (value) => !value,
-      local: localAllowsEmptyString,
-      combineAllOf: (a, b) => a && b,
-      combineUnion: (values) => values.some(Boolean),
-    }),
-  );
-}
-
 const reasonShapeRule: RedoclyOas3Rule = createRootRule(
   ({ root, ctx, ignoreMatcher, reportOnce }) => {
     const { problems, truncated } = collectProblems(root, ctx, ignoreMatcher);
@@ -371,7 +349,7 @@ const reasonShapeRule: RedoclyOas3Rule = createRootRule(
       if (propertyStringLiterals(reason, ctx.resolve).kind === "values") {
         continue;
       }
-      if (isString && reasonAllowsEmptyString(reason, ctx.resolve)) {
+      if (isString && propertyAllowsEmptyString(reason, ctx.resolve)) {
         reportOnce(
           "reason-min-length",
           location,
