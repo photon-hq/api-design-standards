@@ -7,26 +7,38 @@ import {
 import {
   createRootRule,
   extractRequestBodyMediaSchemas,
+  extractResponseJsonSchemas,
   isUndocumentedOperation,
   iterateRootPathItems,
   JSON_MEDIA_TYPE_RE,
+  type ResolvedPathItem,
 } from "../../src/openapi-utils.js";
 import {
   computeTypeConstraint,
   extractComponentSchemaName,
+  formatAllowedTypes,
   formatTypeSummary,
   getRefIntermediateHops,
   isNonNullStringConstraint,
   isRecord,
   locationKey,
+  MAX_OBJECT_VARIANTS,
   propertyAllowsEmptyString,
   propertyTypeConstraint,
   resolveRecordWithLocation,
+  type SchemaFragment,
   safeResolveSchema,
+  setNodeCacheEntry,
   type TrackedProperty,
   type UnknownRecord,
 } from "../../src/schema-utils.js";
-import { collectFlattenedObjectVariants } from "../../src/schema-variants.js";
+import {
+  collectFlattenedObjectVariants,
+  combineFlattenedVariantSets,
+  type FlattenedObjectVariant,
+  type FlattenedVariantOptions,
+  schemaNodeIdentity,
+} from "../../src/schema-variants.js";
 import type {
   AdsRuleMetadata,
   AdsStandardMetadata,
@@ -70,7 +82,7 @@ export const ADS_0014_METADATA: AdsStandardMetadata = {
     ),
     errorRule(
       "ads-0014-conditional-request-contract",
-      "Operations declaring `If-Match` or `ETag` must use exact canonical header casing and non-nullable string schemas, document `412` (`PRECONDITION_FAILED`) and—when `If-Match` is required—`428` (`PRECONDITION_REQUIRED`) problem responses, and expose a canonical `ETag` header on `200`/`201` JSON responses and the same path's `GET` `200` response.",
+      "Any declared `ETag` response header or `If-Match` request header must use exact canonical casing and a non-nullable string schema; operations accepting `If-Match` must also document `412` (`PRECONDITION_FAILED`), document `428` (`PRECONDITION_REQUIRED`) when `If-Match` is required, and declare a canonical `ETag` header on `200`/`201` JSON responses and the same path's `GET` `200` response.",
     ),
     errorRule(
       "ads-0014-etag-field-shape",
@@ -102,6 +114,7 @@ const EXPECTED_VERSION_CAMEL_RE = /^[Ee]xpected(?:[A-Z][A-Za-z0-9]*)?Version$/;
 const EXPECTED_VERSION_SNAKE_RE = /^expected(?:_[a-z0-9]+)*_version$/i;
 const EXPECTED_VERSION_KEBAB_RE = /^expected(?:-[a-z0-9]+)*-version$/i;
 const ETAG_FIELD_RE = /^e[_-]?tag$/i;
+const COMPONENT_SCHEMA_ROOT_POINTER_RE = /^#?(\/components\/schemas\/[^/]+)(?:\/|$)/;
 
 const IF_MATCH_CANONICAL = "If-Match";
 const IF_MATCH_LOWER = "if-match";
@@ -110,7 +123,15 @@ const ETAG_LOWER = "etag";
 const PRECONDITION_FAILED_CODE = "PRECONDITION_FAILED";
 const PRECONDITION_REQUIRED_CODE = "PRECONDITION_REQUIRED";
 
-const SINGLE_SUBSCHEMA_KEYS = ["contains", "not", "if", "then", "else"] as const;
+const SINGLE_SUBSCHEMA_KEYS = [
+  "contains",
+  "not",
+  "if",
+  "then",
+  "else",
+  "unevaluatedProperties",
+  "unevaluatedItems",
+] as const;
 const COMBINATOR_KEYS = ["allOf", "oneOf", "anyOf"] as const;
 const SCHEMA_MAP_KEYS = ["patternProperties", "dependentSchemas", "$defs", "definitions"] as const;
 
@@ -130,6 +151,17 @@ export function isExpectedVersionName(name: string): boolean {
 
 export function isEtagFieldName(name: string): boolean {
   return ETAG_FIELD_RE.test(name.trim());
+}
+
+function componentSchemaRootKey(location: RedoclyLocation | undefined): string | undefined {
+  if (!location) {
+    return undefined;
+  }
+  const match = COMPONENT_SCHEMA_ROOT_POINTER_RE.exec(location.pointer);
+  if (!match?.[1]) {
+    return undefined;
+  }
+  return `${location.source?.absoluteRef ?? ""}#${match[1]}`;
 }
 
 interface SchemaRootEntry {
@@ -162,11 +194,179 @@ interface PropertyWalkEnv extends BaseWalkEnv {
 }
 
 interface EtagWalkEnv extends BaseWalkEnv {
+  readonly hasReachableEtag: (schema: unknown, from: string | undefined) => boolean;
   readonly onEtagProperty: (
     propName: string,
     prop: TrackedProperty,
-    fallbackLoc: RedoclyLocation,
+    reportLoc: RedoclyLocation,
   ) => void;
+  readonly onTruncated: (schemaLocation: RedoclyLocation) => void;
+}
+
+const fragmentId = (fragment: SchemaFragment): string =>
+  fragment.location ? locationKey(fragment.location) : schemaNodeIdentity(fragment.node);
+
+function createEtagReachabilityChecker(
+  ctx: RedoclyUserContext,
+): (schema: unknown, from: string | undefined) => boolean {
+  const memo = new Map<object, Map<string, boolean>>();
+
+  const visit = (
+    node: unknown,
+    from: string | undefined,
+    seen: ReadonlySet<unknown>,
+  ): { readonly found: boolean; readonly hitCycle: boolean } => {
+    if (!isRecord(node)) {
+      return { found: false, hitCycle: false };
+    }
+    const cacheKey = from ?? "";
+    const cached = memo.get(node)?.get(cacheKey);
+    if (cached !== undefined) {
+      return { found: cached, hitCycle: false };
+    }
+    if (seen.has(node)) {
+      return { found: false, hitCycle: true };
+    }
+
+    const nextSeen = new Set(seen);
+    nextSeen.add(node);
+    let hitCycle = false;
+
+    const check = (child: unknown, childFrom: string | undefined): boolean => {
+      const res = visit(child, childFrom, nextSeen);
+      if (res.found) {
+        return true;
+      }
+      if (res.hitCycle) {
+        hitCycle = true;
+      }
+      return false;
+    };
+
+    if (isRecord(node.properties)) {
+      for (const [propName, propSchema] of Object.entries(node.properties)) {
+        if (isEtagFieldName(propName) || check(propSchema, from)) {
+          setNodeCacheEntry(memo, node, cacheKey, true);
+          return { found: true, hitCycle: false };
+        }
+      }
+    }
+
+    if (typeof node.$ref === "string") {
+      const resolved = safeResolveSchema(ctx.resolve, node, from);
+      if (resolved) {
+        for (const hop of getRefIntermediateHops(node, resolved, { reverse: false })) {
+          if (check(hop.node, hop.location?.source?.absoluteRef ?? from)) {
+            setNodeCacheEntry(memo, node, cacheKey, true);
+            return { found: true, hitCycle: false };
+          }
+        }
+        if (check(resolved.node, resolved.location?.source?.absoluteRef ?? from)) {
+          setNodeCacheEntry(memo, node, cacheKey, true);
+          return { found: true, hitCycle: false };
+        }
+      }
+    }
+
+    let foundInContainer = false;
+    forEachContainerSubschema(node, undefined, (sub) => {
+      if (!foundInContainer && check(sub, from)) {
+        foundInContainer = true;
+      }
+    });
+    if (foundInContainer) {
+      setNodeCacheEntry(memo, node, cacheKey, true);
+      return { found: true, hitCycle: false };
+    }
+
+    for (const key of COMBINATOR_KEYS) {
+      const branches = node[key];
+      if (Array.isArray(branches)) {
+        for (const branch of branches) {
+          if (check(branch, from)) {
+            setNodeCacheEntry(memo, node, cacheKey, true);
+            return { found: true, hitCycle: false };
+          }
+        }
+      }
+    }
+
+    if (!hitCycle) {
+      setNodeCacheEntry(memo, node, cacheKey, false);
+    }
+    return { found: false, hitCycle };
+  };
+
+  return (schema, from) => visit(schema, from, new Set()).found;
+}
+
+function buildEtagVariantOptions(
+  fragments: readonly SchemaFragment[],
+  env: EtagWalkEnv,
+): FlattenedVariantOptions {
+  const relevantPropNames = new Set<string>();
+  let hasRelevantAdditionalProps = false;
+  const seen = new Set<unknown>();
+
+  const collectRelevantNames = (node: unknown, from: string | undefined): void => {
+    if (!isRecord(node) || seen.has(node)) {
+      return;
+    }
+    seen.add(node);
+
+    if (isRecord(node.properties)) {
+      for (const [propName, propSchema] of Object.entries(node.properties)) {
+        if (isEtagFieldName(propName) || env.hasReachableEtag(propSchema, from)) {
+          relevantPropNames.add(propName);
+        }
+      }
+    }
+
+    if (
+      !hasRelevantAdditionalProps &&
+      isRecord(node.additionalProperties) &&
+      env.hasReachableEtag(node.additionalProperties, from)
+    ) {
+      hasRelevantAdditionalProps = true;
+    }
+
+    if (typeof node.$ref === "string") {
+      const resolved = safeResolveSchema(env.ctx.resolve, node, from);
+      if (resolved) {
+        for (const hop of getRefIntermediateHops(node, resolved, { reverse: false })) {
+          collectRelevantNames(hop.node, hop.location?.source?.absoluteRef ?? from);
+        }
+        collectRelevantNames(resolved.node, resolved.location?.source?.absoluteRef ?? from);
+      }
+    }
+
+    for (const key of COMBINATOR_KEYS) {
+      const branches = node[key];
+      if (Array.isArray(branches)) {
+        for (const branch of branches) {
+          collectRelevantNames(branch, from);
+        }
+      }
+    }
+  };
+
+  for (const frag of fragments) {
+    collectRelevantNames(frag.node, frag.from);
+  }
+
+  return {
+    variantSignature: (variant) => {
+      const types = formatAllowedTypes(variant.typeConstraint.allowed, ",");
+      const propEntries = [...variant.properties.entries()]
+        .filter(([name]) => relevantPropNames.has(name))
+        .map(([name, prop]) => [name, prop.fragments.map(fragmentId).sort()] as const)
+        .sort(([a], [b]) => a.localeCompare(b));
+      const addPropIds = hasRelevantAdditionalProps
+        ? variant.additionalPropertiesSchemas.map(fragmentId).sort()
+        : [];
+      return JSON.stringify([types, propEntries, addPropIds]);
+    },
+  };
 }
 
 function buildIgnoreTarget(context: SchemaContext, schemaOverride?: string): IgnoreMatchTarget {
@@ -189,15 +389,17 @@ function forEachContainerSubschema(
   node: UnknownRecord,
   nodeLoc: RedoclyLocation | undefined,
   visit: (subSchema: unknown, subLocation: RedoclyLocation | undefined) => void,
+  options?: { readonly skipConjunctiveContainers?: boolean },
 ): void {
-  if (isRecord(node.additionalProperties)) {
+  const skipConjunctive = options?.skipConjunctiveContainers === true;
+  if (!skipConjunctive && isRecord(node.additionalProperties)) {
     visit(node.additionalProperties, nodeLoc?.child(["additionalProperties"]));
   }
   if (Array.isArray(node.items)) {
     for (const [index, item] of node.items.entries()) {
       visit(item, nodeLoc?.child(["items", index]));
     }
-  } else if (isRecord(node.items)) {
+  } else if (!skipConjunctive && isRecord(node.items)) {
     visit(node.items, nodeLoc?.child(["items"]));
   }
   if (Array.isArray(node.prefixItems)) {
@@ -206,6 +408,9 @@ function forEachContainerSubschema(
     }
   }
   for (const key of SINGLE_SUBSCHEMA_KEYS) {
+    if (skipConjunctive && key === "unevaluatedProperties") {
+      continue;
+    }
     if (isRecord(node[key])) {
       visit(node[key], nodeLoc?.child([key]));
     }
@@ -302,15 +507,21 @@ function collectResponseSchemasFromRaw(
 }
 
 function collectOperationSchemaRoots(
+  pathEntry: ResolvedPathItem,
   pathItem: UnknownRecord,
-  pathParamsLocation: RedoclyLocation,
+  method: string,
   operation: UnknownRecord,
-  operationLocation: RedoclyLocation,
   ctx: RedoclyUserContext,
   includeResponses: boolean,
 ): SchemaRootEntry[] {
   const roots: SchemaRootEntry[] = [];
-  collectRawParameterSchemas(pathItem.parameters, pathParamsLocation, ctx, roots);
+  const operationLocation = pathEntry.operationLocation(method);
+  collectRawParameterSchemas(
+    pathItem.parameters,
+    pathEntry.fieldLocation("parameters"),
+    ctx,
+    roots,
+  );
   collectRawParameterSchemas(
     operation.parameters,
     operationLocation.child(["parameters"]),
@@ -337,7 +548,32 @@ function collectOperationSchemaRoots(
   return roots;
 }
 
-function collectReachableSchemaNames(
+function forEachPathOperation(
+  root: UnknownRecord,
+  ctx: RedoclyUserContext,
+  skipSyntheticInternal: boolean,
+  visit: (
+    pathEntry: ResolvedPathItem,
+    pathItem: UnknownRecord,
+    method: string,
+    operation: UnknownRecord,
+  ) => void,
+): void {
+  for (const pathEntry of iterateRootPathItems(root, ctx, { skipSyntheticInternal })) {
+    const { pathItem } = pathEntry;
+    if (!pathItem) {
+      continue;
+    }
+    for (const method of HTTP_METHODS) {
+      const operation = pathItem[method];
+      if (isRecord(operation)) {
+        visit(pathEntry, pathItem, method, operation);
+      }
+    }
+  }
+}
+
+function collectReachableSchemaKeys(
   schema: unknown,
   ctx: RedoclyUserContext,
   from: string | undefined,
@@ -351,19 +587,17 @@ function collectReachableSchemaNames(
 
   if (typeof schema.$ref === "string") {
     const resolved = safeResolveSchema(ctx.resolve, schema, from);
-    const compName = extractComponentSchemaName(resolved?.location?.pointer ?? schema.$ref, {
-      decodeUri: true,
-    });
-    if (compName) {
-      out.add(compName);
-    }
     if (resolved) {
+      const targetKey = componentSchemaRootKey(resolved.location);
+      if (targetKey) {
+        out.add(targetKey);
+      }
       for (const hop of getRefIntermediateHops(schema, resolved, { reverse: false })) {
-        const hopName = extractComponentSchemaName(hop.location?.pointer, { decodeUri: true });
-        if (hopName) {
-          out.add(hopName);
+        const hopKey = componentSchemaRootKey(hop.location);
+        if (hopKey) {
+          out.add(hopKey);
         }
-        collectReachableSchemaNames(
+        collectReachableSchemaKeys(
           hop.node,
           ctx,
           hop.location?.source?.absoluteRef ?? from,
@@ -371,7 +605,7 @@ function collectReachableSchemaNames(
           seen,
         );
       }
-      collectReachableSchemaNames(
+      collectReachableSchemaKeys(
         resolved.node,
         ctx,
         resolved.location?.source?.absoluteRef ?? from,
@@ -383,17 +617,17 @@ function collectReachableSchemaNames(
 
   if (isRecord(schema.properties)) {
     for (const sub of Object.values(schema.properties)) {
-      collectReachableSchemaNames(sub, ctx, from, out, seen);
+      collectReachableSchemaKeys(sub, ctx, from, out, seen);
     }
   }
   forEachContainerSubschema(schema, undefined, (sub) => {
-    collectReachableSchemaNames(sub, ctx, from, out, seen);
+    collectReachableSchemaKeys(sub, ctx, from, out, seen);
   });
   for (const key of COMBINATOR_KEYS) {
     const list = schema[key];
     if (Array.isArray(list)) {
       for (const sub of list) {
-        collectReachableSchemaNames(sub, ctx, from, out, seen);
+        collectReachableSchemaKeys(sub, ctx, from, out, seen);
       }
     }
   }
@@ -414,85 +648,54 @@ function buildComponentSchemaVisibility(
   const documentedSeen = new Set<unknown>();
   const ignoredSeen = new Set<unknown>();
 
-  for (const pathEntry of iterateRootPathItems(root, ctx, { skipSyntheticInternal: false })) {
-    const { pathItem, pathTemplate } = pathEntry;
-    if (!pathItem) {
-      continue;
-    }
-    const pathParamsLoc = pathEntry.fieldLocation("parameters");
-    for (const method of HTTP_METHODS) {
-      const operation = pathItem[method];
-      if (!isRecord(operation)) {
-        continue;
-      }
-      const opLoc = pathEntry.operationLocation(method);
-      const allRoots = collectOperationSchemaRoots(
-        pathItem,
-        pathParamsLoc,
-        operation,
-        opLoc,
+  const recordRoots = (
+    roots: readonly SchemaRootEntry[],
+    target: Set<string>,
+    seen: Set<unknown>,
+  ): void => {
+    for (const entry of roots) {
+      collectReachableSchemaKeys(
+        entry.schema,
         ctx,
-        true,
+        entry.location.source?.absoluteRef,
+        target,
+        seen,
       );
-      if (isUndocumentedOperation(operation)) {
-        for (const entry of allRoots) {
-          collectReachableSchemaNames(
-            entry.schema,
-            ctx,
-            entry.location.source?.absoluteRef,
-            syntheticSchemas,
-            syntheticSeen,
-          );
-        }
-        continue;
-      }
-
-      for (const entry of allRoots) {
-        collectReachableSchemaNames(
-          entry.schema,
-          ctx,
-          entry.location.source?.absoluteRef,
-          documentedSchemas,
-          documentedSeen,
-        );
-      }
-
-      if (ignoreMatcher.isIgnored({ path: pathTemplate, method })) {
-        const scopedRoots = includeResponsesForIgnores
-          ? allRoots
-          : collectOperationSchemaRoots(pathItem, pathParamsLoc, operation, opLoc, ctx, false);
-        for (const entry of scopedRoots) {
-          collectReachableSchemaNames(
-            entry.schema,
-            ctx,
-            entry.location.source?.absoluteRef,
-            ignoredOpSchemas,
-            ignoredSeen,
-          );
-        }
-      }
     }
-  }
+  };
+
+  forEachPathOperation(root, ctx, false, (pathEntry, pathItem, method, operation) => {
+    const allRoots = collectOperationSchemaRoots(pathEntry, pathItem, method, operation, ctx, true);
+    if (isUndocumentedOperation(operation)) {
+      recordRoots(allRoots, syntheticSchemas, syntheticSeen);
+      return;
+    }
+    recordRoots(allRoots, documentedSchemas, documentedSeen);
+    if (ignoreMatcher.isIgnored({ path: pathEntry.pathTemplate, method })) {
+      const scopedRoots = includeResponsesForIgnores
+        ? allRoots
+        : collectOperationSchemaRoots(pathEntry, pathItem, method, operation, ctx, false);
+      recordRoots(scopedRoots, ignoredOpSchemas, ignoredSeen);
+    }
+  });
 
   return { syntheticSchemas, documentedSchemas, ignoredOpSchemas, visitedActiveSchemas };
 }
 
 function shouldSkipComponentSchema(
   schemaName: string,
+  schemaKey: string,
   ignoreMatcher: RuleIgnoreMatcher,
   visibility: ComponentSchemaVisibility,
 ): boolean {
   if (ignoreMatcher.isIgnored({ schema: schemaName })) {
     return true;
   }
-  if (
-    visibility.syntheticSchemas.has(schemaName) &&
-    !visibility.documentedSchemas.has(schemaName)
-  ) {
+  if (visibility.syntheticSchemas.has(schemaKey) && !visibility.documentedSchemas.has(schemaKey)) {
     return true;
   }
   return (
-    visibility.ignoredOpSchemas.has(schemaName) && !visibility.visitedActiveSchemas.has(schemaName)
+    visibility.ignoredOpSchemas.has(schemaKey) && !visibility.visitedActiveSchemas.has(schemaKey)
   );
 }
 
@@ -509,34 +712,26 @@ function iterateDocumentSchemaRoots(
 ): void {
   const visibility = buildComponentSchemaVisibility(root, ctx, ignoreMatcher, includeResponses);
 
-  for (const pathEntry of iterateRootPathItems(root, ctx)) {
-    const { pathItem, pathTemplate } = pathEntry;
-    if (!pathItem) {
-      continue;
+  forEachPathOperation(root, ctx, true, (pathEntry, pathItem, method, operation) => {
+    if (
+      isUndocumentedOperation(operation) ||
+      ignoreMatcher.isIgnored({ path: pathEntry.pathTemplate, method })
+    ) {
+      return;
     }
-    const pathParamsLoc = pathEntry.fieldLocation("parameters");
-    for (const method of HTTP_METHODS) {
-      const operation = pathItem[method];
-      if (!isRecord(operation) || isUndocumentedOperation(operation)) {
-        continue;
-      }
-      if (ignoreMatcher.isIgnored({ path: pathTemplate, method })) {
-        continue;
-      }
-      const context: SchemaContext = { path: pathTemplate, method };
-      const roots = collectOperationSchemaRoots(
-        pathItem,
-        pathParamsLoc,
-        operation,
-        pathEntry.operationLocation(method),
-        ctx,
-        includeResponses,
-      );
-      for (const entry of roots) {
-        visitRoot(entry, context, visibility);
-      }
+    const context: SchemaContext = { path: pathEntry.pathTemplate, method };
+    const roots = collectOperationSchemaRoots(
+      pathEntry,
+      pathItem,
+      method,
+      operation,
+      ctx,
+      includeResponses,
+    );
+    for (const entry of roots) {
+      visitRoot(entry, context, visibility);
     }
-  }
+  });
 
   const componentSchemas =
     isRecord(root.components) && isRecord(root.components.schemas) ? root.components.schemas : null;
@@ -545,15 +740,75 @@ function iterateDocumentSchemaRoots(
   }
   const schemasBaseLoc = ctx.location.child(["components", "schemas"]);
   for (const [schemaName, schemaNode] of Object.entries(componentSchemas)) {
-    if (shouldSkipComponentSchema(schemaName, ignoreMatcher, visibility)) {
+    const schemaLoc = schemasBaseLoc.child([schemaName]);
+    const schemaKey = componentSchemaRootKey(schemaLoc) ?? locationKey(schemaLoc);
+    if (shouldSkipComponentSchema(schemaName, schemaKey, ignoreMatcher, visibility)) {
       continue;
     }
-    visitRoot(
-      { schema: schemaNode, location: schemasBaseLoc.child([schemaName]) },
-      { schema: schemaName },
-      visibility,
+    visitRoot({ schema: schemaNode, location: schemaLoc }, { schema: schemaName }, visibility);
+  }
+}
+
+function visitUnignoredRefTargets(
+  node: UnknownRecord,
+  nodeLoc: RedoclyLocation,
+  nodeFrom: string | undefined,
+  nodeContext: SchemaContext,
+  env: BaseWalkEnv,
+  onTarget: (
+    targetNode: unknown,
+    targetLoc: RedoclyLocation,
+    targetFrom: string | undefined,
+    targetContext: SchemaContext,
+  ) => void,
+): void {
+  if (typeof node.$ref !== "string") {
+    return;
+  }
+  const resolved = safeResolveSchema(env.ctx.resolve, node, nodeFrom);
+  const compName = extractComponentSchemaName(resolved?.location?.pointer ?? node.$ref, {
+    decodeUri: true,
+  });
+  const compKey = componentSchemaRootKey(resolved?.location);
+  if (compName && env.ignoreMatcher.isIgnored(buildIgnoreTarget(nodeContext, compName))) {
+    if (compKey) {
+      env.visibility.ignoredOpSchemas.add(compKey);
+    }
+    return;
+  }
+  if (!resolved) {
+    return;
+  }
+  for (const hop of getRefIntermediateHops(node, resolved, { reverse: false })) {
+    const hopName = extractComponentSchemaName(hop.location?.pointer, { decodeUri: true });
+    const hopKey = componentSchemaRootKey(hop.location);
+    if (hopName && env.ignoreMatcher.isIgnored(buildIgnoreTarget(nodeContext, hopName))) {
+      if (hopKey) {
+        env.visibility.ignoredOpSchemas.add(hopKey);
+      }
+      continue;
+    }
+    if (hopKey) {
+      env.visibility.visitedActiveSchemas.add(hopKey);
+    }
+    const hopContext: SchemaContext = hopName ? { ...nodeContext, schema: hopName } : nodeContext;
+    onTarget(
+      hop.node,
+      hop.location ?? nodeLoc,
+      hop.location?.source?.absoluteRef ?? nodeFrom,
+      hopContext,
     );
   }
+  if (compKey) {
+    env.visibility.visitedActiveSchemas.add(compKey);
+  }
+  const nextContext: SchemaContext = compName ? { ...nodeContext, schema: compName } : nodeContext;
+  onTarget(
+    resolved.node,
+    resolved.location ?? nodeLoc,
+    resolved.location?.source?.absoluteRef ?? nodeFrom,
+    nextContext,
+  );
 }
 
 function walkSchemaPropertyNames(
@@ -572,51 +827,16 @@ function walkSchemaPropertyNames(
   }
   env.visited.add(visitKey);
 
-  if (typeof schema.$ref === "string") {
-    const resolved = safeResolveSchema(env.ctx.resolve, schema, from);
-    const compName = extractComponentSchemaName(resolved?.location?.pointer ?? schema.$ref, {
-      decodeUri: true,
-    });
-    if (compName) {
-      if (env.ignoreMatcher.isIgnored(buildIgnoreTarget(context, compName))) {
-        env.visibility.ignoredOpSchemas.add(compName);
-      } else {
-        env.visibility.visitedActiveSchemas.add(compName);
-        if (resolved) {
-          for (const hop of getRefIntermediateHops(schema, resolved, { reverse: false })) {
-            const hopName = extractComponentSchemaName(hop.location?.pointer, { decodeUri: true });
-            if (hopName && env.ignoreMatcher.isIgnored(buildIgnoreTarget(context, hopName))) {
-              env.visibility.ignoredOpSchemas.add(hopName);
-              continue;
-            }
-            const hopContext: SchemaContext = hopName ? { ...context, schema: hopName } : context;
-            walkSchemaPropertyNames(
-              hop.node,
-              hop.location ?? location,
-              hop.location?.source?.absoluteRef ?? from,
-              hopContext,
-              env,
-            );
-          }
-          walkSchemaPropertyNames(
-            resolved.node,
-            resolved.location ?? location,
-            resolved.location?.source?.absoluteRef ?? from,
-            { ...context, schema: compName },
-            env,
-          );
-        }
-      }
-    } else if (resolved) {
-      walkSchemaPropertyNames(
-        resolved.node,
-        resolved.location ?? location,
-        resolved.location?.source?.absoluteRef ?? from,
-        context,
-        env,
-      );
-    }
-  }
+  visitUnignoredRefTargets(
+    schema,
+    location,
+    from,
+    context,
+    env,
+    (targetNode, targetLoc, targetFrom, targetContext) => {
+      walkSchemaPropertyNames(targetNode, targetLoc, targetFrom, targetContext, env);
+    },
+  );
 
   if (isRecord(schema.properties)) {
     for (const [propName, propSchema] of Object.entries(schema.properties)) {
@@ -761,26 +981,18 @@ function responseHasProblemCode(
   expectedCode: string,
   ctx: RedoclyUserContext,
 ): boolean {
-  const content = response.response.content;
-  if (!isRecord(content)) {
-    return false;
-  }
-  for (const [mediaType, media] of Object.entries(content)) {
-    if (!isRecord(media) || !PROBLEM_MEDIA_TYPE_RE.test(mediaType)) {
-      continue;
-    }
-    const branches = flattenObjectBranches(
-      media.schema,
-      ctx,
-      response.location.source?.absoluteRef,
-    );
-    for (const branch of branches) {
-      if (extractBranchProblemCodes(branch, ctx).includes(expectedCode)) {
-        return true;
-      }
-    }
-  }
-  return false;
+  const problemSchemas = extractResponseJsonSchemas(
+    response.response,
+    response.location,
+    ctx.resolve,
+    response.status,
+    { mediaTypes: PROBLEM_MEDIA_TYPE_RE },
+  );
+  return problemSchemas.some((entry) =>
+    flattenObjectBranches(entry.schema, ctx, entry.schemaLocation.source?.absoluteRef).some(
+      (branch) => extractBranchProblemCodes(branch, ctx).includes(expectedCode),
+    ),
+  );
 }
 
 function responseHasJsonContent(response: ResponseEntry): boolean {
@@ -927,6 +1139,411 @@ const ads0014ConditionalRequestContract: RedoclyOas3Rule = createRootRule(
   },
 );
 
+function pureUnionKeyword(node: UnknownRecord): "oneOf" | "anyOf" | undefined {
+  const hasOneOf = Array.isArray(node.oneOf) && node.oneOf.length > 0;
+  const hasAnyOf = Array.isArray(node.anyOf) && node.anyOf.length > 0;
+  if (
+    hasOneOf === hasAnyOf ||
+    typeof node.$ref === "string" ||
+    Array.isArray(node.allOf) ||
+    isRecord(node.properties) ||
+    isRecord(node.additionalProperties) ||
+    isRecord(node.items) ||
+    isRecord(node.unevaluatedProperties)
+  ) {
+    return undefined;
+  }
+  return hasOneOf ? "oneOf" : "anyOf";
+}
+
+function dedupeFragments(fragments: readonly SchemaFragment[]): SchemaFragment[] {
+  const seen = new Set<string>();
+  const out: SchemaFragment[] = [];
+  for (const frag of fragments) {
+    if (!isRecord(frag.node)) {
+      continue;
+    }
+    const id = fragmentId(frag);
+    if (!seen.has(id)) {
+      seen.add(id);
+      out.push(frag);
+    }
+  }
+  return out;
+}
+
+function combineFragmentBranchLists(
+  base: readonly (readonly SchemaFragment[])[],
+  incoming: readonly (readonly SchemaFragment[])[],
+): { readonly branches: (readonly SchemaFragment[])[]; readonly truncated: boolean } {
+  if (incoming.every((list) => list.length === 0)) {
+    return { branches: [...base], truncated: false };
+  }
+  const seen = new Set<string>();
+  const out: (readonly SchemaFragment[])[] = [];
+  let truncated = false;
+  for (const left of base) {
+    for (const right of incoming) {
+      const merged = dedupeFragments([...left, ...right]);
+      const key = merged.map(fragmentId).sort().join("&");
+      if (seen.has(key)) {
+        continue;
+      }
+      if (out.length >= MAX_OBJECT_VARIANTS) {
+        truncated = true;
+        continue;
+      }
+      seen.add(key);
+      out.push(merged);
+    }
+  }
+  return { branches: out, truncated };
+}
+
+interface ConjunctiveContainerBranches {
+  readonly items: readonly (readonly SchemaFragment[])[];
+  readonly unevaluatedProperties: readonly (readonly SchemaFragment[])[];
+  readonly truncated: boolean;
+}
+
+interface QueuedUnion {
+  readonly unionKey: "oneOf" | "anyOf";
+  readonly branches: readonly unknown[];
+  readonly location: RedoclyLocation;
+  readonly from: string | undefined;
+  readonly context: SchemaContext;
+}
+
+function collectConjunctiveContainerBranches(
+  roots: readonly SchemaFragment[],
+  fallbackLoc: RedoclyLocation,
+  context: SchemaContext,
+  env: EtagWalkEnv,
+  seen: ReadonlySet<unknown>,
+): ConjunctiveContainerBranches {
+  const spineSeen = new Set<unknown>(seen);
+  const directItems: SchemaFragment[] = [];
+  const directUnevaluated: SchemaFragment[] = [];
+  const unions: QueuedUnion[] = [];
+
+  const walkSpine = (
+    node: unknown,
+    nodeLoc: RedoclyLocation,
+    nodeFrom: string | undefined,
+    nodeContext: SchemaContext,
+  ): void => {
+    if (!isRecord(node) || spineSeen.has(node)) {
+      return;
+    }
+    spineSeen.add(node);
+
+    visitUnignoredRefTargets(
+      node,
+      nodeLoc,
+      nodeFrom,
+      nodeContext,
+      env,
+      (targetNode, targetLoc, targetFrom, targetContext) => {
+        walkSpine(targetNode, targetLoc, targetFrom, targetContext);
+      },
+    );
+
+    if (isRecord(node.items)) {
+      directItems.push({
+        node: node.items,
+        location: nodeLoc.child(["items"]),
+        ...(nodeFrom !== undefined ? { from: nodeFrom } : {}),
+      });
+    }
+    if (isRecord(node.unevaluatedProperties)) {
+      directUnevaluated.push({
+        node: node.unevaluatedProperties,
+        location: nodeLoc.child(["unevaluatedProperties"]),
+        ...(nodeFrom !== undefined ? { from: nodeFrom } : {}),
+      });
+    }
+
+    forEachContainerSubschema(
+      node,
+      nodeLoc,
+      (sub, subLoc) => {
+        const targetLoc = subLoc ?? nodeLoc;
+        inspectFragmentsForEtag(
+          [
+            {
+              node: sub,
+              location: targetLoc,
+              ...(nodeFrom !== undefined ? { from: nodeFrom } : {}),
+            },
+          ],
+          targetLoc,
+          nodeContext,
+          env,
+        );
+      },
+      { skipConjunctiveContainers: true },
+    );
+
+    if (Array.isArray(node.allOf)) {
+      for (const [index, branch] of node.allOf.entries()) {
+        walkSpine(branch, nodeLoc.child(["allOf", index]), nodeFrom, nodeContext);
+      }
+    }
+
+    for (const unionKey of ["oneOf", "anyOf"] as const) {
+      const branches = node[unionKey];
+      if (Array.isArray(branches) && branches.length > 0) {
+        unions.push({
+          unionKey,
+          branches,
+          location: nodeLoc,
+          from: nodeFrom,
+          context: nodeContext,
+        });
+      }
+    }
+  };
+
+  for (const rootFrag of roots) {
+    walkSpine(rootFrag.node, rootFrag.location ?? fallbackLoc, rootFrag.from, context);
+  }
+
+  let itemBranches: readonly (readonly SchemaFragment[])[] = [dedupeFragments(directItems)];
+  let unevaluatedBranches: readonly (readonly SchemaFragment[])[] = [
+    dedupeFragments(directUnevaluated),
+  ];
+  let truncated = false;
+
+  for (const union of unions) {
+    const unionItems: (readonly SchemaFragment[])[] = [];
+    const unionUnevaluated: (readonly SchemaFragment[])[] = [];
+    for (const [index, branch] of union.branches.entries()) {
+      const branchLoc = union.location.child([union.unionKey, index]);
+      const branchRes = collectConjunctiveContainerBranches(
+        [
+          {
+            node: branch,
+            location: branchLoc,
+            ...(union.from !== undefined ? { from: union.from } : {}),
+          },
+        ],
+        branchLoc,
+        union.context,
+        env,
+        spineSeen,
+      );
+      if (branchRes.truncated) {
+        truncated = true;
+      }
+      unionItems.push(...branchRes.items);
+      unionUnevaluated.push(...branchRes.unevaluatedProperties);
+    }
+    const mergedItems = combineFragmentBranchLists(itemBranches, unionItems);
+    itemBranches = mergedItems.branches;
+    if (mergedItems.truncated) {
+      truncated = true;
+    }
+    const mergedUnevaluated = combineFragmentBranchLists(unevaluatedBranches, unionUnevaluated);
+    unevaluatedBranches = mergedUnevaluated.branches;
+    if (mergedUnevaluated.truncated) {
+      truncated = true;
+    }
+  }
+
+  return { items: itemBranches, unevaluatedProperties: unevaluatedBranches, truncated };
+}
+
+function inspectFragmentsForEtag(
+  fragments: readonly SchemaFragment[],
+  fallbackLoc: RedoclyLocation,
+  context: SchemaContext,
+  env: EtagWalkEnv,
+): void {
+  const uniqueFragments = dedupeFragments(fragments);
+  if (uniqueFragments.length === 0) {
+    return;
+  }
+  if (!uniqueFragments.some((frag) => env.hasReachableEtag(frag.node, frag.from))) {
+    return;
+  }
+
+  const visitKey = `${uniqueFragments.map(fragmentId).sort().join("&")}::${contextKey(context, env.ignoreMatcher)}`;
+  if (env.visited.has(visitKey)) {
+    return;
+  }
+  env.visited.add(visitKey);
+
+  if (uniqueFragments.length === 1) {
+    const only = uniqueFragments[0];
+    if (!only || !isRecord(only.node)) {
+      return;
+    }
+    const schema = only.node;
+    const loc = only.location ?? fallbackLoc;
+    const from = only.from;
+
+    if (typeof schema.$ref === "string") {
+      const resolved = safeResolveSchema(env.ctx.resolve, schema, from);
+      const compName = extractComponentSchemaName(resolved?.location?.pointer ?? schema.$ref, {
+        decodeUri: true,
+      });
+      const compKey = componentSchemaRootKey(resolved?.location);
+      if (resolved) {
+        for (const hop of getRefIntermediateHops(schema, resolved, { reverse: false })) {
+          const hopName = extractComponentSchemaName(hop.location?.pointer, { decodeUri: true });
+          const hopKey = componentSchemaRootKey(hop.location);
+          if (hopKey) {
+            if (hopName && env.ignoreMatcher.isIgnored(buildIgnoreTarget(context, hopName))) {
+              env.visibility.ignoredOpSchemas.add(hopKey);
+            } else {
+              env.visibility.visitedActiveSchemas.add(hopKey);
+            }
+          }
+        }
+      }
+      if (compName) {
+        if (env.ignoreMatcher.isIgnored(buildIgnoreTarget(context, compName))) {
+          if (compKey) {
+            env.visibility.ignoredOpSchemas.add(compKey);
+          }
+          if (Object.keys(schema).length === 1) {
+            return;
+          }
+        } else if (compKey) {
+          env.visibility.visitedActiveSchemas.add(compKey);
+        }
+      }
+    }
+
+    const unionKey = pureUnionKeyword(schema);
+    if (unionKey) {
+      const branches = schema[unionKey] as readonly unknown[];
+      for (const [index, branch] of branches.entries()) {
+        const branchLoc = loc.child([unionKey, index]);
+        inspectFragmentsForEtag(
+          [{ node: branch, location: branchLoc, ...(from !== undefined ? { from } : {}) }],
+          branchLoc,
+          context,
+          env,
+        );
+      }
+      forEachContainerSubschema(schema, loc, (sub, subLoc) => {
+        const targetLoc = subLoc ?? loc;
+        inspectFragmentsForEtag(
+          [{ node: sub, location: targetLoc, ...(from !== undefined ? { from } : {}) }],
+          targetLoc,
+          context,
+          env,
+        );
+      });
+      return;
+    }
+  }
+
+  const variantOptions = buildEtagVariantOptions(uniqueFragments, env);
+  let variants: readonly FlattenedObjectVariant[] = [];
+  let initialized = false;
+  let truncated = false;
+  for (const frag of uniqueFragments) {
+    const res = collectFlattenedObjectVariants(
+      frag.node,
+      env.ctx.resolve,
+      frag.location,
+      variantOptions,
+      frag.from,
+    );
+    if (res.truncated) {
+      truncated = true;
+    }
+    if (res.variants.length === 0) {
+      variants = [];
+      initialized = true;
+      break;
+    }
+    if (!initialized) {
+      variants = res.variants;
+      initialized = true;
+    } else {
+      const combined = combineFlattenedVariantSets(
+        variants,
+        res.variants,
+        env.ctx.resolve,
+        variantOptions,
+      );
+      variants = combined.variants;
+      if (combined.truncated) {
+        truncated = true;
+      }
+      if (variants.length === 0) {
+        break;
+      }
+    }
+  }
+  if (truncated) {
+    env.onTruncated(uniqueFragments[0]?.location ?? fallbackLoc);
+  }
+
+  for (const variant of variants) {
+    for (const [propName, prop] of variant.properties.entries()) {
+      const unignoredFragments: SchemaFragment[] = [];
+      for (const frag of prop.fragments) {
+        const fragSchemaName =
+          extractPointerContext(frag.location?.pointer).schema ?? context.schema;
+        const fragRootKey = componentSchemaRootKey(frag.location);
+        if (env.ignoreMatcher.isIgnored(buildIgnoreTarget(context, fragSchemaName))) {
+          if (fragRootKey) {
+            env.visibility.ignoredOpSchemas.add(fragRootKey);
+          }
+        } else {
+          if (fragRootKey) {
+            env.visibility.visitedActiveSchemas.add(fragRootKey);
+          }
+          unignoredFragments.push(frag);
+        }
+      }
+      if (unignoredFragments.length === 0) {
+        continue;
+      }
+      const primaryPropLoc = unignoredFragments[0]?.location ?? prop.location;
+      const reportLoc = primaryPropLoc ? primaryPropLoc.key() : fallbackLoc;
+      if (isEtagFieldName(propName)) {
+        env.onEtagProperty(propName, prop, reportLoc);
+      }
+      inspectFragmentsForEtag(prop.fragments, primaryPropLoc ?? fallbackLoc, context, env);
+    }
+
+    if (variant.additionalPropertiesSchemas.length > 0) {
+      inspectFragmentsForEtag(
+        variant.additionalPropertiesSchemas,
+        variant.additionalPropertiesSchemas[0]?.location ?? fallbackLoc,
+        context,
+        env,
+      );
+    }
+  }
+
+  const containerBranches = collectConjunctiveContainerBranches(
+    uniqueFragments,
+    fallbackLoc,
+    context,
+    env,
+    new Set(),
+  );
+  if (containerBranches.truncated) {
+    env.onTruncated(uniqueFragments[0]?.location ?? fallbackLoc);
+  }
+  for (const itemFrags of containerBranches.items) {
+    if (itemFrags.length > 0) {
+      inspectFragmentsForEtag(itemFrags, itemFrags[0]?.location ?? fallbackLoc, context, env);
+    }
+  }
+  for (const unevalFrags of containerBranches.unevaluatedProperties) {
+    if (unevalFrags.length > 0) {
+      inspectFragmentsForEtag(unevalFrags, unevalFrags[0]?.location ?? fallbackLoc, context, env);
+    }
+  }
+}
+
 function inspectSchemaForEtag(
   schema: unknown,
   location: RedoclyLocation,
@@ -934,135 +1551,28 @@ function inspectSchemaForEtag(
   context: SchemaContext,
   env: EtagWalkEnv,
 ): void {
-  if (!isRecord(schema)) {
-    return;
-  }
-  const visitKey = `${locationKey(location)}::${contextKey(context, env.ignoreMatcher)}`;
-  if (env.visited.has(visitKey)) {
-    return;
-  }
-  env.visited.add(visitKey);
-
-  if (typeof schema.$ref === "string") {
-    const resolved = safeResolveSchema(env.ctx.resolve, schema, from);
-    const compName = extractComponentSchemaName(resolved?.location?.pointer ?? schema.$ref, {
-      decodeUri: true,
-    });
-    if (compName) {
-      if (env.ignoreMatcher.isIgnored(buildIgnoreTarget(context, compName))) {
-        env.visibility.ignoredOpSchemas.add(compName);
-        if (Object.keys(schema).length === 1) {
-          return;
-        }
-      } else {
-        env.visibility.visitedActiveSchemas.add(compName);
-      }
-    }
-  }
-
-  const { variants } = collectFlattenedObjectVariants(
-    schema,
-    env.ctx.resolve,
+  inspectFragmentsForEtag(
+    [{ node: schema, location, ...(from !== undefined ? { from } : {}) }],
     location,
-    undefined,
-    from,
+    context,
+    env,
   );
-  for (const variant of variants) {
-    for (const schemaName of variant.schemaNames) {
-      if (env.ignoreMatcher.isIgnored(buildIgnoreTarget(context, schemaName))) {
-        env.visibility.ignoredOpSchemas.add(schemaName);
-      } else {
-        env.visibility.visitedActiveSchemas.add(schemaName);
-      }
-    }
-
-    for (const [propName, prop] of variant.properties.entries()) {
-      const propSchemaName = extractPointerContext(prop.location?.pointer).schema ?? context.schema;
-      if (env.ignoreMatcher.isIgnored(buildIgnoreTarget(context, propSchemaName))) {
-        if (propSchemaName) {
-          env.visibility.ignoredOpSchemas.add(propSchemaName);
-        }
-        continue;
-      }
-      if (isEtagFieldName(propName)) {
-        env.onEtagProperty(propName, prop, location);
-      }
-      for (const frag of prop.fragments) {
-        inspectSchemaForEtag(frag.node, frag.location ?? location, frag.from ?? from, context, env);
-      }
-    }
-
-    for (const frag of variant.additionalPropertiesSchemas) {
-      inspectSchemaForEtag(frag.node, frag.location ?? location, frag.from ?? from, context, env);
-    }
-  }
-
-  const seenContainers = new Set<unknown>();
-  const descendContainers = (
-    node: unknown,
-    nodeLoc: RedoclyLocation,
-    nodeFrom: string | undefined,
-    nodeContext: SchemaContext,
-  ): void => {
-    if (!isRecord(node) || seenContainers.has(node)) {
-      return;
-    }
-    seenContainers.add(node);
-
-    if (typeof node.$ref === "string") {
-      const resolved = safeResolveSchema(env.ctx.resolve, node, nodeFrom);
-      const compName = extractComponentSchemaName(resolved?.location?.pointer ?? node.$ref, {
-        decodeUri: true,
-      });
-      if (compName && env.ignoreMatcher.isIgnored(buildIgnoreTarget(nodeContext, compName))) {
-        env.visibility.ignoredOpSchemas.add(compName);
-      } else if (resolved) {
-        const nextContext: SchemaContext = compName
-          ? { ...nodeContext, schema: compName }
-          : nodeContext;
-        if (compName) {
-          env.visibility.visitedActiveSchemas.add(compName);
-        }
-        descendContainers(
-          resolved.node,
-          resolved.location ?? nodeLoc,
-          resolved.location?.source?.absoluteRef ?? nodeFrom,
-          nextContext,
-        );
-      }
-    }
-
-    forEachContainerSubschema(node, nodeLoc, (sub, subLoc) => {
-      inspectSchemaForEtag(sub, subLoc ?? nodeLoc, nodeFrom, nodeContext, env);
-    });
-
-    for (const key of COMBINATOR_KEYS) {
-      const branches = node[key];
-      if (Array.isArray(branches)) {
-        for (const [index, branch] of branches.entries()) {
-          descendContainers(branch, nodeLoc.child([key, index]), nodeFrom, nodeContext);
-        }
-      }
-    }
-  };
-
-  descendContainers(schema, location, from, context);
 }
 
 const ads0014EtagFieldShape: RedoclyOas3Rule = createRootRule(
   ({ root, ctx, ignoreMatcher, reportOnce }) => {
     const visited = new Set<string>();
+    const hasReachableEtag = createEtagReachabilityChecker(ctx);
 
     const onEtagProperty = (
       propName: string,
       prop: TrackedProperty,
-      fallbackLoc: RedoclyLocation,
+      reportLoc: RedoclyLocation,
     ): void => {
-      const propLoc = prop.location?.key() ?? fallbackLoc;
       if (propName !== "etag") {
         reportOnce(
           `etag-field-name-${propName}`,
-          propLoc,
+          reportLoc,
           `Property "${propName}" uses non-canonical entity-tag naming. Use exact lowercase "etag" instead (ADS-0014).`,
         );
       }
@@ -1071,16 +1581,24 @@ const ads0014EtagFieldShape: RedoclyOas3Rule = createRootRule(
       if (!isString) {
         reportOnce(
           `etag-field-type-${propName}`,
-          propLoc,
+          reportLoc,
           `Property "${propName}" has schema type "${formatTypeSummary(typeConstraint.allowed)}". An entity-tag property must be a non-nullable string (type: string) (ADS-0014).`,
         );
       } else if (propertyAllowsEmptyString(prop, ctx.resolve)) {
         reportOnce(
           `etag-field-min-length-${propName}`,
-          propLoc,
+          reportLoc,
           `Property "${propName}" allows an empty string. Set "minLength: 1" (or constrain it with non-empty "enum" or "const" values) (ADS-0014).`,
         );
       }
+    };
+
+    const onTruncated = (schemaLocation: RedoclyLocation): void => {
+      reportOnce(
+        "etag-variant-cap-exceeded",
+        schemaLocation,
+        `Schema exceeds the ${MAX_OBJECT_VARIANTS}-variant union analysis cap and could not be fully checked for "etag" field shape (ADS-0014).`,
+      );
     };
 
     iterateDocumentSchemaRoots(root, ctx, ignoreMatcher, true, (entry, context, visibility) => {
@@ -1094,7 +1612,9 @@ const ads0014EtagFieldShape: RedoclyOas3Rule = createRootRule(
           ignoreMatcher,
           visibility,
           visited,
+          hasReachableEtag,
           onEtagProperty,
+          onTruncated,
         },
       );
     });

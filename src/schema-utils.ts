@@ -1076,10 +1076,10 @@ export function isTrackedPropertyReadOnly(
 }
 
 function localAllowsEmptyString(node: UnknownRecord): boolean {
-  if (typeof node.const === "string" && node.const !== "") {
+  if (node.const !== undefined && node.const !== "") {
     return false;
   }
-  if (Array.isArray(node.enum) && node.enum.length > 0 && !node.enum.includes("")) {
+  if (Array.isArray(node.enum) && !node.enum.includes("")) {
     return false;
   }
   return !(typeof node.minLength === "number" && node.minLength >= 1);

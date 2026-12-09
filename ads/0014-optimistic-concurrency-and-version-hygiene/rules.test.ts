@@ -1,4 +1,7 @@
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { stringify as stringifyYaml } from "yaml";
 import {
   createLintHarness,
   isolateFromAds0013,
@@ -579,6 +582,103 @@ describe("ADS-0014 Redocly lint rules", () => {
       expect(findings).toHaveLength(1);
       expect(findings[0]?.message).toContain('"version"');
     });
+
+    it("detects forbidden version fields under unevaluatedProperties", async () => {
+      const doc = minimalDoc({
+        paths: {
+          "/v1/maps": {
+            get: {
+              operationId: "getMap",
+              responses: {
+                "200": jsonResponse("Map payload.", {
+                  type: "object",
+                  unevaluatedProperties: {
+                    type: "object",
+                    properties: {
+                      rowVersion: { type: "integer" },
+                    },
+                  },
+                }),
+              },
+            },
+          },
+        },
+      });
+
+      const findings = await harness.lintDoc(doc, {
+        configPath: isolatedConfigPath,
+        rulesFilter: [RULE],
+      });
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.message).toContain('"rowVersion"');
+    });
+
+    it("keeps synthetic-only local schemas exempt when another file defines the same component name", async () => {
+      const externalDoc = {
+        components: {
+          schemas: {
+            Payload: {
+              type: "object",
+              properties: {
+                id: { type: "string" },
+                dbVersion: { type: "integer" },
+              },
+            },
+          },
+        },
+      };
+      await writeFile(
+        join(harness.tempDir, "public-version-collision.yaml"),
+        stringifyYaml(externalDoc),
+        "utf8",
+      );
+
+      const doc = minimalDoc({
+        paths: {
+          "/v1/internal/synthetic-cb": {
+            post: {
+              "x-photon-documented": false,
+              requestBody: {
+                content: {
+                  "application/json": {
+                    schema: { $ref: "#/components/schemas/Payload" },
+                  },
+                },
+              },
+              responses: { "200": { description: "Ok." } },
+            },
+          },
+          "/v1/public-items": {
+            get: {
+              operationId: "getPublicItem",
+              responses: {
+                "200": jsonResponse("Public item.", {
+                  $ref: "./public-version-collision.yaml#/components/schemas/Payload",
+                }),
+              },
+            },
+          },
+        },
+        components: {
+          schemas: {
+            Payload: {
+              type: "object",
+              properties: {
+                rowVersion: { type: "integer" },
+              },
+            },
+          },
+        },
+      });
+
+      const findings = await harness.lintDoc(doc, {
+        configPath: isolatedConfigPath,
+        rulesFilter: [RULE],
+      });
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.message).toContain('"dbVersion"');
+      expect(findings.some((f) => f.message.includes('"rowVersion"'))).toBe(false);
+    });
   });
 
   describe("photon-ads/ads-0014-no-expected-version-params", () => {
@@ -1080,6 +1180,190 @@ describe("ADS-0014 Redocly lint rules", () => {
         messages.some((m) => m.includes('header parameter "If-Match" has schema type "missing"')),
       ).toBe(true);
     });
+
+    it("rejects conditional mutations whose 201 JSON response omits ETag", async () => {
+      const doc = minimalDoc({
+        paths: {
+          "/v1/releases/{releaseId}": {
+            get: {
+              operationId: "getRelease",
+              responses: {
+                "200": jsonResponse(
+                  "Release.",
+                  { type: "object", properties: { id: { type: "string" } } },
+                  { ETag: { schema: { type: "string" } } },
+                ),
+              },
+            },
+            put: {
+              operationId: "upsertRelease",
+              parameters: [
+                {
+                  name: "If-Match",
+                  in: "header",
+                  required: false,
+                  schema: { type: "string" },
+                },
+              ],
+              responses: {
+                "201": jsonResponse("Created release without ETag.", {
+                  type: "object",
+                  properties: { id: { type: "string" } },
+                }),
+                "412": problemResponse("Precondition failed.", "PRECONDITION_FAILED"),
+              },
+            },
+          },
+        },
+      });
+
+      const findings = await harness.lintDoc(doc, {
+        configPath: isolatedConfigPath,
+        rulesFilter: [RULE],
+      });
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.message).toContain("201 JSON response does not declare");
+    });
+
+    it("accepts single-branch oneOf/anyOf code unions on 412/428 and handles deep allOf DAGs quickly", async () => {
+      const dagSchemas: Record<string, unknown> = {
+        DagLeaf: {
+          type: "object",
+          required: ["type", "title", "status", "code"],
+          properties: {
+            type: { type: "string", format: "uri" },
+            title: { type: "string" },
+            status: { type: "integer" },
+            code: { oneOf: [{ const: "PRECONDITION_FAILED" }] },
+          },
+        },
+      };
+      for (let i = 1; i <= 25; i += 1) {
+        const prev = i === 1 ? "DagLeaf" : `DagLevel${i - 1}`;
+        dagSchemas[`DagLevel${i}`] = {
+          allOf: [
+            { $ref: `#/components/schemas/${prev}` },
+            { $ref: `#/components/schemas/${prev}` },
+          ],
+        };
+      }
+
+      const validDoc = minimalDoc({
+        paths: {
+          "/v1/items/{itemId}": {
+            get: {
+              operationId: "getItem",
+              responses: {
+                "200": jsonResponse(
+                  "Item.",
+                  { type: "object", properties: { id: { type: "string" } } },
+                  { ETag: { schema: { type: "string" } } },
+                ),
+              },
+            },
+            put: {
+              operationId: "replaceItem",
+              parameters: [
+                { name: "If-Match", in: "header", required: true, schema: { type: "string" } },
+              ],
+              responses: {
+                "200": jsonResponse(
+                  "Replaced.",
+                  { type: "object", properties: { id: { type: "string" } } },
+                  { ETag: { schema: { type: "string" } } },
+                ),
+                "412": {
+                  description: "Precondition failed via deep DAG and oneOf code.",
+                  content: {
+                    "application/problem+json": {
+                      schema: { $ref: "#/components/schemas/DagLevel25" },
+                    },
+                  },
+                },
+                "428": {
+                  description: "Precondition required via anyOf code.",
+                  content: {
+                    "application/problem+json": {
+                      schema: {
+                        type: "object",
+                        required: ["type", "title", "status", "code"],
+                        properties: {
+                          type: { type: "string", format: "uri" },
+                          title: { type: "string" },
+                          status: { type: "integer" },
+                          code: { anyOf: [{ const: "PRECONDITION_REQUIRED" }] },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        components: { schemas: dagSchemas },
+      });
+
+      const validFindings = await harness.lintDoc(validDoc, {
+        configPath: isolatedConfigPath,
+        rulesFilter: [RULE],
+      });
+      expect(validFindings).toEqual([]);
+
+      const wrongLiteralDoc = minimalDoc({
+        paths: {
+          "/v1/items/{itemId}": {
+            patch: {
+              operationId: "patchItemBadUnionCode",
+              parameters: [
+                { name: "If-Match", in: "header", required: true, schema: { type: "string" } },
+              ],
+              responses: {
+                "200": jsonResponse(
+                  "Updated.",
+                  { type: "object", properties: { id: { type: "string" } } },
+                  { ETag: { schema: { type: "string" } } },
+                ),
+                "412": {
+                  description: "Wrong oneOf literal.",
+                  content: {
+                    "application/problem+json": {
+                      schema: {
+                        type: "object",
+                        properties: {
+                          code: { oneOf: [{ const: "CONFLICT" }] },
+                        },
+                      },
+                    },
+                  },
+                },
+                "428": {
+                  description: "Non-string union branch.",
+                  content: {
+                    "application/problem+json": {
+                      schema: {
+                        type: "object",
+                        properties: {
+                          code: { anyOf: [{ const: "PRECONDITION_REQUIRED" }, { const: 428 }] },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+
+      const badFindings = await harness.lintDoc(wrongLiteralDoc, {
+        configPath: isolatedConfigPath,
+        rulesFilter: [RULE],
+      });
+      expect(badFindings).toHaveLength(2);
+      expect(badFindings.some((f) => f.message.includes("412 response must declare"))).toBe(true);
+      expect(badFindings.some((f) => f.message.includes("428 response must declare"))).toBe(true);
+    });
   });
 
   describe("photon-ads/ads-0014-etag-field-shape", () => {
@@ -1323,6 +1607,446 @@ describe("ADS-0014 Redocly lint rules", () => {
 
       const findings = await harness.lintDoc(doc, { configPath, rulesFilter: [RULE] });
       expect(findings).toEqual([]);
+    });
+
+    it("keeps synthetic-only local schemas exempt from etag checks across cross-file component name collisions", async () => {
+      const externalDoc = {
+        components: {
+          schemas: {
+            Payload: {
+              type: "object",
+              properties: {
+                eTag: { type: "integer" },
+              },
+            },
+          },
+        },
+      };
+      await writeFile(
+        join(harness.tempDir, "public-etag-collision.yaml"),
+        stringifyYaml(externalDoc),
+        "utf8",
+      );
+
+      const doc = minimalDoc({
+        paths: {
+          "/v1/internal/synthetic-cb": {
+            post: {
+              "x-photon-documented": false,
+              requestBody: {
+                content: {
+                  "application/json": {
+                    schema: { $ref: "#/components/schemas/Payload" },
+                  },
+                },
+              },
+              responses: { "200": { description: "Ok." } },
+            },
+          },
+          "/v1/public-etags": {
+            get: {
+              operationId: "getPublicEtag",
+              responses: {
+                "200": jsonResponse("Public item.", {
+                  $ref: "./public-etag-collision.yaml#/components/schemas/Payload",
+                }),
+              },
+            },
+          },
+        },
+        components: {
+          schemas: {
+            Payload: {
+              type: "object",
+              properties: {
+                ETag: { type: "boolean" },
+              },
+            },
+          },
+        },
+      });
+
+      const findings = await harness.lintDoc(doc, {
+        configPath: isolatedConfigPath,
+        rulesFilter: [RULE],
+      });
+      expect(findings.some((f) => f.message.includes('Property "eTag"'))).toBe(true);
+      expect(findings.some((f) => f.message.includes('Property "ETag"'))).toBe(false);
+    });
+
+    it("never drops invalid etag beyond 256 union branches and flags Cartesian cap overflow", async () => {
+      const largeOneOf: Record<string, unknown>[] = [];
+      for (let i = 0; i < 256; i += 1) {
+        largeOneOf.push({
+          type: "object",
+          properties: {
+            [`field${i}`]: { type: "string" },
+          },
+        });
+      }
+      largeOneOf.push({
+        type: "object",
+        properties: {
+          etag: { type: "integer" },
+        },
+      });
+
+      const pureUnionDoc = minimalDoc({
+        paths: {
+          "/v1/large-union": {
+            get: {
+              operationId: "getLargeUnion",
+              responses: {
+                "200": jsonResponse("Large union.", { oneOf: largeOneOf }),
+              },
+            },
+          },
+        },
+      });
+
+      const pureFindings = await harness.lintDoc(pureUnionDoc, {
+        configPath: isolatedConfigPath,
+        rulesFilter: [RULE],
+      });
+      expect(pureFindings).toHaveLength(1);
+      expect(pureFindings[0]?.message).toContain('Property "etag" has schema type "integer"');
+
+      const unrelatedMixins = Array.from({ length: 20 }, (_, i) => ({
+        oneOf: [
+          { type: "object", properties: { [`a${i}`]: { type: "string" } } },
+          { type: "object", properties: { [`b${i}`]: { type: "string" } } },
+        ],
+      }));
+      const unrelatedWithBadEtagDoc = minimalDoc({
+        paths: {
+          "/v1/unrelated-mixins": {
+            get: {
+              operationId: "getUnrelatedMixins",
+              responses: {
+                "200": jsonResponse("No etag anywhere.", { allOf: unrelatedMixins }),
+              },
+            },
+          },
+          "/v1/unrelated-mixins-with-etag": {
+            get: {
+              operationId: "getUnrelatedMixinsWithEtag",
+              responses: {
+                "200": jsonResponse("Unrelated mixins plus bad etag.", {
+                  allOf: [
+                    ...unrelatedMixins,
+                    { type: "object", properties: { etag: { type: "integer" } } },
+                  ],
+                }),
+              },
+            },
+          },
+        },
+      });
+
+      const unrelatedFindings = await harness.lintDoc(unrelatedWithBadEtagDoc, {
+        configPath: isolatedConfigPath,
+        rulesFilter: [RULE],
+      });
+      expect(unrelatedFindings).toHaveLength(1);
+      expect(unrelatedFindings[0]?.message).toContain('Property "etag" has schema type "integer"');
+
+      const leftBranches = Array.from({ length: 17 }, (_, i) => ({
+        type: "object",
+        properties: { etag: { type: "string", description: `left ${i}` } },
+      }));
+      const rightBranches = Array.from({ length: 17 }, (_, i) => ({
+        type: "object",
+        properties: { etag: { minLength: 1, description: `right ${i}` } },
+      }));
+      const overflowDoc = minimalDoc({
+        paths: {
+          "/v1/overflow": {
+            get: {
+              operationId: "getOverflow",
+              responses: {
+                "200": jsonResponse("Overflow.", {
+                  allOf: [{ oneOf: leftBranches }, { oneOf: rightBranches }],
+                }),
+              },
+            },
+          },
+        },
+      });
+
+      const overflowFindings = await harness.lintDoc(overflowDoc, {
+        configPath: isolatedConfigPath,
+        rulesFilter: [RULE],
+      });
+      expect(overflowFindings).toHaveLength(1);
+      expect(overflowFindings[0]?.message).toContain("256-variant union analysis cap");
+    });
+
+    it("reports empty-string etag branches in anyOf regardless of branch order", async () => {
+      const validBranch = {
+        type: "object",
+        properties: { etag: { type: "string", minLength: 1 } },
+      };
+      const invalidBranch = {
+        type: "object",
+        properties: { etag: { type: "string" } },
+      };
+
+      for (const branches of [
+        [validBranch, invalidBranch],
+        [invalidBranch, validBranch],
+      ]) {
+        const doc = minimalDoc({
+          paths: {
+            "/v1/items": {
+              get: {
+                operationId: "getItems",
+                responses: {
+                  "200": jsonResponse("Union.", { anyOf: branches }),
+                },
+              },
+            },
+          },
+        });
+        const findings = await harness.lintDoc(doc, {
+          configPath: isolatedConfigPath,
+          rulesFilter: [RULE],
+        });
+        expect(findings).toHaveLength(1);
+        expect(findings[0]?.message).toContain('Property "etag" allows an empty string');
+      }
+    });
+
+    it("does not let an ignored component exempt an unignored etag fragment in allOf regardless of order", async () => {
+      const configPath = await harness.writeConfig(
+        isolateFromAds0013({
+          [RULE_ID]: {
+            severity: "error",
+            ignore: [{ schema: "IgnoredMeta", reason: "Legacy doc fragment" }],
+          },
+        }),
+      );
+
+      const ignoredRef = { $ref: "#/components/schemas/IgnoredMeta" };
+      const unignoredInt = {
+        type: "object",
+        properties: { etag: { type: "integer" } },
+      };
+
+      for (const branches of [
+        [ignoredRef, unignoredInt],
+        [unignoredInt, ignoredRef],
+      ]) {
+        const doc = minimalDoc({
+          paths: {
+            "/v1/mixed": {
+              get: {
+                operationId: "getMixed",
+                responses: {
+                  "200": jsonResponse("Mixed.", { allOf: branches }),
+                },
+              },
+            },
+          },
+          components: {
+            schemas: {
+              IgnoredMeta: {
+                type: "object",
+                properties: {
+                  etag: { description: "Documentation-only fragment." },
+                },
+              },
+            },
+          },
+        });
+        const findings = await harness.lintDoc(doc, { configPath, rulesFilter: [RULE] });
+        expect(findings).toHaveLength(1);
+        expect(findings[0]?.message).toContain('Property "etag" has schema type "integer"');
+        expect(findings[0]?.pointer).not.toContain("IgnoredMeta");
+      }
+
+      const untouchedDoc = minimalDoc({
+        paths: {
+          "/v1/exempt-only": {
+            get: {
+              operationId: "getExemptOnly",
+              responses: {
+                "200": jsonResponse("Exempt only.", {
+                  allOf: [ignoredRef, { type: "object", properties: { name: { type: "string" } } }],
+                }),
+              },
+            },
+          },
+        },
+        components: {
+          schemas: {
+            IgnoredMeta: {
+              type: "object",
+              properties: { etag: { type: "integer" } },
+            },
+          },
+        },
+      });
+      const exemptFindings = await harness.lintDoc(untouchedDoc, {
+        configPath,
+        rulesFilter: [RULE],
+      });
+      expect(exemptFindings).toEqual([]);
+    });
+
+    it("validates nested etag constraints combined across allOf while keeping anyOf alternatives separate", async () => {
+      const validCombinedDoc = minimalDoc({
+        paths: {
+          "/v1/combined": {
+            get: {
+              operationId: "getCombined",
+              responses: {
+                "200": jsonResponse("Combined nested schemas.", {
+                  allOf: [
+                    {
+                      type: "object",
+                      properties: {
+                        item: {
+                          type: "object",
+                          properties: { etag: { type: "string" } },
+                        },
+                        rows: {
+                          type: "array",
+                          items: {
+                            type: "object",
+                            properties: { etag: { type: "string" } },
+                          },
+                        },
+                      },
+                      additionalProperties: {
+                        type: "object",
+                        properties: { etag: { type: "string" } },
+                      },
+                      unevaluatedProperties: {
+                        type: "object",
+                        properties: { etag: { type: "string" } },
+                      },
+                    },
+                    {
+                      type: "object",
+                      properties: {
+                        item: {
+                          type: "object",
+                          properties: { etag: { minLength: 1 } },
+                        },
+                        rows: {
+                          type: "array",
+                          items: {
+                            type: "object",
+                            properties: { etag: { minLength: 1 } },
+                          },
+                        },
+                      },
+                      additionalProperties: {
+                        type: "object",
+                        properties: { etag: { minLength: 1 } },
+                      },
+                      unevaluatedProperties: {
+                        type: "object",
+                        properties: { etag: { minLength: 1 } },
+                      },
+                    },
+                  ],
+                }),
+              },
+            },
+          },
+        },
+      });
+
+      const validFindings = await harness.lintDoc(validCombinedDoc, {
+        configPath: isolatedConfigPath,
+        rulesFilter: [RULE],
+      });
+      expect(validFindings).toEqual([]);
+
+      const splitAnyOfDoc = minimalDoc({
+        paths: {
+          "/v1/nested-anyof": {
+            get: {
+              operationId: "getNestedAnyOf",
+              responses: {
+                "200": jsonResponse("Separate alternatives.", {
+                  anyOf: [
+                    {
+                      type: "object",
+                      properties: {
+                        item: {
+                          type: "object",
+                          properties: { etag: { type: "string", minLength: 1 } },
+                        },
+                      },
+                    },
+                    {
+                      type: "object",
+                      properties: {
+                        item: {
+                          type: "object",
+                          properties: { etag: { type: "string" } },
+                        },
+                      },
+                    },
+                  ],
+                }),
+              },
+            },
+          },
+        },
+      });
+
+      const anyOfFindings = await harness.lintDoc(splitAnyOfDoc, {
+        configPath: isolatedConfigPath,
+        rulesFilter: [RULE],
+      });
+      expect(anyOfFindings).toHaveLength(1);
+      expect(anyOfFindings[0]?.message).toContain('Property "etag" allows an empty string');
+    });
+
+    it("detects invalid etag under unevaluatedProperties and treats empty enum as rejecting empty strings", async () => {
+      const doc = minimalDoc({
+        paths: {
+          "/v1/eval-checks": {
+            get: {
+              operationId: "getEvalChecks",
+              responses: {
+                "200": jsonResponse("Checks.", {
+                  type: "object",
+                  properties: {
+                    etag: {
+                      type: "string",
+                      anyOf: [{ enum: [] }, { minLength: 1 }],
+                    },
+                  },
+                  unevaluatedProperties: {
+                    type: "object",
+                    properties: {
+                      eTag: { type: "integer" },
+                    },
+                  },
+                }),
+              },
+            },
+          },
+        },
+      });
+
+      const findings = await harness.lintDoc(doc, {
+        configPath: isolatedConfigPath,
+        rulesFilter: [RULE],
+      });
+      expect(
+        findings.some((f) => f.message.includes('Property "etag" allows an empty string')),
+      ).toBe(false);
+      expect(findings.some((f) => f.message.includes('Property "eTag" uses non-canonical'))).toBe(
+        true,
+      );
+      expect(
+        findings.some((f) => f.message.includes('Property "eTag" has schema type "integer"')),
+      ).toBe(true);
     });
   });
 });

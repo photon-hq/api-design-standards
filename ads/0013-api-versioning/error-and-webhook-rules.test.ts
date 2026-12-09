@@ -159,6 +159,73 @@ describe("ADS-0013 error problem and webhook rules", () => {
       });
       expect(findings).toHaveLength(2);
     });
+
+    it("accepts single-branch oneOf/anyOf code unions and rejects wrong literals on version problem responses", async () => {
+      const doc = validVersionedDoc();
+      const schemas = docSchemas(doc);
+      schemas.InvalidApiVersionProblem = {
+        allOf: [
+          { $ref: "#/components/schemas/ProblemDetails" },
+          {
+            type: "object",
+            required: ["code", "supportedVersions"],
+            properties: {
+              code: { oneOf: [{ const: "INVALID_API_VERSION" }] },
+              supportedVersions: { type: "array", items: { type: "string" } },
+            },
+          },
+        ],
+      };
+      schemas.RetiredApiVersionProblem = {
+        allOf: [
+          { $ref: "#/components/schemas/ProblemDetails" },
+          {
+            type: "object",
+            required: ["code", "supportedVersions"],
+            properties: {
+              code: { anyOf: [{ const: "RETIRED_API_VERSION" }] },
+              supportedVersions: { type: "array", items: { type: "string" } },
+            },
+          },
+        ],
+      };
+      schemas.UpstreamFailureProblem = {
+        allOf: [
+          { $ref: "#/components/schemas/ProblemDetails" },
+          {
+            type: "object",
+            required: ["code"],
+            properties: {
+              code: { oneOf: [{ const: "UPSTREAM_FAILURE" }] },
+            },
+          },
+        ],
+      };
+
+      const validFindings = await harness.lintDoc(doc, {
+        rulesFilter: ["ads-0013-version-error-problems"],
+      });
+      expect(validFindings).toEqual([]);
+
+      schemas.UpstreamFailureProblem = {
+        allOf: [
+          { $ref: "#/components/schemas/ProblemDetails" },
+          {
+            type: "object",
+            required: ["code"],
+            properties: {
+              code: { oneOf: [{ const: "CONFLICT" }] },
+            },
+          },
+        ],
+      };
+
+      const invalidFindings = await harness.lintDoc(doc, {
+        rulesFilter: ["ads-0013-version-error-problems"],
+      });
+      expect(invalidFindings).toHaveLength(1);
+      expect(invalidFindings[0]?.message).toContain("UPSTREAM_FAILURE");
+    });
   });
 
   describe("ads-0013-webhook-api-version", () => {

@@ -7,6 +7,7 @@ import {
   MAX_OBJECT_VARIANTS,
   resolveRecordWithLocation,
   safeResolveSchema,
+  setNodeCacheEntry,
   type TypeConstraint,
   UNCONSTRAINED_TYPE_CONSTRAINT,
   type UnknownRecord,
@@ -365,6 +366,28 @@ function collectEffectiveStringLiterals(
     }
   }
 
+  for (const unionKey of ["oneOf", "anyOf"] as const) {
+    const branches = schema[unionKey];
+    if (!Array.isArray(branches) || branches.length === 0) {
+      continue;
+    }
+    const unionValues = new Set<string>();
+    let allBranchesBounded = true;
+    for (const branch of branches) {
+      const branchRes = collectEffectiveStringLiterals(branch, ctx, from, new Set(seen));
+      if (branchRes.values === null) {
+        allBranchesBounded = false;
+        break;
+      }
+      for (const value of branchRes.values) {
+        unionValues.add(value);
+      }
+    }
+    if (allBranchesBounded) {
+      candidates.push(unionValues);
+    }
+  }
+
   if (candidates.length === 0) {
     return { typeOk, values: null };
   }
@@ -469,107 +492,152 @@ function mergePropertyMaps(
   for (const [key, fragments] of source.entries()) {
     const existing = target.get(key);
     if (existing) {
-      existing.push(...fragments);
+      for (const fragment of fragments) {
+        if (
+          !existing.some((prev) => prev.schema === fragment.schema && prev.from === fragment.from)
+        ) {
+          existing.push(fragment);
+        }
+      }
     } else {
       target.set(key, [...fragments]);
     }
   }
 }
 
+interface FlattenObjectResult {
+  readonly branches: readonly FlattenedObjectBranch[];
+  readonly hitCycle: boolean;
+}
+
 export function flattenObjectBranches(
   schema: unknown,
   ctx: RedoclyUserContext,
   from: string | undefined,
-  seen = new Set<unknown>(),
 ): FlattenedObjectBranch[] {
-  if (!isRecord(schema) || seen.has(schema)) {
-    return [];
-  }
-  const nextSeen = new Set(seen);
-  nextSeen.add(schema);
+  const memo = new Map<object, Map<string, FlattenObjectResult>>();
 
-  let baseBranches: FlattenedObjectBranch[] = [{ properties: new Map(), required: new Set() }];
-
-  const combineAllOf = (incoming: FlattenedObjectBranch[]): void => {
-    if (incoming.length === 0) {
-      return;
+  const visit = (
+    node: unknown,
+    currentFrom: string | undefined,
+    seen: ReadonlySet<unknown>,
+  ): FlattenObjectResult => {
+    if (!isRecord(node)) {
+      return { branches: [], hitCycle: false };
     }
-    const combined: FlattenedObjectBranch[] = [];
-    for (const left of baseBranches) {
-      for (const right of incoming) {
+    if (seen.has(node)) {
+      return { branches: [], hitCycle: true };
+    }
+
+    const cacheKey = currentFrom ?? "";
+    const cached = memo.get(node)?.get(cacheKey);
+    if (cached) {
+      return cached;
+    }
+
+    const nextSeen = new Set(seen);
+    nextSeen.add(node);
+
+    let hitCycle = false;
+    let baseBranches: FlattenedObjectBranch[] = [{ properties: new Map(), required: new Set() }];
+
+    const combineAllOf = (res: FlattenObjectResult): void => {
+      if (res.hitCycle) {
+        hitCycle = true;
+      }
+      const incoming = res.branches;
+      if (incoming.length === 0) {
+        return;
+      }
+      const combined: FlattenedObjectBranch[] = [];
+      for (const left of baseBranches) {
+        for (const right of incoming) {
+          if (combined.length >= MAX_OBJECT_VARIANTS) {
+            break;
+          }
+          const merged = new Map<string, PropertySchemaFragment[]>();
+          mergePropertyMaps(merged, left.properties);
+          mergePropertyMaps(merged, right.properties);
+          const required = new Set<string>([...left.required, ...right.required]);
+          combined.push({ properties: merged, required });
+        }
         if (combined.length >= MAX_OBJECT_VARIANTS) {
           break;
         }
-        const merged = new Map<string, PropertySchemaFragment[]>();
-        mergePropertyMaps(merged, left.properties);
-        mergePropertyMaps(merged, right.properties);
-        const required = new Set<string>([...left.required, ...right.required]);
-        combined.push({ properties: merged, required });
       }
-      if (combined.length >= MAX_OBJECT_VARIANTS) {
-        break;
+      baseBranches = combined;
+    };
+
+    if (typeof node.$ref === "string") {
+      const resolved = safeResolveSchema(ctx.resolve, node, currentFrom);
+      if (resolved && isRecord(resolved.node)) {
+        combineAllOf(
+          visit(resolved.node, resolved.location?.source?.absoluteRef ?? currentFrom, nextSeen),
+        );
       }
     }
-    baseBranches = combined;
+
+    if (Array.isArray(node.allOf)) {
+      for (const part of node.allOf) {
+        combineAllOf(visit(part, currentFrom, nextSeen));
+      }
+    }
+
+    for (const unionKey of ["oneOf", "anyOf"] as const) {
+      const union = node[unionKey];
+      if (Array.isArray(union) && union.length > 0) {
+        const unionBranches: FlattenedObjectBranch[] = [];
+        let unionHitCycle = false;
+        for (const part of union) {
+          const partRes = visit(part, currentFrom, nextSeen);
+          if (partRes.hitCycle) {
+            unionHitCycle = true;
+          }
+          unionBranches.push(...partRes.branches);
+        }
+        combineAllOf({ branches: unionBranches, hitCycle: unionHitCycle });
+      }
+    }
+
+    const localProps = new Map<string, PropertySchemaFragment[]>();
+    if (isRecord(node.properties)) {
+      for (const [propName, propSchema] of Object.entries(node.properties)) {
+        localProps.set(propName, [
+          {
+            schema: propSchema,
+            ...(currentFrom !== undefined ? { from: currentFrom } : {}),
+          },
+        ]);
+      }
+    }
+
+    const localRequired = new Set<string>();
+    if (Array.isArray(node.required)) {
+      for (const field of node.required) {
+        if (typeof field === "string") {
+          localRequired.add(field);
+        }
+      }
+    }
+
+    if (localProps.size > 0 || localRequired.size > 0) {
+      combineAllOf({
+        branches: [{ properties: localProps, required: localRequired }],
+        hitCycle: false,
+      });
+    }
+
+    const branches = baseBranches.filter(
+      (branch) => branch.properties.size > 0 || branch.required.size > 0,
+    );
+    const result: FlattenObjectResult = { branches, hitCycle };
+    if (!hitCycle) {
+      setNodeCacheEntry(memo, node, cacheKey, result);
+    }
+    return result;
   };
 
-  if (typeof schema.$ref === "string") {
-    const resolved = safeResolveSchema(ctx.resolve, schema, from);
-    if (resolved && isRecord(resolved.node)) {
-      combineAllOf(
-        flattenObjectBranches(
-          resolved.node,
-          ctx,
-          resolved.location?.source?.absoluteRef ?? from,
-          nextSeen,
-        ),
-      );
-    }
-  }
-
-  if (Array.isArray(schema.allOf)) {
-    for (const part of schema.allOf) {
-      combineAllOf(flattenObjectBranches(part, ctx, from, nextSeen));
-    }
-  }
-
-  for (const unionKey of ["oneOf", "anyOf"] as const) {
-    const union = schema[unionKey];
-    if (Array.isArray(union) && union.length > 0) {
-      const unionBranches: FlattenedObjectBranch[] = [];
-      for (const part of union) {
-        unionBranches.push(...flattenObjectBranches(part, ctx, from, nextSeen));
-      }
-      combineAllOf(unionBranches);
-    }
-  }
-
-  const localProps = new Map<string, PropertySchemaFragment[]>();
-  if (isRecord(schema.properties)) {
-    for (const [propName, propSchema] of Object.entries(schema.properties)) {
-      localProps.set(propName, [
-        {
-          schema: propSchema,
-          ...(from !== undefined ? { from } : {}),
-        },
-      ]);
-    }
-  }
-
-  const localRequired = new Set<string>();
-  if (Array.isArray(schema.required)) {
-    for (const field of schema.required) {
-      if (typeof field === "string") {
-        localRequired.add(field);
-      }
-    }
-  }
-
-  if (localProps.size > 0 || localRequired.size > 0) {
-    combineAllOf([{ properties: localProps, required: localRequired }]);
-  }
-
-  return baseBranches.filter((branch) => branch.properties.size > 0 || branch.required.size > 0);
+  return [...visit(schema, from, new Set()).branches];
 }
 
 export function extractBranchProblemCodes(
@@ -580,8 +648,8 @@ export function extractBranchProblemCodes(
   if (!codeFragments || codeFragments.length === 0) {
     return [];
   }
-  const { values } = intersectStringLiterals(codeFragments, ctx);
-  return values ?? [];
+  const { typeOk, values } = intersectStringLiterals(codeFragments, ctx);
+  return typeOk ? (values ?? []) : [];
 }
 
 export function isPropertyStringArraySchema(
