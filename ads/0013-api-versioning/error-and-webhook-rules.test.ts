@@ -331,5 +331,89 @@ describe("ADS-0013 error problem and webhook rules", () => {
       });
       expect(findings).toEqual([]);
     });
+
+    it("allows external-protocol webhook envelopes without apiVersion while rejecting Photon-Version headers", async () => {
+      const eventOccurrenceBody = {
+        required: true,
+        content: {
+          "application/json": {
+            schema: {
+              type: "object",
+              required: ["eventId", "name", "timestamp", "data"],
+              properties: {
+                eventId: {
+                  type: "string",
+                  description: "Version-independent event occurrence identifier.",
+                },
+                name: {
+                  type: "string",
+                  const: "message.received",
+                  description: "External protocol event name.",
+                },
+                timestamp: {
+                  type: "string",
+                  format: "date-time",
+                  description: "RFC 3339 timestamp when the event occurred.",
+                },
+                data: {
+                  type: "object",
+                  description: "Projected event payload matching payloadSchema.",
+                },
+                cursor: {
+                  type: "string",
+                  description: "Opaque replay cursor for this occurrence.",
+                },
+              },
+            },
+          },
+        },
+      };
+
+      const validDoc = validVersionedDoc({
+        webhooks: {
+          "mcp.event.occurrence": {
+            post: {
+              operationId: "deliverMcpEventOccurrence",
+              summary: "Deliver MCP Events EventOccurrence",
+              requestBody: eventOccurrenceBody,
+              responses: { "200": { description: "Acknowledged." } },
+            },
+          },
+        },
+      });
+      const validFindings = await harness.lintDoc(validDoc, {
+        rulesFilter: ["ads-0013-webhook-api-version"],
+      });
+      expect(validFindings).toEqual([]);
+
+      const withVersionHeaderDoc = validVersionedDoc({
+        webhooks: {
+          "mcp.event.occurrence": {
+            post: {
+              operationId: "deliverMcpEventOccurrence",
+              summary: "Deliver MCP Events EventOccurrence",
+              parameters: [
+                {
+                  name: "Photon-Version",
+                  in: "header",
+                  required: true,
+                  description: "Forbidden on outbound webhook deliveries.",
+                  schema: { type: "string", const: "2026-07-01" },
+                },
+              ],
+              requestBody: eventOccurrenceBody,
+              responses: { "200": { description: "Acknowledged." } },
+            },
+          },
+        },
+      });
+      const headerFindings = await harness.lintDoc(withVersionHeaderDoc, {
+        rulesFilter: ["ads-0013-webhook-api-version"],
+      });
+      expect(headerFindings).toHaveLength(1);
+      expect(headerFindings[0]?.message).toContain(
+        'must not declare a "Photon-Version" HTTP header',
+      );
+    });
   });
 });

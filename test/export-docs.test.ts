@@ -516,7 +516,7 @@ describe("docs-reference export", () => {
     expect(ads0013?.folder).toBe("0013-api-versioning");
     expect(ads0013?.title).toBe("ADS-0013: API Versioning");
     expect(ads0013?.sidebarTitle).toBe("ADS-0013 · API Versioning");
-    expect(ads0013?.updated).toBe("2026-12-05");
+    expect(ads0013?.updated).toBe("2026-12-09");
     expect(ads0013?.rules).toHaveLength(8);
     expect(ads0013?.body).not.toMatch(/^---/);
     expect(ads0013?.body).not.toMatch(/^#\s+/);
