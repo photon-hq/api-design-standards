@@ -301,6 +301,27 @@ describe("ADS-0013 error problem and webhook rules", () => {
       });
       expect(unsatFindings).toHaveLength(1);
       expect(unsatFindings[0]?.message).toContain("UPSTREAM_FAILURE");
+
+      schemas.UpstreamFailureProblem = {
+        allOf: [
+          { $ref: "#/components/schemas/ProblemDetails" },
+          {
+            type: "object",
+            required: ["code"],
+            properties: {
+              code: {
+                oneOf: [
+                  { const: "UPSTREAM_FAILURE" },
+                  { type: "integer", enum: ["UPSTREAM_FAILURE", 1] },
+                ],
+              },
+            },
+          },
+        ],
+      };
+      expect(
+        await harness.lintDoc(doc, { rulesFilter: ["ads-0013-version-error-problems"] }),
+      ).toEqual([]);
     });
   });
 

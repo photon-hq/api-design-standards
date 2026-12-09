@@ -376,7 +376,7 @@ function collectEffectiveStringLiterals(
     const counts = new Map<string, number>();
     let allBranchesBounded = true;
     for (const branch of branches) {
-      if (computeTypeConstraint(branch, ctx.resolve, from).allowed.size === 0) {
+      if (!computeTypeConstraint(branch, ctx.resolve, from).allowed.has("string")) {
         continue;
       }
       const branchRes = collectEffectiveStringLiterals(branch, ctx, from, new Set(seen));

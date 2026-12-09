@@ -423,9 +423,10 @@ function buildEtagVariantContext(
           .filter(([name]) => hasRelevantAdditionalProps || relevantPropNames.has(name))
           .map(([name, prop]) => [name, prop.fragments.map(fragmentId).sort()] as const)
           .sort(([a], [b]) => a.localeCompare(b));
-        const addPropIds = hasRelevantAdditionalProps
-          ? variant.additionalPropertiesSchemas.map(fragmentId).sort()
-          : [];
+        const addPropIds =
+          hasRelevantAdditionalProps || relevantPropNames.size > 0
+            ? variant.additionalPropertiesSchemas.map(fragmentId).sort()
+            : [];
         return JSON.stringify([types, propEntries, addPropIds]);
       },
     },
@@ -1619,6 +1620,7 @@ function inspectContainerBranch(
     return;
   }
 
+  const prefixByIndex = new Map<number, SchemaFragment[]>();
   let maxPrefix = 0;
   for (const entry of branch.items) {
     if (entry.startIndex > maxPrefix) {
@@ -1629,15 +1631,17 @@ function inspectContainerBranch(
     if (entry.index + 1 > maxPrefix) {
       maxPrefix = entry.index + 1;
     }
+    const bucket = prefixByIndex.get(entry.index);
+    if (bucket) {
+      bucket.push(entry.fragment);
+    } else {
+      prefixByIndex.set(entry.index, [entry.fragment]);
+    }
   }
 
   for (let i = 0; i < maxPrefix; i += 1) {
-    const indexFrags: SchemaFragment[] = [];
-    for (const entry of branch.prefixItems) {
-      if (entry.index === i) {
-        indexFrags.push(entry.fragment);
-      }
-    }
+    const prefixFrags = prefixByIndex.get(i);
+    const indexFrags: SchemaFragment[] = prefixFrags ? [...prefixFrags] : [];
     for (const entry of branch.items) {
       if (entry.startIndex <= i) {
         indexFrags.push(entry.fragment);
