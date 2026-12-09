@@ -679,6 +679,50 @@ describe("ADS-0014 Redocly lint rules", () => {
       expect(findings[0]?.message).toContain('"dbVersion"');
       expect(findings.some((f) => f.message.includes('"rowVersion"'))).toBe(false);
     });
+
+    it("excludes path-level parameter schemas overridden by operation parameters", async () => {
+      const doc = minimalDoc({
+        paths: {
+          "/v1/search": {
+            parameters: [
+              {
+                name: "filter",
+                in: "query",
+                schema: {
+                  type: "object",
+                  properties: { rowVersion: { type: "integer" } },
+                },
+              },
+            ],
+            get: {
+              operationId: "searchClean",
+              parameters: [
+                {
+                  name: "filter",
+                  in: "query",
+                  schema: {
+                    type: "object",
+                    properties: { status: { type: "string" } },
+                  },
+                },
+              ],
+              responses: {
+                "200": jsonResponse("Results.", {
+                  type: "object",
+                  properties: { id: { type: "string" } },
+                }),
+              },
+            },
+          },
+        },
+      });
+
+      const findings = await harness.lintDoc(doc, {
+        configPath: isolatedConfigPath,
+        rulesFilter: [RULE],
+      });
+      expect(findings).toEqual([]);
+    });
   });
 
   describe("photon-ads/ads-0014-no-expected-version-params", () => {
@@ -1364,6 +1408,74 @@ describe("ADS-0014 Redocly lint rules", () => {
       expect(badFindings.some((f) => f.message.includes("412 response must declare"))).toBe(true);
       expect(badFindings.some((f) => f.message.includes("428 response must declare"))).toBe(true);
     });
+
+    it("rejects 412 and 428 problem schemas that allow competing problem codes alongside the required code", async () => {
+      const doc = minimalDoc({
+        paths: {
+          "/v1/items/{itemId}": {
+            get: {
+              operationId: "getItem",
+              responses: {
+                "200": jsonResponse(
+                  "Item.",
+                  { type: "object", properties: { id: { type: "string" } } },
+                  { ETag: { schema: { type: "string" } } },
+                ),
+              },
+            },
+            put: {
+              operationId: "replaceItemCompetingCodes",
+              parameters: [
+                { name: "If-Match", in: "header", required: true, schema: { type: "string" } },
+              ],
+              responses: {
+                "200": jsonResponse(
+                  "Replaced.",
+                  { type: "object", properties: { id: { type: "string" } } },
+                  { ETag: { schema: { type: "string" } } },
+                ),
+                "412": {
+                  description: "Allows competing code.",
+                  content: {
+                    "application/problem+json": {
+                      schema: {
+                        type: "object",
+                        required: ["code"],
+                        properties: {
+                          code: { type: "string", enum: ["PRECONDITION_FAILED", "CONFLICT"] },
+                        },
+                      },
+                    },
+                  },
+                },
+                "428": {
+                  description: "Allows competing code.",
+                  content: {
+                    "application/problem+json": {
+                      schema: {
+                        type: "object",
+                        required: ["code"],
+                        properties: {
+                          code: { type: "string", enum: ["PRECONDITION_REQUIRED", "BAD_REQUEST"] },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+
+      const findings = await harness.lintDoc(doc, {
+        configPath: isolatedConfigPath,
+        rulesFilter: [RULE],
+      });
+      expect(findings).toHaveLength(2);
+      expect(findings.some((f) => f.message.includes("412 response must declare"))).toBe(true);
+      expect(findings.some((f) => f.message.includes("428 response must declare"))).toBe(true);
+    });
   });
 
   describe("photon-ads/ads-0014-etag-field-shape", () => {
@@ -2046,6 +2158,191 @@ describe("ADS-0014 Redocly lint rules", () => {
       );
       expect(
         findings.some((f) => f.message.includes('Property "eTag" has schema type "integer"')),
+      ).toBe(true);
+    });
+
+    it("handles recursive no-etag DAGs and shared union-branch DAGs without exponential blowup", async () => {
+      const schemas: Record<string, unknown> = {
+        CycleNoEtag: {
+          type: "object",
+          properties: {
+            next: { $ref: "#/components/schemas/CycleNoEtag" },
+            name: { type: "string" },
+          },
+        },
+        UnionEtagLeaf: {
+          type: "object",
+          properties: {
+            etag: { type: "integer" },
+          },
+        },
+      };
+      for (let i = 1; i <= 25; i += 1) {
+        const prevCycle = i === 1 ? "CycleNoEtag" : `CycleDag${i - 1}`;
+        schemas[`CycleDag${i}`] = {
+          type: "object",
+          properties: {
+            left: { $ref: `#/components/schemas/${prevCycle}` },
+            right: { $ref: `#/components/schemas/${prevCycle}` },
+          },
+        };
+        const prevUnion = i === 1 ? "UnionEtagLeaf" : `UnionDag${i - 1}`;
+        schemas[`UnionDag${i}`] = {
+          oneOf: [
+            { $ref: `#/components/schemas/${prevUnion}` },
+            { $ref: `#/components/schemas/${prevUnion}` },
+          ],
+        };
+      }
+
+      const doc = minimalDoc({
+        paths: {
+          "/v1/dags": {
+            get: {
+              operationId: "getDags",
+              responses: {
+                "200": jsonResponse("DAG schemas.", {
+                  type: "object",
+                  properties: {
+                    noEtag: { $ref: "#/components/schemas/CycleDag25" },
+                    withEtag: { $ref: "#/components/schemas/UnionDag25" },
+                  },
+                }),
+              },
+            },
+          },
+        },
+        components: { schemas },
+      });
+
+      const findings = await harness.lintDoc(doc, {
+        configPath: isolatedConfigPath,
+        rulesFilter: [RULE],
+      });
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.message).toContain('Property "etag" has schema type "integer"');
+    });
+
+    it("applies other fragments additionalProperties to named properties and honors prefixItems boundaries", async () => {
+      const addPropDoc = minimalDoc({
+        paths: {
+          "/v1/addprop-shadow": {
+            get: {
+              operationId: "getAddPropShadow",
+              responses: {
+                "200": jsonResponse("Shadowed additionalProperties.", {
+                  allOf: [
+                    {
+                      type: "object",
+                      additionalProperties: {
+                        type: "object",
+                        properties: { etag: { type: "string" } },
+                      },
+                    },
+                    {
+                      type: "object",
+                      properties: { special: {} },
+                      additionalProperties: {
+                        type: "object",
+                        properties: { etag: { minLength: 1 } },
+                      },
+                    },
+                  ],
+                }),
+              },
+            },
+          },
+        },
+      });
+
+      const addPropFindings = await harness.lintDoc(addPropDoc, {
+        configPath: isolatedConfigPath,
+        rulesFilter: [RULE],
+      });
+      expect(addPropFindings).toHaveLength(1);
+      expect(addPropFindings[0]?.message).toContain('Property "etag" allows an empty string');
+
+      const prefixDoc = minimalDoc({
+        paths: {
+          "/v1/prefix-boundary": {
+            get: {
+              operationId: "getPrefixBoundary",
+              responses: {
+                "200": jsonResponse("Tuple prefix boundary.", {
+                  allOf: [
+                    {
+                      type: "array",
+                      items: {
+                        type: "object",
+                        properties: { etag: { type: "string" } },
+                      },
+                    },
+                    {
+                      type: "array",
+                      prefixItems: [{}],
+                      items: {
+                        type: "object",
+                        properties: { etag: { minLength: 1 } },
+                      },
+                    },
+                  ],
+                }),
+              },
+            },
+          },
+        },
+      });
+
+      const prefixFindings = await harness.lintDoc(prefixDoc, {
+        configPath: isolatedConfigPath,
+        rulesFilter: [RULE],
+      });
+      expect(prefixFindings).toHaveLength(1);
+      expect(prefixFindings[0]?.message).toContain('Property "etag" allows an empty string');
+    });
+
+    it("conservatively flags union branches that allow empty string without explicit minLength", async () => {
+      const doc = minimalDoc({
+        paths: {
+          "/v1/union-empty": {
+            get: {
+              operationId: "getUnionEmpty",
+              responses: {
+                "200": jsonResponse("Union branches permitting empty string.", {
+                  type: "object",
+                  properties: {
+                    first: {
+                      type: "object",
+                      properties: {
+                        etag: {
+                          type: "string",
+                          anyOf: [{ enum: ["", "a"] }, { enum: ["", "b"] }],
+                        },
+                      },
+                    },
+                    second: {
+                      type: "object",
+                      properties: {
+                        etag: {
+                          type: "string",
+                          oneOf: [{ type: "string", maxLength: 0 }, { type: "string" }],
+                        },
+                      },
+                    },
+                  },
+                }),
+              },
+            },
+          },
+        },
+      });
+      const findings = await harness.lintDoc(doc, {
+        configPath: isolatedConfigPath,
+        rulesFilter: [RULE],
+      });
+      expect(findings).toHaveLength(2);
+      expect(
+        findings.every((f) => f.message.includes('Property "etag" allows an empty string')),
       ).toBe(true);
     });
   });

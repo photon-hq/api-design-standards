@@ -316,6 +316,9 @@ function collectEffectiveStringLiterals(
   from: string | undefined,
   seen = new Set<unknown>(),
 ): { readonly typeOk: boolean; readonly values: readonly string[] | null } {
+  if (schema === false) {
+    return { typeOk: false, values: [] };
+  }
   if (!isRecord(schema) || seen.has(schema)) {
     return { typeOk: false, values: null };
   }
@@ -334,17 +337,16 @@ function collectEffectiveStringLiterals(
   if (Array.isArray(schema.enum)) {
     const enumStrings = new Set<string>();
     for (const item of schema.enum) {
-      if (typeof item !== "string") {
-        return { typeOk: false, values: [] };
+      if (typeof item === "string") {
+        enumStrings.add(item);
       }
-      enumStrings.add(item);
     }
     candidates.push(enumStrings);
   }
 
   if (typeof schema.$ref === "string") {
     const resolved = safeResolveSchema(ctx.resolve, schema, from);
-    if (resolved && isRecord(resolved.node)) {
+    if (resolved) {
       const refRes = collectEffectiveStringLiterals(
         resolved.node,
         ctx,
@@ -371,19 +373,28 @@ function collectEffectiveStringLiterals(
     if (!Array.isArray(branches) || branches.length === 0) {
       continue;
     }
-    const unionValues = new Set<string>();
+    const counts = new Map<string, number>();
     let allBranchesBounded = true;
     for (const branch of branches) {
+      if (computeTypeConstraint(branch, ctx.resolve, from).allowed.size === 0) {
+        continue;
+      }
       const branchRes = collectEffectiveStringLiterals(branch, ctx, from, new Set(seen));
       if (branchRes.values === null) {
         allBranchesBounded = false;
         break;
       }
-      for (const value of branchRes.values) {
-        unionValues.add(value);
+      for (const value of new Set(branchRes.values)) {
+        counts.set(value, (counts.get(value) ?? 0) + 1);
       }
     }
     if (allBranchesBounded) {
+      const unionValues = new Set<string>();
+      for (const [value, count] of counts.entries()) {
+        if (unionKey === "anyOf" || count === 1) {
+          unionValues.add(value);
+        }
+      }
       candidates.push(unionValues);
     }
   }

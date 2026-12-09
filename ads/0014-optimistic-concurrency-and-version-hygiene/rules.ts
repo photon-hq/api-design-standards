@@ -195,6 +195,7 @@ interface PropertyWalkEnv extends BaseWalkEnv {
 
 interface EtagWalkEnv extends BaseWalkEnv {
   readonly hasReachableEtag: (schema: unknown, from: string | undefined) => boolean;
+  readonly containerMemo: Map<object, Map<string, ContainerBranchResult>>;
   readonly onEtagProperty: (
     propName: string,
     prop: TrackedProperty,
@@ -211,108 +212,159 @@ function createEtagReachabilityChecker(
 ): (schema: unknown, from: string | undefined) => boolean {
   const memo = new Map<object, Map<string, boolean>>();
 
-  const visit = (
-    node: unknown,
-    from: string | undefined,
-    seen: ReadonlySet<unknown>,
-  ): { readonly found: boolean; readonly hitCycle: boolean } => {
-    if (!isRecord(node)) {
-      return { found: false, hitCycle: false };
+  return (startSchema, startFrom) => {
+    if (!isRecord(startSchema)) {
+      return false;
     }
-    const cacheKey = from ?? "";
-    const cached = memo.get(node)?.get(cacheKey);
-    if (cached !== undefined) {
-      return { found: cached, hitCycle: false };
-    }
-    if (seen.has(node)) {
-      return { found: false, hitCycle: true };
+    const startKey = startFrom ?? "";
+    const startCached = memo.get(startSchema)?.get(startKey);
+    if (startCached !== undefined) {
+      return startCached;
     }
 
-    const nextSeen = new Set(seen);
-    nextSeen.add(node);
-    let hitCycle = false;
+    const visitedNodes: Array<{ readonly node: UnknownRecord; readonly cacheKey: string }> = [];
+    const visitedKeys = new Set<string>();
 
-    const check = (child: unknown, childFrom: string | undefined): boolean => {
-      const res = visit(child, childFrom, nextSeen);
-      if (res.found) {
+    const dfs = (node: unknown, from: string | undefined): boolean => {
+      if (!isRecord(node)) {
+        return false;
+      }
+      const cacheKey = from ?? "";
+      const cached = memo.get(node)?.get(cacheKey);
+      if (cached !== undefined) {
+        return cached;
+      }
+      const visitId = `${schemaNodeIdentity(node)}::${cacheKey}`;
+      if (visitedKeys.has(visitId)) {
+        return false;
+      }
+      visitedKeys.add(visitId);
+      visitedNodes.push({ node, cacheKey });
+
+      if (isRecord(node.properties)) {
+        for (const [propName, propSchema] of Object.entries(node.properties)) {
+          if (isEtagFieldName(propName) || dfs(propSchema, from)) {
+            setNodeCacheEntry(memo, node, cacheKey, true);
+            return true;
+          }
+        }
+      }
+
+      if (typeof node.$ref === "string") {
+        const resolved = safeResolveSchema(ctx.resolve, node, from);
+        if (resolved) {
+          for (const hop of getRefIntermediateHops(node, resolved, { reverse: false })) {
+            if (dfs(hop.node, hop.location?.source?.absoluteRef ?? from)) {
+              setNodeCacheEntry(memo, node, cacheKey, true);
+              return true;
+            }
+          }
+          if (dfs(resolved.node, resolved.location?.source?.absoluteRef ?? from)) {
+            setNodeCacheEntry(memo, node, cacheKey, true);
+            return true;
+          }
+        }
+      }
+
+      let foundInContainer = false;
+      forEachContainerSubschema(node, undefined, (sub) => {
+        if (!foundInContainer && dfs(sub, from)) {
+          foundInContainer = true;
+        }
+      });
+      if (foundInContainer) {
+        setNodeCacheEntry(memo, node, cacheKey, true);
         return true;
       }
-      if (res.hitCycle) {
-        hitCycle = true;
+
+      for (const key of COMBINATOR_KEYS) {
+        const branches = node[key];
+        if (Array.isArray(branches)) {
+          for (const branch of branches) {
+            if (dfs(branch, from)) {
+              setNodeCacheEntry(memo, node, cacheKey, true);
+              return true;
+            }
+          }
+        }
       }
+
       return false;
     };
 
-    if (isRecord(node.properties)) {
-      for (const [propName, propSchema] of Object.entries(node.properties)) {
-        if (isEtagFieldName(propName) || check(propSchema, from)) {
-          setNodeCacheEntry(memo, node, cacheKey, true);
-          return { found: true, hitCycle: false };
-        }
-      }
+    if (dfs(startSchema, startFrom)) {
+      return true;
     }
-
-    if (typeof node.$ref === "string") {
-      const resolved = safeResolveSchema(ctx.resolve, node, from);
-      if (resolved) {
-        for (const hop of getRefIntermediateHops(node, resolved, { reverse: false })) {
-          if (check(hop.node, hop.location?.source?.absoluteRef ?? from)) {
-            setNodeCacheEntry(memo, node, cacheKey, true);
-            return { found: true, hitCycle: false };
-          }
-        }
-        if (check(resolved.node, resolved.location?.source?.absoluteRef ?? from)) {
-          setNodeCacheEntry(memo, node, cacheKey, true);
-          return { found: true, hitCycle: false };
-        }
-      }
+    for (const entry of visitedNodes) {
+      setNodeCacheEntry(memo, entry.node, entry.cacheKey, false);
     }
-
-    let foundInContainer = false;
-    forEachContainerSubschema(node, undefined, (sub) => {
-      if (!foundInContainer && check(sub, from)) {
-        foundInContainer = true;
-      }
-    });
-    if (foundInContainer) {
-      setNodeCacheEntry(memo, node, cacheKey, true);
-      return { found: true, hitCycle: false };
-    }
-
-    for (const key of COMBINATOR_KEYS) {
-      const branches = node[key];
-      if (Array.isArray(branches)) {
-        for (const branch of branches) {
-          if (check(branch, from)) {
-            setNodeCacheEntry(memo, node, cacheKey, true);
-            return { found: true, hitCycle: false };
-          }
-        }
-      }
-    }
-
-    if (!hitCycle) {
-      setNodeCacheEntry(memo, node, cacheKey, false);
-    }
-    return { found: false, hitCycle };
+    return false;
   };
-
-  return (schema, from) => visit(schema, from, new Set()).found;
 }
 
-function buildEtagVariantOptions(
+interface AdditionalPropertiesExclusion {
+  readonly declaredProps: ReadonlySet<string>;
+  readonly patternRegexes: readonly RegExp[];
+}
+
+function compileExclusionForNode(node: UnknownRecord): AdditionalPropertiesExclusion {
+  const declaredProps = new Set<string>(
+    isRecord(node.properties) ? Object.keys(node.properties) : [],
+  );
+  const patternRegexes: RegExp[] = [];
+  if (isRecord(node.patternProperties)) {
+    for (const pattern of Object.keys(node.patternProperties)) {
+      try {
+        patternRegexes.push(new RegExp(pattern));
+      } catch {
+        // Ignore invalid patternProperties regexes.
+      }
+    }
+  }
+  return { declaredProps, patternRegexes };
+}
+
+function addPropExcludesName(
+  exclusions: ReadonlyMap<string, AdditionalPropertiesExclusion>,
+  addPropFrag: SchemaFragment,
+  propName: string,
+): boolean {
+  const entry =
+    exclusions.get(fragmentId(addPropFrag)) ?? exclusions.get(schemaNodeIdentity(addPropFrag.node));
+  if (!entry) {
+    return false;
+  }
+  if (entry.declaredProps.has(propName)) {
+    return true;
+  }
+  return entry.patternRegexes.some((re) => re.test(propName));
+}
+
+function buildEtagVariantContext(
   fragments: readonly SchemaFragment[],
   env: EtagWalkEnv,
-): FlattenedVariantOptions {
+): {
+  readonly variantOptions: FlattenedVariantOptions;
+  readonly addPropExclusions: ReadonlyMap<string, AdditionalPropertiesExclusion>;
+} {
   const relevantPropNames = new Set<string>();
+  const addPropExclusions = new Map<string, AdditionalPropertiesExclusion>();
   let hasRelevantAdditionalProps = false;
-  const seen = new Set<unknown>();
+  const seen = new Set<string>();
 
-  const collectRelevantNames = (node: unknown, from: string | undefined): void => {
-    if (!isRecord(node) || seen.has(node)) {
+  const collectRelevantNames = (
+    node: unknown,
+    nodeLoc: RedoclyLocation | undefined,
+    from: string | undefined,
+  ): void => {
+    if (!isRecord(node)) {
       return;
     }
-    seen.add(node);
+    const visitId = `${schemaNodeIdentity(node)}::${nodeLoc ? locationKey(nodeLoc) : ""}::${from ?? ""}`;
+    if (seen.has(visitId)) {
+      return;
+    }
+    seen.add(visitId);
 
     if (isRecord(node.properties)) {
       for (const [propName, propSchema] of Object.entries(node.properties)) {
@@ -322,49 +374,60 @@ function buildEtagVariantOptions(
       }
     }
 
-    if (
-      !hasRelevantAdditionalProps &&
-      isRecord(node.additionalProperties) &&
-      env.hasReachableEtag(node.additionalProperties, from)
-    ) {
-      hasRelevantAdditionalProps = true;
+    if (isRecord(node.additionalProperties)) {
+      const exclusion = compileExclusionForNode(node);
+      const addPropLoc = nodeLoc?.child(["additionalProperties"]);
+      if (addPropLoc) {
+        addPropExclusions.set(locationKey(addPropLoc), exclusion);
+      }
+      addPropExclusions.set(schemaNodeIdentity(node.additionalProperties), exclusion);
+      if (!hasRelevantAdditionalProps && env.hasReachableEtag(node.additionalProperties, from)) {
+        hasRelevantAdditionalProps = true;
+      }
     }
 
     if (typeof node.$ref === "string") {
       const resolved = safeResolveSchema(env.ctx.resolve, node, from);
       if (resolved) {
         for (const hop of getRefIntermediateHops(node, resolved, { reverse: false })) {
-          collectRelevantNames(hop.node, hop.location?.source?.absoluteRef ?? from);
+          collectRelevantNames(hop.node, hop.location, hop.location?.source?.absoluteRef ?? from);
         }
-        collectRelevantNames(resolved.node, resolved.location?.source?.absoluteRef ?? from);
+        collectRelevantNames(
+          resolved.node,
+          resolved.location,
+          resolved.location?.source?.absoluteRef ?? from,
+        );
       }
     }
 
     for (const key of COMBINATOR_KEYS) {
       const branches = node[key];
       if (Array.isArray(branches)) {
-        for (const branch of branches) {
-          collectRelevantNames(branch, from);
+        for (const [index, branch] of branches.entries()) {
+          collectRelevantNames(branch, nodeLoc?.child([key, index]), from);
         }
       }
     }
   };
 
   for (const frag of fragments) {
-    collectRelevantNames(frag.node, frag.from);
+    collectRelevantNames(frag.node, frag.location, frag.from);
   }
 
   return {
-    variantSignature: (variant) => {
-      const types = formatAllowedTypes(variant.typeConstraint.allowed, ",");
-      const propEntries = [...variant.properties.entries()]
-        .filter(([name]) => relevantPropNames.has(name))
-        .map(([name, prop]) => [name, prop.fragments.map(fragmentId).sort()] as const)
-        .sort(([a], [b]) => a.localeCompare(b));
-      const addPropIds = hasRelevantAdditionalProps
-        ? variant.additionalPropertiesSchemas.map(fragmentId).sort()
-        : [];
-      return JSON.stringify([types, propEntries, addPropIds]);
+    addPropExclusions,
+    variantOptions: {
+      variantSignature: (variant) => {
+        const types = formatAllowedTypes(variant.typeConstraint.allowed, ",");
+        const propEntries = [...variant.properties.entries()]
+          .filter(([name]) => hasRelevantAdditionalProps || relevantPropNames.has(name))
+          .map(([name, prop]) => [name, prop.fragments.map(fragmentId).sort()] as const)
+          .sort(([a], [b]) => a.localeCompare(b));
+        const addPropIds = hasRelevantAdditionalProps
+          ? variant.additionalPropertiesSchemas.map(fragmentId).sort()
+          : [];
+        return JSON.stringify([types, propEntries, addPropIds]);
+      },
     },
   };
 }
@@ -402,7 +465,7 @@ function forEachContainerSubschema(
   } else if (!skipConjunctive && isRecord(node.items)) {
     visit(node.items, nodeLoc?.child(["items"]));
   }
-  if (Array.isArray(node.prefixItems)) {
+  if (!skipConjunctive && Array.isArray(node.prefixItems)) {
     for (const [index, item] of node.prefixItems.entries()) {
       visit(item, nodeLoc?.child(["prefixItems", index]));
     }
@@ -430,6 +493,10 @@ function collectRawParameterSchemas(
   listLocation: RedoclyLocation,
   ctx: RedoclyUserContext,
   out: SchemaRootEntry[],
+  options?: {
+    readonly skipIdentities?: ReadonlySet<string>;
+    readonly recordIdentities?: Set<string>;
+  },
 ): void {
   if (!Array.isArray(rawParams)) {
     return;
@@ -438,6 +505,16 @@ function collectRawParameterSchemas(
     const resolved = resolveRecordWithLocation(ctx.resolve, rawParam, listLocation.child([index]));
     if (!resolved) {
       continue;
+    }
+    const paramIdentity =
+      typeof resolved.node.name === "string" && typeof resolved.node.in === "string"
+        ? `${resolved.node.in}:${resolved.node.name}`
+        : undefined;
+    if (paramIdentity && options?.skipIdentities?.has(paramIdentity)) {
+      continue;
+    }
+    if (paramIdentity && options?.recordIdentities) {
+      options.recordIdentities.add(paramIdentity);
     }
     if (resolved.node.schema !== undefined) {
       out.push({ schema: resolved.node.schema, location: resolved.location.child(["schema"]) });
@@ -516,17 +593,20 @@ function collectOperationSchemaRoots(
 ): SchemaRootEntry[] {
   const roots: SchemaRootEntry[] = [];
   const operationLocation = pathEntry.operationLocation(method);
-  collectRawParameterSchemas(
-    pathItem.parameters,
-    pathEntry.fieldLocation("parameters"),
-    ctx,
-    roots,
-  );
+  const overriddenParams = new Set<string>();
   collectRawParameterSchemas(
     operation.parameters,
     operationLocation.child(["parameters"]),
     ctx,
     roots,
+    { recordIdentities: overriddenParams },
+  );
+  collectRawParameterSchemas(
+    pathItem.parameters,
+    pathEntry.fieldLocation("parameters"),
+    ctx,
+    roots,
+    { skipIdentities: overriddenParams },
   );
   for (const bodyEntry of extractRequestBodyMediaSchemas(
     operation,
@@ -990,7 +1070,10 @@ function responseHasProblemCode(
   );
   return problemSchemas.some((entry) =>
     flattenObjectBranches(entry.schema, ctx, entry.schemaLocation.source?.absoluteRef).some(
-      (branch) => extractBranchProblemCodes(branch, ctx).includes(expectedCode),
+      (branch) => {
+        const codes = extractBranchProblemCodes(branch, ctx);
+        return codes.length === 1 && codes[0] === expectedCode;
+      },
     ),
   );
 }
@@ -1149,6 +1232,7 @@ function pureUnionKeyword(node: UnknownRecord): "oneOf" | "anyOf" | undefined {
     isRecord(node.properties) ||
     isRecord(node.additionalProperties) ||
     isRecord(node.items) ||
+    Array.isArray(node.prefixItems) ||
     isRecord(node.unevaluatedProperties)
   ) {
     return undefined;
@@ -1172,20 +1256,105 @@ function dedupeFragments(fragments: readonly SchemaFragment[]): SchemaFragment[]
   return out;
 }
 
-function combineFragmentBranchLists(
-  base: readonly (readonly SchemaFragment[])[],
-  incoming: readonly (readonly SchemaFragment[])[],
-): { readonly branches: (readonly SchemaFragment[])[]; readonly truncated: boolean } {
-  if (incoming.every((list) => list.length === 0)) {
+interface IndexedItemConstraint {
+  readonly fragment: SchemaFragment;
+  readonly startIndex: number;
+}
+
+interface PrefixItemConstraint {
+  readonly fragment: SchemaFragment;
+  readonly index: number;
+}
+
+interface ContainerBranch {
+  readonly items: readonly IndexedItemConstraint[];
+  readonly prefixItems: readonly PrefixItemConstraint[];
+  readonly unevaluatedProperties: readonly SchemaFragment[];
+}
+
+interface ContainerBranchResult {
+  readonly branches: readonly ContainerBranch[];
+  readonly truncated: boolean;
+  readonly hitCycle: boolean;
+}
+
+const EMPTY_CONTAINER_BRANCH: ContainerBranch = {
+  items: [],
+  prefixItems: [],
+  unevaluatedProperties: [],
+};
+
+function isEmptyContainerBranch(branch: ContainerBranch): boolean {
+  return (
+    branch.items.length === 0 &&
+    branch.prefixItems.length === 0 &&
+    branch.unevaluatedProperties.length === 0
+  );
+}
+
+function dedupeIndexedItems(items: readonly IndexedItemConstraint[]): IndexedItemConstraint[] {
+  const seen = new Set<string>();
+  const out: IndexedItemConstraint[] = [];
+  for (const entry of items) {
+    if (!isRecord(entry.fragment.node)) {
+      continue;
+    }
+    const key = `${entry.startIndex}:${fragmentId(entry.fragment)}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(entry);
+    }
+  }
+  return out;
+}
+
+function dedupePrefixItems(items: readonly PrefixItemConstraint[]): PrefixItemConstraint[] {
+  const seen = new Set<string>();
+  const out: PrefixItemConstraint[] = [];
+  for (const entry of items) {
+    if (!isRecord(entry.fragment.node)) {
+      continue;
+    }
+    const key = `${entry.index}:${fragmentId(entry.fragment)}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(entry);
+    }
+  }
+  return out;
+}
+
+function containerBranchKey(branch: ContainerBranch): string {
+  const itemKeys = branch.items.map((e) => `${e.startIndex}:${fragmentId(e.fragment)}`).sort();
+  const prefixKeys = branch.prefixItems.map((e) => `${e.index}:${fragmentId(e.fragment)}`).sort();
+  const unevalKeys = branch.unevaluatedProperties.map(fragmentId).sort();
+  return JSON.stringify([itemKeys, prefixKeys, unevalKeys]);
+}
+
+function combineContainerBranches(
+  base: readonly ContainerBranch[],
+  incoming: readonly ContainerBranch[],
+): { readonly branches: ContainerBranch[]; readonly truncated: boolean } {
+  if (incoming.length === 1 && incoming[0] && isEmptyContainerBranch(incoming[0])) {
     return { branches: [...base], truncated: false };
   }
+  if (base.length === 1 && base[0] && isEmptyContainerBranch(base[0])) {
+    return { branches: [...incoming], truncated: false };
+  }
   const seen = new Set<string>();
-  const out: (readonly SchemaFragment[])[] = [];
+  const out: ContainerBranch[] = [];
   let truncated = false;
   for (const left of base) {
     for (const right of incoming) {
-      const merged = dedupeFragments([...left, ...right]);
-      const key = merged.map(fragmentId).sort().join("&");
+      const merged: ContainerBranch = {
+        items: dedupeIndexedItems([...left.items, ...right.items]),
+        prefixItems: dedupePrefixItems([...left.prefixItems, ...right.prefixItems]),
+        unevaluatedProperties: dedupeFragments([
+          ...left.unevaluatedProperties,
+          ...right.unevaluatedProperties,
+        ]),
+      };
+      const key = containerBranchKey(merged);
       if (seen.has(key)) {
         continue;
       }
@@ -1200,18 +1369,206 @@ function combineFragmentBranchLists(
   return { branches: out, truncated };
 }
 
-interface ConjunctiveContainerBranches {
-  readonly items: readonly (readonly SchemaFragment[])[];
-  readonly unevaluatedProperties: readonly (readonly SchemaFragment[])[];
+function dedupeContainerBranches(list: readonly ContainerBranch[]): {
+  readonly branches: ContainerBranch[];
   readonly truncated: boolean;
+} {
+  const seen = new Set<string>();
+  const out: ContainerBranch[] = [];
+  let truncated = false;
+  for (const branch of list) {
+    const key = containerBranchKey(branch);
+    if (seen.has(key)) {
+      continue;
+    }
+    if (out.length >= MAX_OBJECT_VARIANTS) {
+      truncated = true;
+      continue;
+    }
+    seen.add(key);
+    out.push(branch);
+  }
+  return { branches: out, truncated };
 }
 
-interface QueuedUnion {
-  readonly unionKey: "oneOf" | "anyOf";
-  readonly branches: readonly unknown[];
-  readonly location: RedoclyLocation;
-  readonly from: string | undefined;
-  readonly context: SchemaContext;
+function collectNodeContainerBranches(
+  node: unknown,
+  nodeLoc: RedoclyLocation,
+  nodeFrom: string | undefined,
+  nodeContext: SchemaContext,
+  env: EtagWalkEnv,
+  ancestors: ReadonlySet<unknown>,
+): ContainerBranchResult {
+  if (!isRecord(node)) {
+    return { branches: [EMPTY_CONTAINER_BRANCH], truncated: false, hitCycle: false };
+  }
+  if (ancestors.has(node)) {
+    return { branches: [EMPTY_CONTAINER_BRANCH], truncated: false, hitCycle: true };
+  }
+
+  const cacheKey = `${locationKey(nodeLoc)}::${nodeFrom ?? ""}::${contextKey(nodeContext, env.ignoreMatcher)}`;
+  const cached = env.containerMemo.get(node)?.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
+  const nextAncestors = new Set<unknown>(ancestors);
+  nextAncestors.add(node);
+
+  const localItems: IndexedItemConstraint[] = [];
+  const localPrefixItems: PrefixItemConstraint[] = [];
+  const localUnevaluated: SchemaFragment[] = [];
+
+  if (Array.isArray(node.prefixItems)) {
+    for (const [index, item] of node.prefixItems.entries()) {
+      if (isRecord(item)) {
+        localPrefixItems.push({
+          index,
+          fragment: {
+            node: item,
+            location: nodeLoc.child(["prefixItems", index]),
+            ...(nodeFrom !== undefined ? { from: nodeFrom } : {}),
+          },
+        });
+      }
+    }
+  }
+  if (isRecord(node.items)) {
+    localItems.push({
+      startIndex: Array.isArray(node.prefixItems) ? node.prefixItems.length : 0,
+      fragment: {
+        node: node.items,
+        location: nodeLoc.child(["items"]),
+        ...(nodeFrom !== undefined ? { from: nodeFrom } : {}),
+      },
+    });
+  }
+  if (isRecord(node.unevaluatedProperties)) {
+    localUnevaluated.push({
+      node: node.unevaluatedProperties,
+      location: nodeLoc.child(["unevaluatedProperties"]),
+      ...(nodeFrom !== undefined ? { from: nodeFrom } : {}),
+    });
+  }
+
+  forEachContainerSubschema(
+    node,
+    nodeLoc,
+    (sub, subLoc) => {
+      const targetLoc = subLoc ?? nodeLoc;
+      inspectFragmentsForEtag(
+        [
+          {
+            node: sub,
+            location: targetLoc,
+            ...(nodeFrom !== undefined ? { from: nodeFrom } : {}),
+          },
+        ],
+        targetLoc,
+        nodeContext,
+        env,
+      );
+    },
+    { skipConjunctiveContainers: true },
+  );
+
+  let branches: readonly ContainerBranch[] = [
+    {
+      items: localItems,
+      prefixItems: localPrefixItems,
+      unevaluatedProperties: localUnevaluated,
+    },
+  ];
+  let truncated = false;
+  let hitCycle = false;
+
+  const applyConjunctive = (res: ContainerBranchResult): void => {
+    if (res.hitCycle) {
+      hitCycle = true;
+    }
+    if (res.truncated) {
+      truncated = true;
+    }
+    const merged = combineContainerBranches(branches, res.branches);
+    branches = merged.branches;
+    if (merged.truncated) {
+      truncated = true;
+    }
+  };
+
+  visitUnignoredRefTargets(
+    node,
+    nodeLoc,
+    nodeFrom,
+    nodeContext,
+    env,
+    (targetNode, targetLoc, targetFrom, targetContext) => {
+      applyConjunctive(
+        collectNodeContainerBranches(
+          targetNode,
+          targetLoc,
+          targetFrom,
+          targetContext,
+          env,
+          nextAncestors,
+        ),
+      );
+    },
+  );
+
+  if (Array.isArray(node.allOf)) {
+    for (const [index, part] of node.allOf.entries()) {
+      applyConjunctive(
+        collectNodeContainerBranches(
+          part,
+          nodeLoc.child(["allOf", index]),
+          nodeFrom,
+          nodeContext,
+          env,
+          nextAncestors,
+        ),
+      );
+    }
+  }
+
+  for (const unionKey of ["oneOf", "anyOf"] as const) {
+    const union = node[unionKey];
+    if (!Array.isArray(union) || union.length === 0) {
+      continue;
+    }
+    const unionCollected: ContainerBranch[] = [];
+    let unionTruncated = false;
+    let unionHitCycle = false;
+    for (const [index, part] of union.entries()) {
+      const partRes = collectNodeContainerBranches(
+        part,
+        nodeLoc.child([unionKey, index]),
+        nodeFrom,
+        nodeContext,
+        env,
+        nextAncestors,
+      );
+      if (partRes.hitCycle) {
+        unionHitCycle = true;
+      }
+      if (partRes.truncated) {
+        unionTruncated = true;
+      }
+      unionCollected.push(...partRes.branches);
+    }
+    const dedupedUnion = dedupeContainerBranches(unionCollected);
+    applyConjunctive({
+      branches: dedupedUnion.branches,
+      truncated: unionTruncated || dedupedUnion.truncated,
+      hitCycle: unionHitCycle,
+    });
+  }
+
+  const result: ContainerBranchResult = { branches, truncated, hitCycle };
+  if (!hitCycle) {
+    setNodeCacheEntry(env.containerMemo, node, cacheKey, result);
+  }
+  return result;
 }
 
 function collectConjunctiveContainerBranches(
@@ -1219,138 +1576,82 @@ function collectConjunctiveContainerBranches(
   fallbackLoc: RedoclyLocation,
   context: SchemaContext,
   env: EtagWalkEnv,
-  seen: ReadonlySet<unknown>,
-): ConjunctiveContainerBranches {
-  const spineSeen = new Set<unknown>(seen);
-  const directItems: SchemaFragment[] = [];
-  const directUnevaluated: SchemaFragment[] = [];
-  const unions: QueuedUnion[] = [];
-
-  const walkSpine = (
-    node: unknown,
-    nodeLoc: RedoclyLocation,
-    nodeFrom: string | undefined,
-    nodeContext: SchemaContext,
-  ): void => {
-    if (!isRecord(node) || spineSeen.has(node)) {
-      return;
-    }
-    spineSeen.add(node);
-
-    visitUnignoredRefTargets(
-      node,
-      nodeLoc,
-      nodeFrom,
-      nodeContext,
-      env,
-      (targetNode, targetLoc, targetFrom, targetContext) => {
-        walkSpine(targetNode, targetLoc, targetFrom, targetContext);
-      },
-    );
-
-    if (isRecord(node.items)) {
-      directItems.push({
-        node: node.items,
-        location: nodeLoc.child(["items"]),
-        ...(nodeFrom !== undefined ? { from: nodeFrom } : {}),
-      });
-    }
-    if (isRecord(node.unevaluatedProperties)) {
-      directUnevaluated.push({
-        node: node.unevaluatedProperties,
-        location: nodeLoc.child(["unevaluatedProperties"]),
-        ...(nodeFrom !== undefined ? { from: nodeFrom } : {}),
-      });
-    }
-
-    forEachContainerSubschema(
-      node,
-      nodeLoc,
-      (sub, subLoc) => {
-        const targetLoc = subLoc ?? nodeLoc;
-        inspectFragmentsForEtag(
-          [
-            {
-              node: sub,
-              location: targetLoc,
-              ...(nodeFrom !== undefined ? { from: nodeFrom } : {}),
-            },
-          ],
-          targetLoc,
-          nodeContext,
-          env,
-        );
-      },
-      { skipConjunctiveContainers: true },
-    );
-
-    if (Array.isArray(node.allOf)) {
-      for (const [index, branch] of node.allOf.entries()) {
-        walkSpine(branch, nodeLoc.child(["allOf", index]), nodeFrom, nodeContext);
-      }
-    }
-
-    for (const unionKey of ["oneOf", "anyOf"] as const) {
-      const branches = node[unionKey];
-      if (Array.isArray(branches) && branches.length > 0) {
-        unions.push({
-          unionKey,
-          branches,
-          location: nodeLoc,
-          from: nodeFrom,
-          context: nodeContext,
-        });
-      }
-    }
-  };
-
-  for (const rootFrag of roots) {
-    walkSpine(rootFrag.node, rootFrag.location ?? fallbackLoc, rootFrag.from, context);
-  }
-
-  let itemBranches: readonly (readonly SchemaFragment[])[] = [dedupeFragments(directItems)];
-  let unevaluatedBranches: readonly (readonly SchemaFragment[])[] = [
-    dedupeFragments(directUnevaluated),
-  ];
+): { readonly branches: readonly ContainerBranch[]; readonly truncated: boolean } {
+  let branches: readonly ContainerBranch[] = [EMPTY_CONTAINER_BRANCH];
   let truncated = false;
-
-  for (const union of unions) {
-    const unionItems: (readonly SchemaFragment[])[] = [];
-    const unionUnevaluated: (readonly SchemaFragment[])[] = [];
-    for (const [index, branch] of union.branches.entries()) {
-      const branchLoc = union.location.child([union.unionKey, index]);
-      const branchRes = collectConjunctiveContainerBranches(
-        [
-          {
-            node: branch,
-            location: branchLoc,
-            ...(union.from !== undefined ? { from: union.from } : {}),
-          },
-        ],
-        branchLoc,
-        union.context,
-        env,
-        spineSeen,
-      );
-      if (branchRes.truncated) {
-        truncated = true;
-      }
-      unionItems.push(...branchRes.items);
-      unionUnevaluated.push(...branchRes.unevaluatedProperties);
-    }
-    const mergedItems = combineFragmentBranchLists(itemBranches, unionItems);
-    itemBranches = mergedItems.branches;
-    if (mergedItems.truncated) {
+  for (const rootFrag of roots) {
+    const res = collectNodeContainerBranches(
+      rootFrag.node,
+      rootFrag.location ?? fallbackLoc,
+      rootFrag.from,
+      context,
+      env,
+      new Set(),
+    );
+    if (res.truncated) {
       truncated = true;
     }
-    const mergedUnevaluated = combineFragmentBranchLists(unevaluatedBranches, unionUnevaluated);
-    unevaluatedBranches = mergedUnevaluated.branches;
-    if (mergedUnevaluated.truncated) {
+    const merged = combineContainerBranches(branches, res.branches);
+    branches = merged.branches;
+    if (merged.truncated) {
       truncated = true;
     }
   }
+  return { branches, truncated };
+}
 
-  return { items: itemBranches, unevaluatedProperties: unevaluatedBranches, truncated };
+function inspectContainerBranch(
+  branch: ContainerBranch,
+  fallbackLoc: RedoclyLocation,
+  context: SchemaContext,
+  env: EtagWalkEnv,
+): void {
+  if (branch.unevaluatedProperties.length > 0) {
+    inspectFragmentsForEtag(
+      branch.unevaluatedProperties,
+      branch.unevaluatedProperties[0]?.location ?? fallbackLoc,
+      context,
+      env,
+    );
+  }
+
+  if (branch.items.length === 0 && branch.prefixItems.length === 0) {
+    return;
+  }
+
+  let maxPrefix = 0;
+  for (const entry of branch.items) {
+    if (entry.startIndex > maxPrefix) {
+      maxPrefix = entry.startIndex;
+    }
+  }
+  for (const entry of branch.prefixItems) {
+    if (entry.index + 1 > maxPrefix) {
+      maxPrefix = entry.index + 1;
+    }
+  }
+
+  for (let i = 0; i < maxPrefix; i += 1) {
+    const indexFrags: SchemaFragment[] = [];
+    for (const entry of branch.prefixItems) {
+      if (entry.index === i) {
+        indexFrags.push(entry.fragment);
+      }
+    }
+    for (const entry of branch.items) {
+      if (entry.startIndex <= i) {
+        indexFrags.push(entry.fragment);
+      }
+    }
+    if (indexFrags.length > 0) {
+      inspectFragmentsForEtag(indexFrags, indexFrags[0]?.location ?? fallbackLoc, context, env);
+    }
+  }
+
+  if (branch.items.length > 0) {
+    const tailFrags = branch.items.map((entry) => entry.fragment);
+    inspectFragmentsForEtag(tailFrags, tailFrags[0]?.location ?? fallbackLoc, context, env);
+  }
 }
 
 function inspectFragmentsForEtag(
@@ -1359,6 +1660,9 @@ function inspectFragmentsForEtag(
   context: SchemaContext,
   env: EtagWalkEnv,
 ): void {
+  if (fragments.some((frag) => frag.node === false)) {
+    return;
+  }
   const uniqueFragments = dedupeFragments(fragments);
   if (uniqueFragments.length === 0) {
     return;
@@ -1440,7 +1744,7 @@ function inspectFragmentsForEtag(
     }
   }
 
-  const variantOptions = buildEtagVariantOptions(uniqueFragments, env);
+  const { variantOptions, addPropExclusions } = buildEtagVariantContext(uniqueFragments, env);
   let variants: readonly FlattenedObjectVariant[] = [];
   let initialized = false;
   let truncated = false;
@@ -1485,8 +1789,21 @@ function inspectFragmentsForEtag(
 
   for (const variant of variants) {
     for (const [propName, prop] of variant.properties.entries()) {
+      const applicableAddProps = variant.additionalPropertiesSchemas.filter(
+        (addFrag) => !addPropExcludesName(addPropExclusions, addFrag, propName),
+      );
+      const effectiveFragments: readonly SchemaFragment[] =
+        applicableAddProps.length > 0
+          ? [
+              ...prop.fragments,
+              ...applicableAddProps.filter(
+                (addFrag) => !prop.fragments.some((p) => fragmentId(p) === fragmentId(addFrag)),
+              ),
+            ]
+          : prop.fragments;
+
       const unignoredFragments: SchemaFragment[] = [];
-      for (const frag of prop.fragments) {
+      for (const frag of effectiveFragments) {
         const fragSchemaName =
           extractPointerContext(frag.location?.pointer).schema ?? context.schema;
         const fragRootKey = componentSchemaRootKey(frag.location);
@@ -1506,10 +1823,12 @@ function inspectFragmentsForEtag(
       }
       const primaryPropLoc = unignoredFragments[0]?.location ?? prop.location;
       const reportLoc = primaryPropLoc ? primaryPropLoc.key() : fallbackLoc;
+      const effectiveProp: TrackedProperty =
+        effectiveFragments === prop.fragments ? prop : { ...prop, fragments: effectiveFragments };
       if (isEtagFieldName(propName)) {
-        env.onEtagProperty(propName, prop, reportLoc);
+        env.onEtagProperty(propName, effectiveProp, reportLoc);
       }
-      inspectFragmentsForEtag(prop.fragments, primaryPropLoc ?? fallbackLoc, context, env);
+      inspectFragmentsForEtag(effectiveFragments, primaryPropLoc ?? fallbackLoc, context, env);
     }
 
     if (variant.additionalPropertiesSchemas.length > 0) {
@@ -1522,25 +1841,17 @@ function inspectFragmentsForEtag(
     }
   }
 
-  const containerBranches = collectConjunctiveContainerBranches(
+  const containerRes = collectConjunctiveContainerBranches(
     uniqueFragments,
     fallbackLoc,
     context,
     env,
-    new Set(),
   );
-  if (containerBranches.truncated) {
+  if (containerRes.truncated) {
     env.onTruncated(uniqueFragments[0]?.location ?? fallbackLoc);
   }
-  for (const itemFrags of containerBranches.items) {
-    if (itemFrags.length > 0) {
-      inspectFragmentsForEtag(itemFrags, itemFrags[0]?.location ?? fallbackLoc, context, env);
-    }
-  }
-  for (const unevalFrags of containerBranches.unevaluatedProperties) {
-    if (unevalFrags.length > 0) {
-      inspectFragmentsForEtag(unevalFrags, unevalFrags[0]?.location ?? fallbackLoc, context, env);
-    }
+  for (const containerBranch of containerRes.branches) {
+    inspectContainerBranch(containerBranch, fallbackLoc, context, env);
   }
 }
 
@@ -1563,6 +1874,7 @@ const ads0014EtagFieldShape: RedoclyOas3Rule = createRootRule(
   ({ root, ctx, ignoreMatcher, reportOnce }) => {
     const visited = new Set<string>();
     const hasReachableEtag = createEtagReachabilityChecker(ctx);
+    const containerMemo = new Map<object, Map<string, ContainerBranchResult>>();
 
     const onEtagProperty = (
       propName: string,
@@ -1613,6 +1925,7 @@ const ads0014EtagFieldShape: RedoclyOas3Rule = createRootRule(
           visibility,
           visited,
           hasReachableEtag,
+          containerMemo,
           onEtagProperty,
           onTruncated,
         },

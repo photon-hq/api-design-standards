@@ -225,6 +225,82 @@ describe("ADS-0013 error problem and webhook rules", () => {
       });
       expect(invalidFindings).toHaveLength(1);
       expect(invalidFindings[0]?.message).toContain("UPSTREAM_FAILURE");
+
+      schemas.UpstreamFailureProblem = {
+        allOf: [
+          { $ref: "#/components/schemas/ProblemDetails" },
+          {
+            type: "object",
+            required: ["code"],
+            properties: {
+              code: { anyOf: [false, { const: "UPSTREAM_FAILURE" }] },
+            },
+          },
+        ],
+      };
+      expect(
+        await harness.lintDoc(doc, { rulesFilter: ["ads-0013-version-error-problems"] }),
+      ).toEqual([]);
+
+      schemas.UpstreamFailureProblem = {
+        allOf: [
+          { $ref: "#/components/schemas/ProblemDetails" },
+          {
+            type: "object",
+            required: ["code"],
+            properties: {
+              code: {
+                type: "string",
+                const: "UPSTREAM_FAILURE",
+                anyOf: [{ enum: ["UPSTREAM_FAILURE", 1] }],
+              },
+            },
+          },
+        ],
+      };
+      expect(
+        await harness.lintDoc(doc, { rulesFilter: ["ads-0013-version-error-problems"] }),
+      ).toEqual([]);
+
+      schemas.UpstreamFailureProblem = {
+        allOf: [
+          { $ref: "#/components/schemas/ProblemDetails" },
+          {
+            type: "object",
+            required: ["code"],
+            properties: {
+              code: {
+                oneOf: [{ const: "UPSTREAM_FAILURE" }, { enum: ["UPSTREAM_FAILURE", "CONFLICT"] }],
+              },
+            },
+          },
+        ],
+      };
+      const overlapFindings = await harness.lintDoc(doc, {
+        rulesFilter: ["ads-0013-version-error-problems"],
+      });
+      expect(overlapFindings).toHaveLength(1);
+      expect(overlapFindings[0]?.message).toContain("UPSTREAM_FAILURE");
+
+      schemas.UpstreamFailureProblem = {
+        allOf: [
+          { $ref: "#/components/schemas/ProblemDetails" },
+          {
+            type: "object",
+            required: ["code"],
+            properties: {
+              code: {
+                anyOf: [{ type: "integer", const: "UPSTREAM_FAILURE" }, { const: "CONFLICT" }],
+              },
+            },
+          },
+        ],
+      };
+      const unsatFindings = await harness.lintDoc(doc, {
+        rulesFilter: ["ads-0013-version-error-problems"],
+      });
+      expect(unsatFindings).toHaveLength(1);
+      expect(unsatFindings[0]?.message).toContain("UPSTREAM_FAILURE");
     });
   });
 
