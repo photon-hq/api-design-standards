@@ -3,6 +3,7 @@ import { isUndocumentedOperation, iterateRootPathItems } from "../../src/openapi
 import {
   combineTypeConstraintAllOf,
   computeTypeConstraint,
+  getRefIntermediateHops,
   isRecord,
   MAX_OBJECT_VARIANTS,
   resolveRecordWithLocation,
@@ -327,6 +328,7 @@ function collectEffectiveStringLiterals(
     node: unknown,
     currentFrom: string | undefined,
     ancestors: ReadonlySet<unknown>,
+    followRef: boolean,
   ): LiteralCollectionResult => {
     if (node === false) {
       return { typeOk: false, values: [], hitCycle: false };
@@ -338,7 +340,7 @@ function collectEffectiveStringLiterals(
       return { typeOk: false, values: null, hitCycle: true };
     }
 
-    const cacheKey = currentFrom ?? "";
+    const cacheKey = `${followRef ? "1" : "0"}:${currentFrom ?? ""}`;
     const cached = memo.get(node)?.get(cacheKey);
     if (cached) {
       return cached;
@@ -371,13 +373,28 @@ function collectEffectiveStringLiterals(
       candidates.push(enumStrings);
     }
 
-    if (typeof node.$ref === "string") {
+    if (followRef && typeof node.$ref === "string") {
       const resolved = safeResolveSchema(ctx.resolve, node, currentFrom);
       if (resolved) {
+        for (const hop of getRefIntermediateHops(node, resolved, { reverse: false })) {
+          const hopRes = visit(
+            hop.node,
+            hop.location?.source?.absoluteRef ?? currentFrom,
+            nextAncestors,
+            false,
+          );
+          if (hopRes.hitCycle) {
+            hitCycle = true;
+          }
+          if (hopRes.values !== null) {
+            candidates.push(new Set(hopRes.values));
+          }
+        }
         const refRes = visit(
           resolved.node,
           resolved.location?.source?.absoluteRef ?? currentFrom,
           nextAncestors,
+          true,
         );
         if (refRes.hitCycle) {
           hitCycle = true;
@@ -390,7 +407,7 @@ function collectEffectiveStringLiterals(
 
     if (Array.isArray(node.allOf)) {
       for (const branch of node.allOf) {
-        const branchRes = visit(branch, currentFrom, nextAncestors);
+        const branchRes = visit(branch, currentFrom, nextAncestors, true);
         if (branchRes.hitCycle) {
           hitCycle = true;
         }
@@ -411,7 +428,7 @@ function collectEffectiveStringLiterals(
         if (!computeTypeConstraint(branch, ctx.resolve, currentFrom).allowed.has("string")) {
           continue;
         }
-        const branchRes = visit(branch, currentFrom, nextAncestors);
+        const branchRes = visit(branch, currentFrom, nextAncestors, true);
         if (branchRes.hitCycle) {
           hitCycle = true;
         }
@@ -450,7 +467,7 @@ function collectEffectiveStringLiterals(
     return result;
   };
 
-  const res = visit(schema, from, new Set());
+  const res = visit(schema, from, new Set(), true);
   return { typeOk: res.typeOk, values: res.values };
 }
 
@@ -577,7 +594,13 @@ export function flattenObjectBranches(
     currentFrom: string | undefined,
     seen: ReadonlySet<unknown>,
   ): FlattenObjectResult => {
+    if (node === true) {
+      return { branches: [{ properties: new Map(), required: new Set() }], hitCycle: false };
+    }
     if (!isRecord(node)) {
+      return { branches: [], hitCycle: false };
+    }
+    if (!computeTypeConstraint(node, ctx.resolve, currentFrom).allowed.has("object")) {
       return { branches: [], hitCycle: false };
     }
     if (seen.has(node)) {
@@ -682,10 +705,7 @@ export function flattenObjectBranches(
       });
     }
 
-    const branches = baseBranches.filter(
-      (branch) => branch.properties.size > 0 || branch.required.size > 0,
-    );
-    const result: FlattenObjectResult = { branches, hitCycle };
+    const result: FlattenObjectResult = { branches: baseBranches, hitCycle };
     if (!hitCycle) {
       setNodeCacheEntry(memo, node, cacheKey, result);
     }

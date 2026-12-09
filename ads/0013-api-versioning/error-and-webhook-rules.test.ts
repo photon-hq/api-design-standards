@@ -327,6 +327,27 @@ describe("ADS-0013 error problem and webhook rules", () => {
         await harness.lintDoc(doc, { rulesFilter: ["ads-0013-version-error-problems"] }),
       ).toEqual([]);
 
+      schemas.BaseString = { type: "string" };
+      schemas.UpstreamCodeAlias = {
+        $ref: "#/components/schemas/BaseString",
+        const: "UPSTREAM_FAILURE",
+      };
+      schemas.UpstreamFailureProblem = {
+        allOf: [
+          { $ref: "#/components/schemas/ProblemDetails" },
+          {
+            type: "object",
+            required: ["code"],
+            properties: {
+              code: { anyOf: [{ $ref: "#/components/schemas/UpstreamCodeAlias" }] },
+            },
+          },
+        ],
+      };
+      expect(
+        await harness.lintDoc(doc, { rulesFilter: ["ads-0013-version-error-problems"] }),
+      ).toEqual([]);
+
       schemas.CodeDag0 = { type: "string", const: "UPSTREAM_FAILURE" };
       for (let i = 1; i <= 25; i += 1) {
         schemas[`CodeDag${i}`] = {

@@ -425,28 +425,49 @@ function buildEtagVariantContext(
           .sort(([a], [b]) => a.localeCompare(b));
         const addPropKeys = new Set<string>();
         for (const addFrag of variant.additionalPropertiesSchemas) {
-          if (env.hasReachableEtag(addFrag.node, addFrag.from)) {
-            addPropKeys.add(fragmentId(addFrag));
-            continue;
-          }
-          let constrainsTrackedProp = false;
+          const coveredNames: string[] = [];
           for (const name of relevantPropNames) {
             if (!addPropExcludesName(addPropExclusions, addFrag, name)) {
-              constrainsTrackedProp = true;
-              break;
+              coveredNames.push(name);
             }
           }
-          if (constrainsTrackedProp) {
-            const addTypes = formatAllowedTypes(
-              computeTypeConstraint(addFrag.node, resolve, addFrag.from).allowed,
-              ",",
-            );
-            const allowsEmpty = propertyAllowsEmptyString(
-              { name: "etag", fragments: [addFrag] },
-              resolve,
-            );
-            addPropKeys.add(`semantic:${addTypes}:${allowsEmpty ? "1" : "0"}`);
+          coveredNames.sort();
+          if (env.hasReachableEtag(addFrag.node, addFrag.from)) {
+            addPropKeys.add(`id:${fragmentId(addFrag)}:${coveredNames.join(",")}`);
+            continue;
           }
+          if (coveredNames.length === 0) {
+            continue;
+          }
+          const affectsNested =
+            coveredNames.some((name) => !isEtagFieldName(name)) &&
+            isRecord(addFrag.node) &&
+            (typeof addFrag.node.$ref === "string" ||
+              Array.isArray(addFrag.node.allOf) ||
+              Array.isArray(addFrag.node.oneOf) ||
+              Array.isArray(addFrag.node.anyOf) ||
+              isRecord(addFrag.node.properties) ||
+              isRecord(addFrag.node.additionalProperties) ||
+              isRecord(addFrag.node.patternProperties) ||
+              isRecord(addFrag.node.unevaluatedProperties) ||
+              isRecord(addFrag.node.items) ||
+              Array.isArray(addFrag.node.items) ||
+              Array.isArray(addFrag.node.prefixItems));
+          if (affectsNested) {
+            addPropKeys.add(`id:${fragmentId(addFrag)}:${coveredNames.join(",")}`);
+            continue;
+          }
+          const addTypes = formatAllowedTypes(
+            computeTypeConstraint(addFrag.node, resolve, addFrag.from).allowed,
+            ",",
+          );
+          const allowsEmpty = propertyAllowsEmptyString(
+            { name: "etag", fragments: [addFrag] },
+            resolve,
+          );
+          addPropKeys.add(
+            `semantic:${addTypes}:${allowsEmpty ? "1" : "0"}:${coveredNames.join(",")}`,
+          );
         }
         return JSON.stringify([types, propEntries, [...addPropKeys].sort()]);
       },

@@ -2307,13 +2307,13 @@ describe("ADS-0014 Redocly lint rules", () => {
                       properties: { etag: { type: "string", minLength: 1 } },
                     },
                     {
-                      oneOf: Array.from({ length: 17 }, (_, i) => ({
+                      anyOf: Array.from({ length: 17 }, (_, i) => ({
                         type: "object",
                         additionalProperties: { type: "string", description: `left ${i}` },
                       })),
                     },
                     {
-                      oneOf: Array.from({ length: 16 }, (_, i) => ({
+                      anyOf: Array.from({ length: 16 }, (_, i) => ({
                         type: "object",
                         additionalProperties: { type: "string", description: `right ${i}` },
                       })),
@@ -2331,6 +2331,92 @@ describe("ADS-0014 Redocly lint rules", () => {
           rulesFilter: [RULE],
         }),
       ).toEqual([]);
+
+      const patternShieldedAddPropDoc = minimalDoc({
+        paths: {
+          "/v1/pattern-shielded-etag": {
+            get: {
+              operationId: "getPatternShieldedEtag",
+              responses: {
+                "200": jsonResponse("Pattern exclusion shields etag from additionalProperties.", {
+                  allOf: [
+                    {
+                      type: "object",
+                      properties: {
+                        etag: { type: "string" },
+                        meta: { $ref: "#/components/schemas/ValidMeta" },
+                      },
+                    },
+                    {
+                      oneOf: [
+                        {
+                          type: "object",
+                          additionalProperties: { type: "string", minLength: 1 },
+                        },
+                        {
+                          type: "object",
+                          patternProperties: { "^e": {} },
+                          additionalProperties: { type: "string", minLength: 1 },
+                        },
+                      ],
+                    },
+                  ],
+                }),
+              },
+            },
+          },
+          "/v1/nested-fallback-etag": {
+            get: {
+              operationId: "getNestedFallbackEtag",
+              responses: {
+                "200": jsonResponse("Nested additionalProperties fallback.", {
+                  allOf: [
+                    {
+                      type: "object",
+                      properties: {
+                        item: {
+                          type: "object",
+                          properties: { etag: { type: "string" } },
+                        },
+                      },
+                    },
+                    {
+                      anyOf: [
+                        {
+                          type: "object",
+                          additionalProperties: {
+                            additionalProperties: { minLength: 1 },
+                          },
+                        },
+                        {
+                          type: "object",
+                          additionalProperties: {},
+                        },
+                      ],
+                    },
+                  ],
+                }),
+              },
+            },
+          },
+        },
+        components: {
+          schemas: {
+            ValidMeta: {
+              type: "object",
+              properties: { etag: { type: "string", minLength: 1 } },
+            },
+          },
+        },
+      });
+      const shieldedFindings = await harness.lintDoc(patternShieldedAddPropDoc, {
+        configPath: isolatedConfigPath,
+        rulesFilter: [RULE],
+      });
+      expect(shieldedFindings).toHaveLength(2);
+      expect(
+        shieldedFindings.every((f) => f.message.includes('Property "etag" allows an empty string')),
+      ).toBe(true);
 
       const prefixDoc = minimalDoc({
         paths: {
