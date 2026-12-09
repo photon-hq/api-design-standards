@@ -1,8 +1,12 @@
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { stringify as stringifyYaml } from "yaml";
 import {
   createLintHarness,
   docSchemas,
   type LintHarness,
+  PLUGIN_DIST,
   validVersionedDoc,
   widgetGetResponses,
 } from "./test-helpers.js";
@@ -321,6 +325,43 @@ describe("ADS-0013 error problem and webhook rules", () => {
       };
       expect(
         await harness.lintDoc(doc, { rulesFilter: ["ads-0013-version-error-problems"] }),
+      ).toEqual([]);
+
+      schemas.CodeDag0 = { type: "string", const: "UPSTREAM_FAILURE" };
+      for (let i = 1; i <= 25; i += 1) {
+        schemas[`CodeDag${i}`] = {
+          anyOf: [
+            { $ref: `#/components/schemas/CodeDag${i - 1}` },
+            { $ref: `#/components/schemas/CodeDag${i - 1}` },
+          ],
+        };
+      }
+      schemas.UpstreamFailureProblem = {
+        allOf: [
+          { $ref: "#/components/schemas/ProblemDetails" },
+          {
+            type: "object",
+            required: ["code"],
+            properties: {
+              code: { $ref: "#/components/schemas/CodeDag25" },
+            },
+          },
+        ],
+      };
+      const isolatedAds0013Config = join(harness.tempDir, "ads-0013-error-only.yaml");
+      await writeFile(
+        isolatedAds0013Config,
+        stringifyYaml({
+          plugins: [PLUGIN_DIST],
+          rules: { "photon-ads/ads-0013-version-error-problems": "error" },
+        }),
+        "utf8",
+      );
+      expect(
+        await harness.lintDoc(doc, {
+          configPath: isolatedAds0013Config,
+          rulesFilter: ["ads-0013-version-error-problems"],
+        }),
       ).toEqual([]);
     });
   });

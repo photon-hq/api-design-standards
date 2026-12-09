@@ -2294,6 +2294,44 @@ describe("ADS-0014 Redocly lint rules", () => {
       expect(scalarAddPropFindings).toHaveLength(1);
       expect(scalarAddPropFindings[0]?.message).toContain('Property "etag" allows an empty string');
 
+      const manyUnrelatedAddPropsDoc = minimalDoc({
+        paths: {
+          "/v1/many-unrelated-addprops": {
+            get: {
+              operationId: "getManyUnrelatedAddProps",
+              responses: {
+                "200": jsonResponse("Many unrelated additionalProperties beside valid etag.", {
+                  allOf: [
+                    {
+                      type: "object",
+                      properties: { etag: { type: "string", minLength: 1 } },
+                    },
+                    {
+                      oneOf: Array.from({ length: 17 }, (_, i) => ({
+                        type: "object",
+                        additionalProperties: { type: "string", description: `left ${i}` },
+                      })),
+                    },
+                    {
+                      oneOf: Array.from({ length: 16 }, (_, i) => ({
+                        type: "object",
+                        additionalProperties: { type: "string", description: `right ${i}` },
+                      })),
+                    },
+                  ],
+                }),
+              },
+            },
+          },
+        },
+      });
+      expect(
+        await harness.lintDoc(manyUnrelatedAddPropsDoc, {
+          configPath: isolatedConfigPath,
+          rulesFilter: [RULE],
+        }),
+      ).toEqual([]);
+
       const prefixDoc = minimalDoc({
         paths: {
           "/v1/prefix-boundary": {

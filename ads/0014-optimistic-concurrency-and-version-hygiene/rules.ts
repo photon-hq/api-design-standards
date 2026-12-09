@@ -417,17 +417,38 @@ function buildEtagVariantContext(
   return {
     addPropExclusions,
     variantOptions: {
-      variantSignature: (variant) => {
+      variantSignature: (variant, resolve) => {
         const types = formatAllowedTypes(variant.typeConstraint.allowed, ",");
         const propEntries = [...variant.properties.entries()]
           .filter(([name]) => hasRelevantAdditionalProps || relevantPropNames.has(name))
           .map(([name, prop]) => [name, prop.fragments.map(fragmentId).sort()] as const)
           .sort(([a], [b]) => a.localeCompare(b));
-        const addPropIds =
-          hasRelevantAdditionalProps || relevantPropNames.size > 0
-            ? variant.additionalPropertiesSchemas.map(fragmentId).sort()
-            : [];
-        return JSON.stringify([types, propEntries, addPropIds]);
+        const addPropKeys = new Set<string>();
+        for (const addFrag of variant.additionalPropertiesSchemas) {
+          if (env.hasReachableEtag(addFrag.node, addFrag.from)) {
+            addPropKeys.add(fragmentId(addFrag));
+            continue;
+          }
+          let constrainsTrackedProp = false;
+          for (const name of relevantPropNames) {
+            if (!addPropExcludesName(addPropExclusions, addFrag, name)) {
+              constrainsTrackedProp = true;
+              break;
+            }
+          }
+          if (constrainsTrackedProp) {
+            const addTypes = formatAllowedTypes(
+              computeTypeConstraint(addFrag.node, resolve, addFrag.from).allowed,
+              ",",
+            );
+            const allowsEmpty = propertyAllowsEmptyString(
+              { name: "etag", fragments: [addFrag] },
+              resolve,
+            );
+            addPropKeys.add(`semantic:${addTypes}:${allowsEmpty ? "1" : "0"}`);
+          }
+        }
+        return JSON.stringify([types, propEntries, [...addPropKeys].sort()]);
       },
     },
   };
