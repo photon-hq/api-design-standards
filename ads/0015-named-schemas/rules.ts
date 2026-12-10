@@ -49,6 +49,12 @@ const DEFINITION_REF_RE = /^#\/\$defs\/([A-Za-z0-9_]+)$/;
 
 const SCHEMA_REF_PREFIX = "#/components/schemas/";
 const COMPONENT_NAME_RE = /^[A-Za-z0-9._-]+$/;
+const MULTIPART_RE = /^multipart\//i;
+const ENCODING_KEYWORDS: ReadonlySet<string> = new Set([
+  "encoding",
+  "prefixEncoding",
+  "itemEncoding",
+]);
 const SHARED_ROOT_TYPES: ReadonlySet<string> = new Set([
   "parameters",
   "headers",
@@ -87,7 +93,6 @@ const VALUE_KEYWORDS: ReadonlySet<string> = new Set([
 ]);
 const PROPERTY_MAP_KEYWORDS = ["properties", "patternProperties", "dependentSchemas"] as const;
 const SCHEMA_LIST_KEYWORDS = ["allOf", "oneOf", "anyOf", "prefixItems"] as const;
-const SCHEMA_MAP_KEYWORDS = [...PROPERTY_MAP_KEYWORDS, "$defs"] as const;
 const UNION_KEYWORDS = ["oneOf", "anyOf"] as const;
 /** OpenAPI 3.2 adds `query` to the fixed operations of a path item. */
 const OPERATION_METHODS = [...HTTP_METHODS, "query"] as const;
@@ -172,10 +177,18 @@ const isReference = (schema: unknown): boolean =>
 const annotationOnly = (schema: unknown): boolean =>
   isRecord(schema) && Object.keys(schema).every((key) => ANNOTATION_KEYWORDS.has(key));
 
-const isNullSchema = (schema: unknown): boolean =>
-  isRecord(schema) &&
-  (schema.type === "null" ||
-    (Array.isArray(schema.enum) && schema.enum.length === 1 && schema.enum[0] === null));
+/** A schema whose only value is `null`: `type: null` (or `[null]`), `const: null`, or `enum: [null]`. */
+function isNullSchema(schema: unknown): boolean {
+  if (!isRecord(schema)) {
+    return false;
+  }
+  const types = Array.isArray(schema.type) ? schema.type : [schema.type];
+  return (
+    (types.length > 0 && types.every((type) => type === "null")) ||
+    schema.const === null ||
+    (Array.isArray(schema.enum) && schema.enum.length === 1 && schema.enum[0] === null)
+  );
+}
 
 const nonEmptyRecord = (value: unknown): boolean =>
   isRecord(value) && Object.keys(value).length > 0;
@@ -320,14 +333,21 @@ function fallbackComponent(
   if (name === undefined) {
     return undefined;
   }
-  const scored = schemaNames
-    .filter((candidate) => candidate === name || candidate.endsWith(`_${name}`))
-    .map((candidate) => ({ candidate, score: sharedPrefixLength(candidate, namespace) }));
-  const best = Math.max(...scored.map(({ score }) => score));
-  const [first, ...others] = scored
-    .filter(({ score }) => score === best)
-    .map(({ candidate }) => candidate)
-    .sort();
+  let best = -1;
+  let top: string[] = [];
+  for (const candidate of schemaNames) {
+    if (candidate !== name && !candidate.endsWith(`_${name}`)) {
+      continue;
+    }
+    const score = sharedPrefixLength(candidate, namespace);
+    if (score > best) {
+      best = score;
+      top = [candidate];
+    } else if (score === best) {
+      top.push(candidate);
+    }
+  }
+  const [first, ...others] = top.sort();
   if (first === undefined) {
     return { component: name };
   }
@@ -409,7 +429,7 @@ function subschemas(schema: UnknownRecord, segments: Segments): Located[] {
       });
     }
   }
-  for (const keyword of SCHEMA_MAP_KEYWORDS) {
+  for (const keyword of PROPERTY_MAP_KEYWORDS) {
     const map = schema[keyword];
     if (isRecord(map)) {
       for (const [key, value] of Object.entries(map)) {
@@ -621,7 +641,7 @@ function rootName(
   suffix: string | undefined,
 ): string | undefined {
   const partHeader = segments.some(
-    (segment, index) => segment === "content" && segments[index + 2] === "encoding",
+    (segment, index) => segment === "content" && ENCODING_KEYWORDS.has(segments[index + 2] ?? ""),
   );
   if (partHeader) {
     return undefined;
@@ -643,6 +663,42 @@ function rootName(
   return operationId === undefined || suffix === undefined
     ? undefined
     : `${pascalCase(operationId)}${suffix}${item}`;
+}
+
+interface MultipartPart {
+  readonly encoding: UnknownRecord;
+  readonly segments: Segments;
+}
+
+/**
+ * The Encoding Objects of a multipart media type: `encoding`, and OpenAPI
+ * 3.2's `prefixEncoding` and `itemEncoding`, with the nested ones of each
+ * part that is multipart itself.
+ */
+function multipartParts(holder: UnknownRecord, segments: Segments): MultipartPart[] {
+  const encodings: Located[] = [
+    ...Object.entries(isRecord(holder.encoding) ? holder.encoding : {}).map(([part, value]) => ({
+      value,
+      segments: [...segments, "encoding", part],
+    })),
+    ...(Array.isArray(holder.prefixEncoding) ? holder.prefixEncoding : []).map(
+      (value: unknown, index) => ({
+        value,
+        segments: [...segments, "prefixEncoding", String(index)],
+      }),
+    ),
+    { value: holder.itemEncoding, segments: [...segments, "itemEncoding"] },
+  ];
+  return encodings.flatMap(({ value, segments: partSegments }) => {
+    if (!isRecord(value)) {
+      return [];
+    }
+    const multipart = typeof value.contentType === "string" && MULTIPART_RE.test(value.contentType);
+    return [
+      { encoding: value, segments: partSegments },
+      ...(multipart ? multipartParts(value, partSegments) : []),
+    ];
+  });
 }
 
 interface CheckedOperation {
@@ -763,11 +819,9 @@ function operationRoots(
       const mediaSegments = [...segments, "content", type];
       add([...mediaSegments, "schema"], value.schema, position, operationId, named);
       add([...mediaSegments, "itemSchema"], value.itemSchema, position, operationId, named);
-      if (body && isRecord(value.encoding)) {
-        for (const [part, encoding] of Object.entries(value.encoding)) {
-          if (isRecord(encoding)) {
-            headerSchemas(encoding.headers, [...mediaSegments, "encoding", part], operationId);
-          }
+      if (body && MULTIPART_RE.test(type)) {
+        for (const part of multipartParts(value, mediaSegments)) {
+          headerSchemas(part.encoding.headers, part.segments, operationId);
         }
       }
     }
@@ -797,6 +851,10 @@ function operationRoots(
       return;
     }
     for (const [header, value] of Object.entries(headers)) {
+      // OpenAPI ignores a Content-Type entry in a response's or a part's headers.
+      if (header.toLowerCase() === "content-type") {
+        continue;
+      }
       const resolved = deref(root, value, [...segments, "headers", header]);
       if (resolved) {
         parameterSchemas(resolved, operationId, header);

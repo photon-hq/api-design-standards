@@ -472,7 +472,7 @@ describe("ADS-0015 Redocly CLI enforcement", () => {
     ]);
   });
 
-  it("follows mapping schema names and $ref siblings, and skips example payloads", async () => {
+  it("follows mapping schema names and $ref siblings, and skips example payloads and unused $defs", async () => {
     const findings = await lint(
       doc(
         { "/v1/pets/{petId}": { get: { operationId: "getPet", responses: ok(ref("Pet")) } } },
@@ -486,6 +486,7 @@ describe("ADS-0015 Redocly CLI enforcement", () => {
             properties: { example: ref("Sample_Thing") },
             example: { $ref: "#/components/schemas/Bad_Name" },
             default: { kind: { $ref: "#/components/schemas/Bad_Name" } },
+            $defs: { Unused: { type: "object", properties: { a: ref("Bad_Name") } } },
           },
           Cat: {
             $ref: "#/components/schemas/Animal",
@@ -633,7 +634,7 @@ describe("ADS-0015 Redocly CLI enforcement", () => {
     ]);
   });
 
-  it("counts the members of each union keyword on its own", async () => {
+  it("counts the non-null members of each union keyword on its own", async () => {
     const tagged = (kind: string) => ({ type: "object", properties: { kind: { const: kind } } });
     const findings = await lint(
       doc(
@@ -645,20 +646,41 @@ describe("ADS-0015 Redocly CLI enforcement", () => {
             },
           },
           "/v1/kinds/{kindId}": { get: { operationId: "getKind", responses: ok(ref("Kind")) } },
+          "/v1/owners/{ownerId}": {
+            get: {
+              operationId: "getOwner",
+              responses: ok({ anyOf: [ref("Owner"), { type: ["null"] }] }),
+            },
+            put: {
+              operationId: "replaceOwner",
+              requestBody: json({ oneOf: [ref("Owner"), { const: null }] }),
+              responses: ok({ anyOf: [ref("Owner"), { type: ["string", "null"] }] }),
+            },
+          },
         },
         {
           Kind: { enum: [{ kind: "a" }, { kind: "b" }], oneOf: [tagged("a"), tagged("b")] },
+          Owner: { type: "object", properties: { id: { type: "string" } } },
         },
       ),
     );
     expect(findings).toEqual([
       unnamed("#/components/schemas/Kind/oneOf/0", "object", "union member", "KindA"),
       unnamed("#/components/schemas/Kind/oneOf/1", "object", "union member", "KindB"),
+      unnamed(
+        "#/paths/~1v1~1owners~1{ownerId}/put/responses/200/content/application~1json/schema",
+        "union",
+        "response body",
+        "ReplaceOwnerResponse",
+      ),
     ]);
   });
 
   it("covers OpenAPI 3.2 operations, stream items, and multipart part headers", async () => {
     const inline = { type: "object", properties: { id: { type: "string" } } };
+    const mode = { type: "string", enum: ["fast", "safe"] };
+    const partHeader = (pointer: string) =>
+      unnamed(`#/paths/~1v1~1uploads/post/${pointer}/schema`, "enum", "header");
     const findings = await lint(
       doc(
         {
@@ -687,14 +709,37 @@ describe("ADS-0015 Redocly CLI enforcement", () => {
                     encoding: {
                       file: {
                         headers: {
-                          "X-Upload-Mode": { schema: { type: "string", enum: ["fast", "safe"] } },
+                          "Content-Type": { schema: mode },
+                          "X-Upload-Mode": { schema: mode },
                         },
                       },
                     },
                   },
+                  "application/x-www-form-urlencoded": {
+                    schema: ref("UploadForm"),
+                    encoding: { file: { headers: { "X-Upload-Mode": { schema: mode } } } },
+                  },
                 },
               },
-              responses: { "204": { description: "No Content" } },
+              responses: {
+                "200": {
+                  description: "OK",
+                  headers: { "Content-Type": { schema: mode } },
+                  content: {
+                    "multipart/mixed": {
+                      itemSchema: { type: "string" },
+                      prefixEncoding: [
+                        {
+                          contentType: "multipart/mixed",
+                          headers: { "X-Part-Mode": { schema: mode } },
+                          itemEncoding: { headers: { "X-Nested-Mode": { schema: mode } } },
+                        },
+                      ],
+                      itemEncoding: { headers: { "X-Item-Mode": { schema: mode } } },
+                    },
+                  },
+                },
+              },
             },
           },
         },
@@ -721,10 +766,11 @@ describe("ADS-0015 Redocly CLI enforcement", () => {
         "response body",
         "SearchThingsResponseItem",
       ),
-      unnamed(
-        "#/paths/~1v1~1uploads/post/requestBody/content/multipart~1form-data/encoding/file/headers/X-Upload-Mode/schema",
-        "enum",
-        "header",
+      partHeader("requestBody/content/multipart~1form-data/encoding/file/headers/X-Upload-Mode"),
+      partHeader("responses/200/content/multipart~1mixed/itemEncoding/headers/X-Item-Mode"),
+      partHeader("responses/200/content/multipart~1mixed/prefixEncoding/0/headers/X-Part-Mode"),
+      partHeader(
+        "responses/200/content/multipart~1mixed/prefixEncoding/0/itemEncoding/headers/X-Nested-Mode",
       ),
     ]);
   });
