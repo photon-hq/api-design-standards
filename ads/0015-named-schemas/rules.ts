@@ -1,9 +1,4 @@
-import {
-  extractPointerContext,
-  HTTP_METHODS,
-  isPointerContextIgnored,
-  type RuleIgnoreMatcher,
-} from "../../src/ignore.js";
+import { extractPointerContext, HTTP_METHODS, type RuleIgnoreMatcher } from "../../src/ignore.js";
 import {
   createRootRule,
   isUndocumentedOperation,
@@ -41,29 +36,19 @@ export const ADS_0015_METADATA: AdsStandardMetadata = {
 };
 
 /**
- * The union extension that names the schema for unknown values (ADS-0011 rule
- * 4), and the member that holds it. These lines are the only place the rules
- * read the extension, so renaming it changes them alone.
+ * The union extensions that name the schema for unknown values, each with the
+ * member that holds it: `x-photon-union` (ADS-0011), and `x-photon-extension`,
+ * the existing extension that ADS-0011 rule 2 asks to rename. These lines are
+ * the only place the rules read them, so renaming one changes them alone.
  */
-export const UNION_FALLBACK_EXTENSION = "x-photon-extension";
-const UNION_FALLBACK_MEMBER = "fallback";
+export const UNION_FALLBACK_EXTENSIONS = [
+  ["x-photon-union", "unknown"],
+  ["x-photon-extension", "fallback"],
+] as const;
 const DEFINITION_REF_RE = /^#\/\$defs\/([A-Za-z0-9_]+)$/;
 
 const SCHEMA_REF_PREFIX = "#/components/schemas/";
 const COMPONENT_NAME_RE = /^[A-Za-z0-9._-]+$/;
-const PAYLOAD_KEYWORDS: ReadonlySet<string> = new Set([
-  "example",
-  "examples",
-  "default",
-  "const",
-  "enum",
-]);
-const NAMED_KEY_MAPS: ReadonlySet<string> = new Set([
-  "properties",
-  "patternProperties",
-  "dependentSchemas",
-  "$defs",
-]);
 const SHARED_ROOT_TYPES: ReadonlySet<string> = new Set([
   "parameters",
   "headers",
@@ -93,6 +78,7 @@ const SUBSCHEMA_KEYWORDS = [
   "if",
   "then",
   "else",
+  "contentSchema",
 ] as const;
 const ITEM_KEYWORDS: ReadonlySet<string> = new Set(["items", "unevaluatedItems", "contains"]);
 const VALUE_KEYWORDS: ReadonlySet<string> = new Set([
@@ -100,6 +86,11 @@ const VALUE_KEYWORDS: ReadonlySet<string> = new Set([
   "unevaluatedProperties",
 ]);
 const PROPERTY_MAP_KEYWORDS = ["properties", "patternProperties", "dependentSchemas"] as const;
+const SCHEMA_LIST_KEYWORDS = ["allOf", "oneOf", "anyOf", "prefixItems"] as const;
+const SCHEMA_MAP_KEYWORDS = [...PROPERTY_MAP_KEYWORDS, "$defs"] as const;
+const UNION_KEYWORDS = ["oneOf", "anyOf"] as const;
+/** OpenAPI 3.2 adds `query` to the fixed operations of a path item. */
+const OPERATION_METHODS = [...HTTP_METHODS, "query"] as const;
 const SUCCESS_STATUS_RE = /^2/;
 const WORD_BOUNDARY_RE = /([a-z0-9])([A-Z])/g;
 const NON_ALPHANUMERIC_RE = /[^A-Za-z0-9]+/;
@@ -189,10 +180,9 @@ const isNullSchema = (schema: unknown): boolean =>
 const nonEmptyRecord = (value: unknown): boolean =>
   isRecord(value) && Object.keys(value).length > 0;
 
-function unionMembers(schema: UnknownRecord): unknown[] | undefined {
-  const members = [schema.oneOf, schema.anyOf].filter(Array.isArray).flat() as unknown[];
-  return members.length > 0 ? members : undefined;
-}
+/** A `oneOf` or `anyOf` list with two or more members that are not `null`. */
+const isUnion = (members: unknown): members is unknown[] =>
+  Array.isArray(members) && members.filter((member) => !isNullSchema(member)).length >= 2;
 
 /**
  * The kind of named type a generator creates for this schema, or undefined
@@ -206,8 +196,7 @@ export function nominalKind(schema: unknown): NominalKind | undefined {
   if (Array.isArray(schema.enum) && schema.enum.some((value) => value !== null)) {
     return "enum";
   }
-  const members = unionMembers(schema);
-  if (members && members.filter((member) => !isNullSchema(member)).length >= 2) {
+  if (UNION_KEYWORDS.some((keyword) => isUnion(schema[keyword]))) {
     return "union";
   }
   if (Array.isArray(schema.allOf)) {
@@ -289,6 +278,16 @@ function componentName(ref: unknown): string | undefined {
   return rest.includes("/") ? undefined : decodeSegment(rest);
 }
 
+/**
+ * The location a local `$ref` points to when it is not a component schema,
+ * such as `#/components/schemas/Pet/$defs/Owner`.
+ */
+function pointerTarget(ref: unknown): string[] | undefined {
+  return typeof ref === "string" && componentName(ref) === undefined
+    ? localSegments(ref)
+    : undefined;
+}
+
 const sharedPrefixLength = (a: string, b: string): number => {
   let index = 0;
   while (index < a.length && a[index] === b[index]) {
@@ -297,66 +296,83 @@ const sharedPrefixLength = (a: string, b: string): number => {
   return index;
 };
 
+type FallbackTarget = { readonly component: string } | { readonly ambiguous: readonly string[] };
+
 /**
  * The component a union's fallback names. A `#/components/schemas/<Name>`
  * reference names that component. A `#/$defs/<Name>` reference names the
  * definition the component was generated from: the component named `<Name>`,
  * or one whose name ends in `_<Name>`, preferring the candidate that shares
  * the longest prefix with the component declaring the fallback. Two equal
- * candidates, or none, leave the bare name, which is then unresolved.
+ * candidates make it ambiguous; none leaves the bare name, which is then
+ * unresolved. Any other value names no component.
  */
 function fallbackComponent(
   schemaNames: readonly string[],
   fallback: string,
   namespace: string,
-): string | undefined {
+): FallbackTarget | undefined {
   const component = componentName(fallback);
   if (component !== undefined) {
-    return component;
+    return { component };
   }
   const name = DEFINITION_REF_RE.exec(fallback)?.[1];
   if (name === undefined) {
     return undefined;
   }
-  const [best, next] = schemaNames
+  const scored = schemaNames
     .filter((candidate) => candidate === name || candidate.endsWith(`_${name}`))
-    .map((candidate) => ({ candidate, score: sharedPrefixLength(candidate, namespace) }))
-    .sort((a, b) => b.score - a.score);
-  return best === undefined || (next !== undefined && next.score === best.score)
-    ? name
-    : best.candidate;
+    .map((candidate) => ({ candidate, score: sharedPrefixLength(candidate, namespace) }));
+  const best = Math.max(...scored.map(({ score }) => score));
+  const [first, ...others] = scored
+    .filter(({ score }) => score === best)
+    .map(({ candidate }) => candidate)
+    .sort();
+  if (first === undefined) {
+    return { component: name };
+  }
+  return others.length === 0 ? { component: first } : { ambiguous: [first, ...others] };
 }
 
 interface ReferenceVisitor {
   readonly schemaNames: readonly string[];
   component(name: string): void;
-  invalidFallback(segments: Segments, fallback: string): void;
+  pointer(segments: Segments): void;
+  fallbackProblem(segments: Segments, message: string): void;
 }
 
-function unionFallback(
+function unionFallbacks(
   node: UnknownRecord,
   segments: Segments,
   namespace: string,
   visitor: ReferenceVisitor,
 ): void {
-  const extension = node[UNION_FALLBACK_EXTENSION];
-  const fallback = isRecord(extension) ? extension[UNION_FALLBACK_MEMBER] : undefined;
-  if (typeof fallback !== "string") {
-    return;
-  }
-  const name = fallbackComponent(visitor.schemaNames, fallback, namespace);
-  if (name === undefined) {
-    visitor.invalidFallback(
-      [...segments, UNION_FALLBACK_EXTENSION, UNION_FALLBACK_MEMBER],
-      fallback,
-    );
-  } else {
-    visitor.component(name);
+  for (const [extensionName, member] of UNION_FALLBACK_EXTENSIONS) {
+    const extension = node[extensionName];
+    const fallback = isRecord(extension) ? extension[member] : undefined;
+    if (typeof fallback !== "string") {
+      continue;
+    }
+    const target = fallbackComponent(visitor.schemaNames, fallback, namespace);
+    const at = [...segments, extensionName, member];
+    if (target === undefined) {
+      visitor.fallbackProblem(
+        at,
+        `The union's schema for unknown values, "${fallback}", is not a reference to a component schema (ADS-0015).`,
+      );
+    } else if ("ambiguous" in target) {
+      visitor.fallbackProblem(
+        at,
+        `The union's schema for unknown values, "${fallback}", matches several component schemas equally (${target.ambiguous.map((name) => `"${name}"`).join(", ")}); use a "#/components/schemas/<Name>" reference (ADS-0015).`,
+      );
+    } else {
+      visitor.component(target.component);
+    }
   }
 }
 
 /**
- * The component a discriminator \`mapping\` or \`defaultMapping\` value names. A
+ * The component a discriminator `mapping` or `defaultMapping` value names. A
  * value that is a valid component name is a schema name, as OpenAPI
  * recommends for a value that could also be a relative URI reference; any
  * other value is a URI reference.
@@ -377,48 +393,62 @@ function discriminatorTargets(node: UnknownRecord): (string | undefined)[] {
   return [...mapping, discriminator.defaultMapping].map(mappingTarget);
 }
 
+/** The subschemas of `schema`, by the JSON Schema keywords that hold schemas. */
+function subschemas(schema: UnknownRecord, segments: Segments): Located[] {
+  const found: Located[] = [];
+  for (const keyword of SUBSCHEMA_KEYWORDS) {
+    if (schema[keyword] !== undefined) {
+      found.push({ value: schema[keyword], segments: [...segments, keyword] });
+    }
+  }
+  for (const keyword of SCHEMA_LIST_KEYWORDS) {
+    const list = schema[keyword];
+    if (Array.isArray(list)) {
+      list.forEach((value, index) => {
+        found.push({ value, segments: [...segments, keyword, String(index)] });
+      });
+    }
+  }
+  for (const keyword of SCHEMA_MAP_KEYWORDS) {
+    const map = schema[keyword];
+    if (isRecord(map)) {
+      for (const [key, value] of Object.entries(map)) {
+        found.push({ value, segments: [...segments, keyword, key] });
+      }
+    }
+  }
+  return found;
+}
+
 /**
- * Visits every component schema that \`value\` names: \`$ref\`s, discriminator
- * mappings (including OpenAPI 3.2 \`defaultMapping\`), and union fallbacks,
- * whose types SDKs generate too. \`namespace\` is the component \`value\`
- * defines, if any. Example and default payloads, \`const\`, and \`enum\` are
- * data, not schemas, so their contents are skipped; \`namedKeys\` marks a map
- * whose keys are property or definition names rather than keywords.
+ * Visits every component schema that `schema` names: `$ref`s, discriminator
+ * mappings (including OpenAPI 3.2 `defaultMapping`), and union fallbacks,
+ * whose types SDKs generate too, and every other local location a `$ref`
+ * points to. `namespace` is the component `schema` belongs to, if any. Only
+ * schema keywords lead to subschemas, so example and default payloads,
+ * `const`, `enum`, and extension values are data and are skipped.
  */
 function visitReferences(
-  value: unknown,
+  schema: unknown,
   segments: Segments,
   namespace: string,
   visitor: ReferenceVisitor,
-  namedKeys = false,
 ): void {
-  if (Array.isArray(value)) {
-    value.forEach((item, index) => {
-      visitReferences(item, [...segments, String(index)], namespace, visitor);
-    });
+  if (!isRecord(schema)) {
     return;
   }
-  if (!isRecord(value)) {
-    return;
-  }
-  if (!namedKeys) {
-    for (const name of [componentName(value.$ref), ...discriminatorTargets(value)]) {
-      if (name !== undefined) {
-        visitor.component(name);
-      }
+  for (const name of [componentName(schema.$ref), ...discriminatorTargets(schema)]) {
+    if (name !== undefined) {
+      visitor.component(name);
     }
-    unionFallback(value, segments, namespace, visitor);
   }
-  for (const [key, child] of Object.entries(value)) {
-    if (namedKeys || !PAYLOAD_KEYWORDS.has(key)) {
-      visitReferences(
-        child,
-        [...segments, key],
-        namespace,
-        visitor,
-        !namedKeys && NAMED_KEY_MAPS.has(key),
-      );
-    }
+  const target = pointerTarget(schema.$ref);
+  if (target !== undefined) {
+    visitor.pointer(target);
+  }
+  unionFallbacks(schema, segments, namespace, visitor);
+  for (const child of subschemas(schema, segments)) {
+    visitReferences(child.value, child.segments, namespace, visitor);
   }
 }
 
@@ -555,12 +585,12 @@ function checkSchema(
       );
     });
   }
-  for (const keyword of ["oneOf", "anyOf"] as const) {
+  for (const keyword of UNION_KEYWORDS) {
     const members = schema[keyword];
     if (!Array.isArray(members)) {
       continue;
     }
-    const union = kind === "union";
+    const union = isUnion(members);
     const tags = union ? unionTags(schema, members) : [];
     members.forEach((member, index) => {
       const tag = tags[index];
@@ -580,15 +610,23 @@ function checkSchema(
 /**
  * The name of an operation root: `<Operation>Request` for a request body,
  * `<Operation>Response` for an operation's only success body, and
- * `<Operation><Name>` for a parameter or header. A root shared through
- * `components` is named after its component. Error bodies and operations
- * with several success bodies get no name.
+ * `<Operation><Name>` for a parameter or header, followed by `Item` for the
+ * item schema of a stream. A root shared through `components` is named after
+ * its component. Error bodies, operations with several success bodies, and
+ * the headers of a multipart part get no name.
  */
 function rootName(
   segments: Segments,
   operationId: string | undefined,
   suffix: string | undefined,
 ): string | undefined {
+  const partHeader = segments.some(
+    (segment, index) => segment === "content" && segments[index + 2] === "encoding",
+  );
+  if (partHeader) {
+    return undefined;
+  }
+  const item = segments.at(-1) === "itemSchema" ? "Item" : "";
   const [first, type, component, child, header] = segments;
   if (
     first === "components" &&
@@ -598,26 +636,28 @@ function rootName(
   ) {
     return (
       pascalCase(component) +
-      (child === "headers" && header !== undefined ? pascalCase(header) : "")
+      (child === "headers" && header !== undefined ? pascalCase(header) : "") +
+      item
     );
   }
   return operationId === undefined || suffix === undefined
     ? undefined
-    : `${pascalCase(operationId)}${suffix}`;
+    : `${pascalCase(operationId)}${suffix}${item}`;
 }
 
 interface CheckedOperation {
   readonly item: Located;
-  readonly method: string;
+  readonly segments: Segments;
   readonly operation: UnknownRecord;
   readonly operationId: string | undefined;
 }
 
 /**
  * The operations the standard covers: every operation under `paths` and
- * `webhooks`, except third-party callbacks under `/v1/internal/`
- * (ADS-0012), operations marked `"x-photon-documented": false`, and
- * operations an `ignore` entry matches.
+ * `webhooks`, including OpenAPI 3.2 `query` and `additionalOperations`, except
+ * third-party callbacks under `/v1/internal/` (ADS-0012), operations marked
+ * `"x-photon-documented": false`, and operations that an `ignore` entry
+ * matches by the path or webhook name that declares them.
  */
 function checkedOperations(
   root: UnknownRecord,
@@ -637,23 +677,41 @@ function checkedOperations(
       if (!(item && isRecord(item.value))) {
         continue;
       }
-      for (const method of HTTP_METHODS) {
-        const operation = item.value[method];
+      const pathItem: UnknownRecord = item.value;
+      const additional = isRecord(pathItem.additionalOperations)
+        ? pathItem.additionalOperations
+        : {};
+      const candidates: [string, unknown, Segments][] = [
+        ...OPERATION_METHODS.map((method): [string, unknown, Segments] => [
+          method,
+          pathItem[method],
+          [...item.segments, method],
+        ]),
+        ...Object.entries(additional).map(([method, operation]): [string, unknown, Segments] => [
+          method,
+          operation,
+          [...item.segments, "additionalOperations", method],
+        ]),
+      ];
+      for (const [method, operation, segments] of candidates) {
         if (
           !isRecord(operation) ||
           isUndocumentedOperation(operation) ||
-          (container === "paths" && ignoreMatcher.isIgnored({ path: key, method }))
+          ignoreMatcher.isIgnored({ path: key, method })
         ) {
           continue;
         }
         const operationId =
           typeof operation.operationId === "string" ? operation.operationId : undefined;
-        operations.push({ item, method, operation, operationId });
+        operations.push({ item, segments, operation, operationId });
       }
     }
   }
   return operations;
 }
+
+const parameterKey = ({ value }: Located): string =>
+  isRecord(value) ? `${String(value.in)} ${String(value.name)}` : "";
 
 /** Every schema position an operation declares directly, keyed by pointer. */
 function operationRoots(
@@ -681,13 +739,13 @@ function operationRoots(
     entry.names.add(rootName(segments, operationId, suffix));
     roots.set(key, entry);
   };
-  const content = (
+  function content(
     holder: unknown,
     segments: Segments,
     position: RootPosition,
     operationId: string | undefined,
     suffix: string | undefined,
-  ): void => {
+  ): void {
     if (!(isRecord(holder) && isRecord(holder.content))) {
       return;
     }
@@ -696,19 +754,30 @@ function operationRoots(
     );
     // One name cannot cover several media schemas: suggest it only for a single one.
     const named =
-      media.filter(([, value]) => value.schema !== undefined).length === 1 ? suffix : undefined;
+      media.filter(([, value]) => value.schema !== undefined || value.itemSchema !== undefined)
+        .length === 1
+        ? suffix
+        : undefined;
+    const body = position === "request body" || position === "response body";
     for (const [type, value] of media) {
-      add([...segments, "content", type, "schema"], value.schema, position, operationId, named);
+      const mediaSegments = [...segments, "content", type];
+      add([...mediaSegments, "schema"], value.schema, position, operationId, named);
+      add([...mediaSegments, "itemSchema"], value.itemSchema, position, operationId, named);
+      if (body && isRecord(value.encoding)) {
+        for (const [part, encoding] of Object.entries(value.encoding)) {
+          if (isRecord(encoding)) {
+            headerSchemas(encoding.headers, [...mediaSegments, "encoding", part], operationId);
+          }
+        }
+      }
     }
-  };
-  const parameterSchemas = (
-    value: unknown,
-    segments: Segments,
+  }
+  function parameterSchemas(
+    resolved: Located,
     operationId: string | undefined,
     header?: string,
-  ): void => {
-    const resolved = deref(root, value, segments);
-    if (!(resolved && isRecord(resolved.value))) {
+  ): void {
+    if (!isRecord(resolved.value)) {
       return;
     }
     const position =
@@ -718,28 +787,48 @@ function operationRoots(
     const suffix = name === undefined ? undefined : pascalCase(name);
     add([...resolved.segments, "schema"], resolved.value.schema, position, operationId, suffix);
     content(resolved.value, resolved.segments, position, operationId, suffix);
-  };
-
-  for (const { item, method, operation, operationId } of operations) {
-    const operationSegments = [...item.segments, method];
-    for (const [holder, segments] of [
-      [item.value, item.segments],
-      [operation, operationSegments],
-    ] as const) {
-      if (isRecord(holder) && Array.isArray(holder.parameters)) {
-        holder.parameters.forEach((parameter, index) => {
-          parameterSchemas(parameter, [...segments, "parameters", String(index)], operationId);
-        });
+  }
+  function headerSchemas(
+    headers: unknown,
+    segments: Segments,
+    operationId: string | undefined,
+  ): void {
+    if (!isRecord(headers)) {
+      return;
+    }
+    for (const [header, value] of Object.entries(headers)) {
+      const resolved = deref(root, value, [...segments, "headers", header]);
+      if (resolved) {
+        parameterSchemas(resolved, operationId, header);
       }
     }
-    const body = deref(root, operation.requestBody, [...operationSegments, "requestBody"]);
+  }
+  const parameters = (holder: unknown, segments: Segments): Located[] =>
+    isRecord(holder) && Array.isArray(holder.parameters)
+      ? holder.parameters.flatMap((parameter, index) => {
+          const resolved = deref(root, parameter, [...segments, "parameters", String(index)]);
+          return resolved && isRecord(resolved.value) ? [resolved] : [];
+        })
+      : [];
+
+  for (const { item, segments, operation, operationId } of operations) {
+    // An operation parameter replaces the path parameter with the same name and location.
+    const own = parameters(operation, segments);
+    const replaced = new Set(own.map(parameterKey));
+    const inherited = parameters(item.value, item.segments).filter(
+      (parameter) => !replaced.has(parameterKey(parameter)),
+    );
+    for (const parameter of [...inherited, ...own]) {
+      parameterSchemas(parameter, operationId);
+    }
+    const body = deref(root, operation.requestBody, [...segments, "requestBody"]);
     if (body) {
       content(body.value, body.segments, "request body", operationId, "Request");
     }
     const responses = Object.entries(isRecord(operation.responses) ? operation.responses : {}).map(
       ([status, value]) => ({
         status,
-        response: deref(root, value, [...operationSegments, "responses", status]),
+        response: deref(root, value, [...segments, "responses", status]),
       }),
     );
     const successBodies = responses.filter(
@@ -760,19 +849,15 @@ function operationRoots(
         operationId,
         onlySuccess ? "Response" : undefined,
       );
-      const headers = isRecord(response.value.headers) ? response.value.headers : {};
-      for (const [header, headerValue] of Object.entries(headers)) {
-        parameterSchemas(
-          headerValue,
-          [...response.segments, "headers", header],
-          operationId,
-          header,
-        );
-      }
+      headerSchemas(response.value.headers, response.segments, operationId);
     }
   }
   return [...roots.values()];
 }
+
+/** The component schema a location belongs to, if any. */
+const namespaceOf = (segments: Segments): string =>
+  segments[0] === "components" && segments[1] === "schemas" ? (segments[2] ?? "") : "";
 
 /** Every ADS-0015 finding in `root`, for the operations `ignoreMatcher` leaves in. */
 export function findNamingProblems(
@@ -783,36 +868,44 @@ export function findNamingProblems(
     isRecord(root.components) && isRecord(root.components.schemas) ? root.components.schemas : {};
   const roots = operationRoots(root, checkedOperations(root, ignoreMatcher));
   const reached = new Set<string>();
-  const queue: string[] = [];
+  const pointers = new Map<string, Segments>();
+  const queue: Segments[] = [];
   const findings: Finding[] = [];
+  const reported = new Set<string>();
+  // The first finding at a location wins: a root's or a component's name beats a referenced subschema's.
+  const report = (finding: Finding): void => {
+    const key = `${finding.rule} ${pointerOf(finding.segments)}`;
+    if (!reported.has(key)) {
+      reported.add(key);
+      findings.push(finding);
+    }
+  };
   const visitor: ReferenceVisitor = {
     schemaNames: Object.keys(schemas),
     component(name) {
       if (!reached.has(name)) {
         reached.add(name);
-        queue.push(name);
+        queue.push(["components", "schemas", name]);
       }
     },
-    invalidFallback(segments, fallback) {
-      findings.push({
-        rule: "unresolved",
-        segments,
-        message: `The union's schema for unknown values, "${fallback}", is not a reference to a component schema (ADS-0015).`,
-      });
+    pointer(segments) {
+      const key = pointerOf(segments);
+      if (!pointers.has(key)) {
+        pointers.set(key, segments);
+        queue.push(segments);
+      }
+    },
+    fallbackProblem(segments, message) {
+      report({ rule: "unresolved", segments, message });
     },
   };
   for (const schemaRoot of roots) {
     visitReferences(schemaRoot.schema, schemaRoot.segments, "", visitor);
   }
-  for (let name = queue.shift(); name !== undefined; name = queue.shift()) {
-    if (Object.hasOwn(schemas, name)) {
-      visitReferences(schemas[name], ["components", "schemas", name], name, visitor);
-    }
+  for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+    visitReferences(valueAt(root, next), next, namespaceOf(next), visitor);
   }
 
-  const report = (finding: Finding): void => {
-    findings.push(finding);
-  };
   for (const schemaRoot of roots) {
     // A root that operations would name differently gets no suggestion.
     const name = schemaRoot.names.size === 1 ? [...schemaRoot.names][0] : undefined;
@@ -844,17 +937,33 @@ export function findNamingProblems(
     }
     checkSchema(schemas[name], segments, { named: true, where: "component", name }, report);
   }
+  // A $ref to a location inside a schema makes the schema there a type of its own.
+  for (const segments of pointers.values()) {
+    checkSchema(
+      valueAt(root, segments),
+      segments,
+      { named: false, where: "referenced subschema", name: undefined },
+      report,
+    );
+  }
   return findings;
 }
 
+/**
+ * A rule that reports one kind of finding. Operation ignores leave operations
+ * out by the path or webhook name that declares each one, even where its
+ * schemas sit under another path; a `schema` ignore suppresses the findings
+ * inside that component schema.
+ */
 function createNamingRule(rule: FindingRule): RedoclyOas3Rule {
   return createRootRule(
     ({ root, ctx, ignoreMatcher, reportOnce }) => {
       for (const finding of findNamingProblems(root, ignoreMatcher)) {
         const location = ctx.location.child([...finding.segments]);
+        const { schema } = extractPointerContext(location.pointer);
         if (
           finding.rule === rule &&
-          !isPointerContextIgnored(ignoreMatcher, extractPointerContext(location.pointer))
+          !(schema !== undefined && ignoreMatcher.isIgnored({ schema }))
         ) {
           reportOnce(rule, finding.onKey ? location.key() : location, finding.message);
         }

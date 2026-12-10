@@ -76,6 +76,7 @@ describe("ADS-0015 metadata and helpers", () => {
     ).toBeUndefined();
     expect(nominalKind({ type: "object" })).toBeUndefined();
     expect(nominalKind({ anyOf: [ref("A"), { type: "null" }] })).toBeUndefined();
+    expect(nominalKind({ oneOf: [ref("A")], anyOf: [ref("B")] })).toBeUndefined();
     expect(nominalKind({ allOf: [ref("A")], description: "A, described here." })).toBeUndefined();
     expect(nominalKind({ allOf: [ref("A"), { description: "Annotation only." }] })).toBeUndefined();
     expect(nominalKind(ref("A"))).toBeUndefined();
@@ -514,28 +515,246 @@ describe("ADS-0015 Redocly CLI enforcement", () => {
     ]);
   });
 
-  it("leaves a fallback that two components match equally unresolved", async () => {
+  it("reports a fallback that two components match equally as ambiguous", async () => {
+    const user = (fallback: string) => ({
+      anyOf: [ref("SmsUser")],
+      "x-photon-extension": { fallback },
+    });
+    const ambiguous = (path: string, fallback: string, names: string) => ({
+      rule: UNRESOLVED,
+      pointer: `#/paths/${path}/get/responses/200/content/application~1json/schema/x-photon-extension/fallback`,
+      message: `The union's schema for unknown values, "${fallback}", matches several component schemas equally (${names}); use a "#/components/schemas/<Name>" reference (ADS-0015).`,
+    });
     const findings = await lint(
       doc(
         {
           "/v1/users/{userId}": {
-            get: {
-              operationId: "getUser",
-              responses: ok({
-                anyOf: [ref("SmsUser")],
-                "x-photon-extension": { fallback: "#/$defs/UnknownUser" },
-              }),
-            },
+            get: { operationId: "getUser", responses: ok(user("#/$defs/UnknownUser")) },
+          },
+          "/v1/accounts/{accountId}": {
+            get: { operationId: "getAccount", responses: ok(user("#/$defs/UnknownAccount")) },
           },
         },
         {
           SmsUser: { type: "object", properties: { id: { type: "string" } } },
           Marketing_UnknownUser: { type: "object" },
           Sales_UnknownUser: { type: "object" },
+          UnknownAccount: { type: "object" },
+          Sales_UnknownAccount: { type: "object" },
         },
       ),
     );
-    expect(findings).toEqual([unresolved("UnknownUser")]);
+    expect(findings).toEqual([
+      ambiguous(
+        "~1v1~1accounts~1{accountId}",
+        "#/$defs/UnknownAccount",
+        '"Sales_UnknownAccount", "UnknownAccount"',
+      ),
+      ambiguous(
+        "~1v1~1users~1{userId}",
+        "#/$defs/UnknownUser",
+        '"Marketing_UnknownUser", "Sales_UnknownUser"',
+      ),
+    ]);
+  });
+
+  it("reads x-photon-union, follows $refs into schemas, and walks only schema keywords", async () => {
+    const inline = { type: "object", properties: { label: { type: "string" } } };
+    const findings = await lint(
+      doc(
+        {
+          "/v1/targets/{targetId}": {
+            get: { operationId: "getTarget", responses: ok(ref("Target")) },
+          },
+          "/v1/pets/{petId}/owner": {
+            get: {
+              operationId: "getPetOwner",
+              responses: ok({ $ref: "#/components/schemas/Pet/$defs/Owner" }),
+            },
+          },
+          "/v1/pets/{petId}/tags": {
+            get: {
+              operationId: "listPetTags",
+              responses: ok({ $ref: "#/components/schemas/Pet/properties/tags" }),
+            },
+          },
+          "/v1/pets/{petId}/name": {
+            get: {
+              operationId: "getPetName",
+              responses: ok({ $ref: "#/components/schemas/Pet/properties/name" }),
+            },
+          },
+          "/v1/files/{fileId}": {
+            get: {
+              operationId: "getFile",
+              responses: ok({
+                type: "string",
+                contentMediaType: "application/json",
+                contentSchema: inline,
+              }),
+            },
+          },
+        },
+        {
+          Target: {
+            oneOf: [ref("HttpsTarget")],
+            discriminator: { propertyName: "type" },
+            "x-photon-union": { discriminator: "type", unknown: ref("UnknownTarget").$ref },
+            "x-photon-illustration": ref("Removed"),
+          },
+          HttpsTarget: { type: "object", properties: { type: { const: "https" } } },
+          Pet: {
+            type: "object",
+            properties: {
+              name: { type: "string" },
+              tags: { type: "array", items: inline },
+            },
+            $defs: { Owner: { type: "object", properties: { home: ref("Home_Address") } } },
+          },
+          Home_Address: { type: "object", properties: { city: { type: "string" } } },
+        },
+      ),
+    );
+    expect(findings).toEqual([
+      {
+        rule: NAME,
+        pointer: "#/components/schemas/Home_Address",
+        message:
+          'Component schema name "Home_Address" is not PascalCase (ASCII letters and digits, starting with an uppercase letter) (ADS-0015).',
+      },
+      unnamed("#/components/schemas/Pet/$defs/Owner", "object", "referenced subschema"),
+      unnamed("#/components/schemas/Pet/properties/tags/items", "object", "array item"),
+      unnamed(
+        "#/paths/~1v1~1files~1{fileId}/get/responses/200/content/application~1json/schema/contentSchema",
+        "object",
+        "subschema",
+      ),
+      unresolved("UnknownTarget"),
+    ]);
+  });
+
+  it("counts the members of each union keyword on its own", async () => {
+    const tagged = (kind: string) => ({ type: "object", properties: { kind: { const: kind } } });
+    const findings = await lint(
+      doc(
+        {
+          "/v1/codes/{codeId}": {
+            get: {
+              operationId: "getCode",
+              responses: ok({ oneOf: [{ type: "string" }], anyOf: [{ minLength: 1 }] }),
+            },
+          },
+          "/v1/kinds/{kindId}": { get: { operationId: "getKind", responses: ok(ref("Kind")) } },
+        },
+        {
+          Kind: { enum: [{ kind: "a" }, { kind: "b" }], oneOf: [tagged("a"), tagged("b")] },
+        },
+      ),
+    );
+    expect(findings).toEqual([
+      unnamed("#/components/schemas/Kind/oneOf/0", "object", "union member", "KindA"),
+      unnamed("#/components/schemas/Kind/oneOf/1", "object", "union member", "KindB"),
+    ]);
+  });
+
+  it("covers OpenAPI 3.2 operations, stream items, and multipart part headers", async () => {
+    const inline = { type: "object", properties: { id: { type: "string" } } };
+    const findings = await lint(
+      doc(
+        {
+          "/v1/things": {
+            query: {
+              operationId: "searchThings",
+              requestBody: json(inline),
+              responses: {
+                "200": {
+                  description: "OK",
+                  content: { "application/jsonl": { itemSchema: inline } },
+                },
+              },
+            },
+            additionalOperations: {
+              COPY: { operationId: "copyThing", responses: ok(inline) },
+            },
+          },
+          "/v1/uploads": {
+            post: {
+              operationId: "createUpload",
+              requestBody: {
+                content: {
+                  "multipart/form-data": {
+                    schema: ref("UploadForm"),
+                    encoding: {
+                      file: {
+                        headers: {
+                          "X-Upload-Mode": { schema: { type: "string", enum: ["fast", "safe"] } },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+              responses: { "204": { description: "No Content" } },
+            },
+          },
+        },
+        { UploadForm: { type: "object", properties: { file: { type: "string" } } } },
+        { openapi: "3.2.0" },
+      ),
+    );
+    expect(findings).toEqual([
+      unnamed(
+        "#/paths/~1v1~1things/additionalOperations/COPY/responses/200/content/application~1json/schema",
+        "object",
+        "response body",
+        "CopyThingResponse",
+      ),
+      unnamed(
+        "#/paths/~1v1~1things/query/requestBody/content/application~1json/schema",
+        "object",
+        "request body",
+        "SearchThingsRequest",
+      ),
+      unnamed(
+        "#/paths/~1v1~1things/query/responses/200/content/application~1jsonl/itemSchema",
+        "object",
+        "response body",
+        "SearchThingsResponseItem",
+      ),
+      unnamed(
+        "#/paths/~1v1~1uploads/post/requestBody/content/multipart~1form-data/encoding/file/headers/X-Upload-Mode/schema",
+        "enum",
+        "header",
+      ),
+    ]);
+  });
+
+  it("checks a path parameter only for the operations that do not replace it", async () => {
+    const mode = { name: "mode", in: "query", schema: { type: "string", enum: ["a", "b"] } };
+    const noContent = { "204": { description: "No Content" } };
+    const findings = await lint(
+      doc({
+        "/v1/things": {
+          parameters: [mode],
+          get: {
+            operationId: "listThings",
+            parameters: [{ name: "mode", in: "query", schema: { type: "string" } }],
+            responses: noContent,
+          },
+        },
+        "/v1/items": {
+          parameters: [mode],
+          get: {
+            operationId: "listItems",
+            parameters: [{ name: "mode", in: "header", schema: { type: "string" } }],
+            responses: noContent,
+          },
+        },
+      }),
+    );
+    expect(findings).toEqual([
+      unnamed("#/paths/~1v1~1items/parameters/0/schema", "enum", "parameter", "ListItemsMode"),
+    ]);
   });
 
   it("covers webhooks and referenced path items, and skips callbacks and undocumented stubs", async () => {
@@ -634,5 +853,47 @@ describe("ADS-0015 Redocly CLI enforcement", () => {
       configPath,
     );
     expect(findings).toEqual([]);
+  });
+
+  it("applies operation ignores by the path or webhook that declares the operation", async () => {
+    const configPath = await harness.writeConfig({
+      [`photon-ads/${UNNAMED}`]: {
+        severity: "error",
+        ignore: [
+          { path: "/v1/legacy", reason: "Legacy endpoint." },
+          { path: "projectCreated", method: "post", reason: "Legacy event." },
+        ],
+      },
+    });
+    const inline = { type: "object", properties: { id: { type: "string" } } };
+    const findings = await lint(
+      doc(
+        {
+          "/v1/legacy": { get: { operationId: "getLegacy", responses: ok(inline) } },
+          "/v1/current": { $ref: "#/paths/~1v1~1legacy" },
+        },
+        {},
+        {
+          webhooks: {
+            projectCreated: {
+              post: {
+                operationId: "projectCreated",
+                requestBody: json(inline),
+                responses: { "200": { description: "OK" } },
+              },
+            },
+          },
+        },
+      ),
+      configPath,
+    );
+    expect(findings).toEqual([
+      unnamed(
+        "#/paths/~1v1~1legacy/get/responses/200/content/application~1json/schema",
+        "object",
+        "response body",
+        "GetLegacyResponse",
+      ),
+    ]);
   });
 });
