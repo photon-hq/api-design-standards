@@ -1,0 +1,595 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  createLintHarness,
+  type LintHarness,
+  VALID_FIXTURE,
+} from "../0013-api-versioning/test-helpers.js";
+import {
+  ADS_0015_METADATA,
+  ads0015Rules,
+  componentNameProblems,
+  nominalKind,
+  pascalCase,
+} from "./rules.js";
+
+const RULE_NAMES = ADS_0015_METADATA.rules.map((rule) => rule.name);
+const UNNAMED = "ads-0015-no-unnamed-schemas";
+const NAME = "ads-0015-component-name";
+const UNRESOLVED = "ads-0015-no-unresolved-references";
+
+const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+const json = (schema: unknown) => ({ content: { "application/json": { schema } } });
+const ok = (schema: unknown) => ({ "200": { description: "OK", ...json(schema) } });
+
+function doc(
+  paths: Record<string, unknown>,
+  schemas: Record<string, unknown> = {},
+  extra: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    openapi: "3.1.0",
+    info: { title: "ADS-0015 Test API", version: "2026-07-01" },
+    paths,
+    ...extra,
+    components: { ...((extra.components as Record<string, unknown>) ?? {}), schemas },
+  };
+}
+
+const unnamed = (pointer: string, kind: string, where: string, suggestion?: string) => ({
+  rule: UNNAMED,
+  pointer,
+  message: `Inline ${kind} schema (${where}) must be a $ref to a named component schema${suggestion === undefined ? "" : `; suggested name "${suggestion}"`} (ADS-0015).`,
+});
+
+const unresolved = (name: string) => ({
+  rule: UNRESOLVED,
+  pointer: `#/components/schemas/${name}`,
+  message: `Component schema "${name}" is referenced but not defined in components.schemas (ADS-0015).`,
+});
+
+describe("ADS-0015 metadata and helpers", () => {
+  it("exports three rules at error severity matching metadata", () => {
+    expect(ADS_0015_METADATA.ads).toBe("0015");
+    expect(ADS_0015_METADATA.slug).toBe("ads-0015");
+    expect(ADS_0015_METADATA.folder).toBe("0015-named-schemas");
+    expect(RULE_NAMES).toEqual([UNNAMED, NAME, UNRESOLVED]);
+    expect(ADS_0015_METADATA.rules.every((rule) => rule.severity === "error")).toBe(true);
+    expect(Object.keys(ads0015Rules).sort()).toEqual([...RULE_NAMES].sort());
+  });
+
+  it("classifies the schemas that become named types", () => {
+    expect(nominalKind({ type: "object", properties: { id: { type: "string" } } })).toBe("object");
+    expect(nominalKind({ patternProperties: { "^x-": { type: "string" } } })).toBe("object");
+    expect(nominalKind({ type: "object", additionalProperties: false })).toBe("object");
+    expect(nominalKind({ type: "string", enum: ["a", "b"] })).toBe("enum");
+    expect(nominalKind({ oneOf: [ref("A"), ref("B")] })).toBe("union");
+    expect(nominalKind({ allOf: [ref("A"), ref("B")] })).toBe("intersection");
+    expect(nominalKind({ allOf: [ref("A"), { properties: { b: {} } }] })).toBe("intersection");
+    expect(nominalKind({ allOf: [{ type: "object" }] })).toBe("intersection");
+
+    expect(nominalKind({ type: "string", format: "date-time" })).toBeUndefined();
+    expect(nominalKind({ type: "string", const: "a" })).toBeUndefined();
+    expect(nominalKind({ enum: [null] })).toBeUndefined();
+    expect(nominalKind({ type: "array", items: { type: "string" } })).toBeUndefined();
+    expect(
+      nominalKind({ type: "object", additionalProperties: { type: "string" } }),
+    ).toBeUndefined();
+    expect(nominalKind({ type: "object" })).toBeUndefined();
+    expect(nominalKind({ anyOf: [ref("A"), { type: "null" }] })).toBeUndefined();
+    expect(nominalKind({ allOf: [ref("A")], description: "A, described here." })).toBeUndefined();
+    expect(nominalKind({ allOf: [ref("A"), { description: "Annotation only." }] })).toBeUndefined();
+    expect(nominalKind(ref("A"))).toBeUndefined();
+  });
+
+  it("checks component names against the convention", () => {
+    for (const name of [
+      "Webhook",
+      "HttpsWebhookTarget",
+      "Ipv4Address",
+      "OAuthClient",
+      "V1Project",
+    ]) {
+      expect(componentNameProblems(name)).toEqual([]);
+    }
+    const notPascal =
+      "is not PascalCase (ASCII letters and digits, starting with an uppercase letter)";
+    expect(componentNameProblems("webhook_target")).toEqual([notPascal]);
+    expect(componentNameProblems("input__Webhook")).toEqual([notPascal]);
+    expect(componentNameProblems("Webhook.Target")).toEqual([notPascal]);
+    expect(componentNameProblems("WebhookSchema")).toEqual(['ends in "Schema"']);
+    expect(componentNameProblems("WebhookTarget2")).toEqual(["ends in a number"]);
+    expect(componentNameProblems("Shared_3fa85f6c")).toEqual([
+      notPascal,
+      'contains the hash-like hexadecimal run "3fa85f6c"',
+    ]);
+    expect(componentNameProblems("Photon20260701_Webhook")).toEqual([notPascal]);
+    expect(componentNameProblems("Webhookdeadbeef")).toEqual([]);
+    expect(componentNameProblems("Webhook12345678")).toEqual(["ends in a number"]);
+  });
+
+  it("builds PascalCase suggestions from operation, parameter, and property names", () => {
+    expect(pascalCase("createWebhook")).toBe("CreateWebhook");
+    expect(pascalCase("Idempotency-Key")).toBe("IdempotencyKey");
+    expect(pascalCase("next_page_token")).toBe("NextPageToken");
+  });
+});
+
+describe("ADS-0015 Redocly CLI enforcement", () => {
+  let harness: LintHarness;
+
+  beforeAll(async () => {
+    harness = await createLintHarness("ads-0015");
+  });
+
+  afterAll(async () => {
+    await harness.cleanup();
+  });
+
+  const lint = (document: Record<string, unknown>, configPath?: string) =>
+    harness.lintDoc(document, {
+      rulesFilter: RULE_NAMES,
+      ...(configPath === undefined ? {} : { configPath }),
+    });
+
+  it("passes the shared valid-openapi.yaml reference fixture", () => {
+    expect(harness.lintFile(VALID_FIXTURE, RULE_NAMES)).toEqual([]);
+  });
+
+  it("reports inline types in bodies, parameters, and headers with location-based names", async () => {
+    const findings = await lint(
+      doc(
+        {
+          "/v1/projects/{projectId}/webhooks": {
+            parameters: [
+              { name: "projectId", in: "path", required: true, schema: { type: "string" } },
+            ],
+            post: {
+              operationId: "createWebhook",
+              parameters: [
+                { name: "mode", in: "query", schema: { type: "string", enum: ["sync", "async"] } },
+              ],
+              requestBody: json({ type: "object", properties: { url: { type: "string" } } }),
+              responses: {
+                "201": {
+                  description: "Created.",
+                  headers: {
+                    "Replay-State": { schema: { type: "string", enum: ["fresh", "replayed"] } },
+                  },
+                  ...json({ type: "object", properties: { id: { type: "string" } } }),
+                },
+                "400": {
+                  description: "Bad request.",
+                  content: {
+                    "application/problem+json": { schema: { oneOf: [ref("A"), ref("B")] } },
+                  },
+                },
+              },
+            },
+          },
+        },
+        { A: { type: "object" }, B: { type: "object" } },
+      ),
+    );
+    const post = "#/paths/~1v1~1projects~1{projectId}~1webhooks/post";
+    expect(findings).toEqual([
+      unnamed(`${post}/parameters/0/schema`, "enum", "parameter", "CreateWebhookMode"),
+      unnamed(
+        `${post}/requestBody/content/application~1json/schema`,
+        "object",
+        "request body",
+        "CreateWebhookRequest",
+      ),
+      unnamed(
+        `${post}/responses/201/content/application~1json/schema`,
+        "object",
+        "response body",
+        "CreateWebhookResponse",
+      ),
+      unnamed(
+        `${post}/responses/201/headers/Replay-State/schema`,
+        "enum",
+        "header",
+        "CreateWebhookReplayState",
+      ),
+      unnamed(
+        `${post}/responses/400/content/application~1problem+json/schema`,
+        "union",
+        "response body",
+      ),
+    ]);
+  });
+
+  it("reports nested inline types in components with names derived from the parent", async () => {
+    const findings = await lint(
+      doc(
+        {
+          "/v1/webhooks/{webhookId}": {
+            get: { operationId: "getWebhook", responses: ok(ref("Webhook")) },
+          },
+        },
+        {
+          Webhook: {
+            type: "object",
+            properties: {
+              region: { type: "string", enum: ["us", "eu"] },
+              filters: {
+                type: "array",
+                items: { type: "object", properties: { event: { type: "string" } } },
+              },
+              labels: {
+                type: "object",
+                additionalProperties: { type: "object", properties: { v: { type: "string" } } },
+              },
+              target: {
+                oneOf: [
+                  {
+                    type: "object",
+                    properties: { type: { const: "https" }, url: { type: "string" } },
+                  },
+                  {
+                    type: "object",
+                    properties: { type: { const: "queue" }, queue: { type: "string" } },
+                  },
+                ],
+              },
+              address2: { type: "object", properties: { line: { type: "string" } } },
+              pair: { type: "array", prefixItems: [{ type: "string", enum: ["a"] }] },
+              owner: {
+                anyOf: [
+                  { type: "object", properties: { id: { type: "string" } } },
+                  { type: "null" },
+                ],
+              },
+            },
+          },
+        },
+      ),
+    );
+    const webhook = "#/components/schemas/Webhook/properties";
+    expect(findings).toEqual([
+      unnamed(`${webhook}/address2`, "object", "property"),
+      unnamed(`${webhook}/filters/items`, "object", "array item", "WebhookFiltersItem"),
+      unnamed(
+        `${webhook}/labels/additionalProperties`,
+        "object",
+        "map value",
+        "WebhookLabelsValue",
+      ),
+      unnamed(`${webhook}/owner/anyOf/0`, "object", "property", "WebhookOwner"),
+      unnamed(`${webhook}/pair/prefixItems/0`, "enum", "array item"),
+      unnamed(`${webhook}/region`, "enum", "property", "WebhookRegion"),
+      unnamed(`${webhook}/target`, "union", "property", "WebhookTarget"),
+      unnamed(`${webhook}/target/oneOf/0`, "object", "union member", "WebhookTargetHttps"),
+      unnamed(`${webhook}/target/oneOf/1`, "object", "union member", "WebhookTargetQueue"),
+    ]);
+  });
+
+  it("accepts schemas that need no name", async () => {
+    const findings = await lint(
+      doc(
+        {
+          "/v1/webhooks": {
+            get: {
+              operationId: "listWebhookIds",
+              parameters: [
+                { name: "pageToken", in: "query", schema: { type: "string", minLength: 1 } },
+                { name: "ids", in: "query", schema: { type: "array", items: { type: "string" } } },
+              ],
+              responses: ok({ type: "array", items: { type: "string" } }),
+            },
+          },
+          "/v1/webhooks/{webhookId}": {
+            get: { operationId: "getWebhook", responses: ok(ref("Webhook")) },
+          },
+        },
+        {
+          Webhook: {
+            allOf: [
+              ref("Resource"),
+              { type: "object", properties: { kind: { const: "webhook" } } },
+            ],
+          },
+          Resource: {
+            type: "object",
+            properties: {
+              id: { type: "string" },
+              createdAt: { type: "string", format: "date-time" },
+              metadata: { type: "object", additionalProperties: { type: "string" } },
+              parent: { anyOf: [ref("Parent"), { type: "null" }] },
+              state: { allOf: [ref("State")], description: "The state." },
+            },
+          },
+          Parent: { type: "object", properties: { id: { type: "string" } } },
+          State: { type: "string", enum: ["on", "off"] },
+        },
+      ),
+    );
+    expect(findings).toEqual([]);
+  });
+
+  it("names roots shared through components after their component", async () => {
+    const findings = await lint(
+      doc(
+        {
+          "/v1/a": {
+            post: {
+              operationId: "createA",
+              requestBody: { $ref: "#/components/requestBodies/Labels" },
+              responses: { "204": { description: "Done." } },
+            },
+          },
+          "/v1/b": {
+            post: {
+              operationId: "createB",
+              requestBody: { $ref: "#/components/requestBodies/Labels" },
+              parameters: [{ $ref: "#/components/parameters/Sort" }],
+              responses: { "204": { description: "Done." } },
+            },
+          },
+        },
+        {},
+        {
+          components: {
+            requestBodies: {
+              Labels: json({ type: "object", properties: { a: { type: "string" } } }),
+            },
+            parameters: {
+              Sort: {
+                name: "sort",
+                in: "query",
+                schema: { type: "string", enum: ["asc", "desc"] },
+              },
+            },
+          },
+        },
+      ),
+    );
+    expect(findings).toEqual([
+      unnamed("#/components/parameters/Sort/schema", "enum", "parameter", "Sort"),
+      unnamed(
+        "#/components/requestBodies/Labels/content/application~1json/schema",
+        "object",
+        "request body",
+        "Labels",
+      ),
+    ]);
+  });
+
+  it("checks component names only for reached components, once, at the key", async () => {
+    const findings = await lint(
+      doc(
+        {
+          "/v1/webhooks": {
+            get: { operationId: "listWebhooks", responses: ok(ref("WebhookSchema")) },
+          },
+        },
+        {
+          WebhookSchema: { type: "object", properties: { target: ref("Shared_3fa85f6c") } },
+          Shared_3fa85f6c: { type: "object", properties: { url: { type: "string" } } },
+          unused_name: { type: "object", properties: { a: { type: "string", enum: ["x"] } } },
+        },
+      ),
+    );
+    expect(findings).toEqual([
+      {
+        rule: NAME,
+        pointer: "#/components/schemas/Shared_3fa85f6c",
+        message:
+          'Component schema name "Shared_3fa85f6c" is not PascalCase (ASCII letters and digits, starting with an uppercase letter); contains the hash-like hexadecimal run "3fa85f6c" (ADS-0015).',
+      },
+      {
+        rule: NAME,
+        pointer: "#/components/schemas/WebhookSchema",
+        message: 'Component schema name "WebhookSchema" ends in "Schema" (ADS-0015).',
+      },
+    ]);
+  });
+
+  it("follows references, mappings, and union fallbacks, and reports the missing ones", async () => {
+    const fallback = (value: string) => ({
+      "x-photon-extension": { discriminator: "type", fallback: value },
+    });
+    const findings = await lint(
+      doc(
+        {
+          "/v1/messages/{messageId}": {
+            get: { operationId: "getMessage", responses: ok(ref("Crm_Message")) },
+          },
+          "/v1/spaces/{spaceId}": { get: { operationId: "getSpace", responses: ok(ref("Space")) } },
+          "/v1/users/{userId}": { get: { operationId: "getUser", responses: ok(ref("User")) } },
+          "/v1/targets/{targetId}": {
+            get: { operationId: "getTarget", responses: ok(ref("Target")) },
+          },
+        },
+        {
+          Crm_Message: { anyOf: [ref("Crm_SmsMessage")], ...fallback("#/$defs/UnknownMessage") },
+          Crm_SmsMessage: { type: "object", properties: { body: { type: "string" } } },
+          Crm_UnknownMessage: {
+            type: "object",
+            properties: { state: { type: "string", enum: ["dry", "wet"] } },
+          },
+          Billing_UnknownMessage: {
+            type: "object",
+            properties: { a: { type: "string", enum: ["x"] } },
+          },
+          Space: { anyOf: [ref("SmsSpace")], ...fallback("#/$defs/UnknownSpace") },
+          SmsSpace: { type: "object", properties: { id: { type: "string" } } },
+          User: { anyOf: [ref("SmsUser")], ...fallback("#/components/schemas/UnknownUser") },
+          SmsUser: { type: "object", properties: { id: { type: "string" } } },
+          UnknownUser: { type: "object", properties: { kind: { type: "string", enum: ["x"] } } },
+          Target: {
+            oneOf: [ref("HttpsTarget")],
+            discriminator: {
+              propertyName: "type",
+              mapping: {
+                https: "#/components/schemas/HttpsTarget",
+                queue: "#/components/schemas/QueueTarget",
+              },
+              defaultMapping: "#/components/schemas/UnknownTarget",
+            },
+            ...fallback("UnknownTarget"),
+          },
+          HttpsTarget: { type: "object", properties: { type: { const: "https" } } },
+          UnknownTarget: { type: "object", properties: { type: { type: "string" } } },
+        },
+      ),
+    );
+    expect(findings).toEqual([
+      {
+        rule: NAME,
+        pointer: "#/components/schemas/Crm_Message",
+        message:
+          'Component schema name "Crm_Message" is not PascalCase (ASCII letters and digits, starting with an uppercase letter) (ADS-0015).',
+      },
+      {
+        rule: NAME,
+        pointer: "#/components/schemas/Crm_SmsMessage",
+        message:
+          'Component schema name "Crm_SmsMessage" is not PascalCase (ASCII letters and digits, starting with an uppercase letter) (ADS-0015).',
+      },
+      {
+        rule: NAME,
+        pointer: "#/components/schemas/Crm_UnknownMessage",
+        message:
+          'Component schema name "Crm_UnknownMessage" is not PascalCase (ASCII letters and digits, starting with an uppercase letter) (ADS-0015).',
+      },
+      unnamed("#/components/schemas/Crm_UnknownMessage/properties/state", "enum", "property"),
+      unnamed(
+        "#/components/schemas/UnknownUser/properties/kind",
+        "enum",
+        "property",
+        "UnknownUserKind",
+      ),
+      unresolved("QueueTarget"),
+      {
+        rule: UNRESOLVED,
+        pointer: "#/components/schemas/Target/x-photon-extension/fallback",
+        message:
+          'The union\'s schema for unknown values, "UnknownTarget", is not a reference to a component schema (ADS-0015).',
+      },
+      unresolved("UnknownSpace"),
+    ]);
+  });
+
+  it("leaves a fallback that two components match equally unresolved", async () => {
+    const findings = await lint(
+      doc(
+        {
+          "/v1/users/{userId}": {
+            get: {
+              operationId: "getUser",
+              responses: ok({
+                anyOf: [ref("SmsUser")],
+                "x-photon-extension": { fallback: "#/$defs/UnknownUser" },
+              }),
+            },
+          },
+        },
+        {
+          SmsUser: { type: "object", properties: { id: { type: "string" } } },
+          Marketing_UnknownUser: { type: "object" },
+          Sales_UnknownUser: { type: "object" },
+        },
+      ),
+    );
+    expect(findings).toEqual([unresolved("UnknownUser")]);
+  });
+
+  it("covers webhooks and referenced path items, and skips callbacks and undocumented stubs", async () => {
+    const inlineBody = json({ type: "object", properties: { id: { type: "string" } } });
+    const findings = await lint(
+      doc(
+        {
+          "/v1/internal/vendor/events": {
+            post: {
+              operationId: "receiveVendorEvent",
+              requestBody: inlineBody,
+              responses: { "204": { description: "OK" } },
+            },
+          },
+          "/v1/projects/{projectId}/docs": {
+            get: {
+              "x-photon-documented": false,
+              responses: ok({ type: "object", properties: { a: {} } }),
+            },
+          },
+          "/v1/projects": { $ref: "#/components/pathItems/Projects" },
+        },
+        {},
+        {
+          webhooks: {
+            projectCreated: {
+              post: {
+                operationId: "projectCreated",
+                requestBody: inlineBody,
+                responses: { "200": { description: "OK" } },
+              },
+            },
+          },
+          components: {
+            pathItems: {
+              Projects: {
+                get: {
+                  operationId: "listProjects",
+                  responses: ok({ type: "object", properties: { a: {} } }),
+                },
+              },
+            },
+          },
+        },
+      ),
+    );
+    expect(findings).toEqual([
+      unnamed(
+        "#/components/pathItems/Projects/get/responses/200/content/application~1json/schema",
+        "object",
+        "response body",
+        "ListProjectsResponse",
+      ),
+      unnamed(
+        "#/webhooks/projectCreated/post/requestBody/content/application~1json/schema",
+        "object",
+        "request body",
+        "ProjectCreatedRequest",
+      ),
+    ]);
+  });
+
+  it("supports path, method, and schema ignore entries", async () => {
+    const configPath = await harness.writeConfig({
+      [`photon-ads/${UNNAMED}`]: {
+        severity: "error",
+        ignore: [
+          { path: "/v1/legacy", method: "get", reason: "Legacy endpoint." },
+          { schema: "LegacyWebhook", reason: "Legacy component." },
+        ],
+      },
+      [`photon-ads/${NAME}`]: {
+        severity: "error",
+        ignore: [
+          { schema: "WebhookEventSchema", reason: "The JSON Schema document of an event type." },
+        ],
+      },
+    });
+    const inline = { type: "object", properties: { id: { type: "string" } } };
+    const findings = await lint(
+      doc(
+        {
+          "/v1/legacy": {
+            get: { operationId: "getLegacy", responses: ok(inline) },
+            post: { operationId: "createLegacy", responses: ok(ref("LegacyWebhook")) },
+          },
+          "/v1/events/{eventType}/schema": {
+            get: { operationId: "getWebhookEventSchema", responses: ok(ref("WebhookEventSchema")) },
+          },
+        },
+        {
+          LegacyWebhook: { type: "object", properties: { mode: { type: "string", enum: ["a"] } } },
+          WebhookEventSchema: { type: "object", properties: { schema: { type: "object" } } },
+        },
+      ),
+      configPath,
+    );
+    expect(findings).toEqual([]);
+  });
+});

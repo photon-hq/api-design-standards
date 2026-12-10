@@ -22,6 +22,7 @@ Each standard in **Photon API Design Standards (ADS)** defines a service-agnosti
 | [ADS-0012](./ads/0012-api-surface-boundaries/index.md) | API-First Principle and HTTP Surface Boundaries | `photon-ads/ads-0012-no-internal-paths`, `photon-ads/ads-0012-surface-boundaries`, `photon-ads/ads-0012-no-audience-extensions` |
 | [ADS-0013](./ads/0013-api-versioning/index.md) | API Versioning | `photon-ads/ads-0013-no-legacy-version-header`, `photon-ads/ads-0013-dated-info-version`, `photon-ads/ads-0013-x-photon-versions-valid`, `photon-ads/ads-0013-photon-version-schema`, `photon-ads/ads-0013-operation-version-header`, `photon-ads/ads-0013-version-response-header`, `photon-ads/ads-0013-version-error-problems`, `photon-ads/ads-0013-webhook-api-version` |
 | [ADS-0014](./ads/0014-optimistic-concurrency-and-version-hygiene/index.md) | Optimistic Concurrency Control and Internal Version Hygiene | `photon-ads/ads-0014-no-internal-version-fields`, `photon-ads/ads-0014-no-expected-version-params`, `photon-ads/ads-0014-conditional-request-contract`, `photon-ads/ads-0014-etag-field-shape` |
+| [ADS-0015](./ads/0015-named-schemas/index.md) | Named Schemas | `photon-ads/ads-0015-no-unnamed-schemas`, `photon-ads/ads-0015-component-name`, `photon-ads/ads-0015-no-unresolved-references` |
 
 Proposals are developed in collaborator pull requests in this repository. Every standard merged to `main` is active as a binding default for new and redesigned Photon public HTTP APIs and is published to the developer docs.
 
@@ -130,6 +131,9 @@ rules:
   photon-ads/ads-0014-no-expected-version-params: error
   photon-ads/ads-0014-conditional-request-contract: error
   photon-ads/ads-0014-etag-field-shape: error
+  photon-ads/ads-0015-no-unnamed-schemas: error
+  photon-ads/ads-0015-component-name: error
+  photon-ads/ads-0015-no-unresolved-references: error
 ```
 
 `photon-ads/ads-0010-problem-reason` also takes a `codes` list: the problem codes that cover several fixes, so their problems must carry a `reason` (ADS-0010). The list is empty by default.
@@ -138,7 +142,7 @@ Each `ignore` entry accepts `path`, `method`, `schema`, and an optional `reason`
 
 - `path`: Exact OpenAPI path template (trailing slash trimmed except `/`). Omitting `method` matches all methods (and path-level parameters) on that path.
 - `method`: Case-insensitive HTTP method (`get`, `post`, `patch`, `put`, `delete`, etc.) narrowing a `path` or `schema` match where operation context applies. Component schema diagnostics (under `components.schemas`) have no HTTP method context, so suppressing them requires a schema-only `ignore` entry.
-- `schema`: Component schema name under `components.schemas` (used by `photon-ads/ads-0001-resource-primary-id`, `photon-ads/ads-0004-operation-resource-shape`, `photon-ads/ads-0004-operation-status-invariants`, `photon-ads/ads-0005-patch-merge-semantics`, `photon-ads/ads-0006-pagination-response-shape`, `photon-ads/ads-0007-*`, `photon-ads/ads-0008-request-body-property-description`, `photon-ads/ads-0010-*`, `photon-ads/ads-0011-*`, `photon-ads/ads-0014-no-internal-version-fields`, `photon-ads/ads-0014-no-expected-version-params`, and `photon-ads/ads-0014-etag-field-shape`).
+- `schema`: Component schema name under `components.schemas` (used by `photon-ads/ads-0001-resource-primary-id`, `photon-ads/ads-0004-operation-resource-shape`, `photon-ads/ads-0004-operation-status-invariants`, `photon-ads/ads-0005-patch-merge-semantics`, `photon-ads/ads-0006-pagination-response-shape`, `photon-ads/ads-0007-*`, `photon-ads/ads-0008-request-body-property-description`, `photon-ads/ads-0010-*`, `photon-ads/ads-0011-*`, `photon-ads/ads-0014-no-internal-version-fields`, `photon-ads/ads-0014-no-expected-version-params`, `photon-ads/ads-0014-etag-field-shape`, and `photon-ads/ads-0015-*`).
 - `reason`: Optional human-readable explanation for reviewers.
 
 Run Redocly against your OpenAPI 3 specification:

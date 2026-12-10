@@ -127,7 +127,7 @@ describe("docs-reference export", () => {
       expect(first.overview.body).not.toMatch(pattern);
     }
 
-    expect(first.standards).toHaveLength(14);
+    expect(first.standards).toHaveLength(15);
     expect(first.standards.map((standard) => standard.slug)).toEqual([
       "ads-0001",
       "ads-0002",
@@ -143,6 +143,7 @@ describe("docs-reference export", () => {
       "ads-0012",
       "ads-0013",
       "ads-0014",
+      "ads-0015",
     ]);
     const ads0001 = first.standards[0];
     expect(ads0001).toBeDefined();
@@ -557,6 +558,32 @@ describe("docs-reference export", () => {
       ),
     ).not.toThrow();
 
+    const ads0015 = first.standards[14];
+    expect(ads0015).toBeDefined();
+    expect(ads0015?.ads).toBe("0015");
+    expect(ads0015?.slug).toBe("ads-0015");
+    expect(ads0015?.folder).toBe("0015-named-schemas");
+    expect(ads0015?.title).toBe("ADS-0015: Named Schemas");
+    expect(ads0015?.sidebarTitle).toBe("ADS-0015 · Named Schemas");
+    expect(ads0015?.updated).toBe("2026-12-10");
+    expect(ads0015?.rules.map((rule) => rule.id)).toEqual([
+      "photon-ads/ads-0015-no-unnamed-schemas",
+      "photon-ads/ads-0015-component-name",
+      "photon-ads/ads-0015-no-unresolved-references",
+    ]);
+    expect(ads0015?.body).not.toMatch(/^---/);
+    expect(ads0015?.body).not.toMatch(/^#\s+/);
+    expect(ads0015?.body).toContain("## References");
+    expect(ads0015?.body).toContain("## Scope");
+    expect(ads0015?.body).toContain("## Normative Rules");
+    expect(ads0015?.body).toContain("## Examples");
+    expect(ads0015?.body).toContain("## Changelog");
+    expect(ads0015?.body).toContain("Approved and published as `ADS-0015`.");
+    expect(ads0015?.body).not.toMatch(/^##\s+(?:Deterministic\s+)?Lint\s+Rules\b/im);
+    expect(() =>
+      validateMintlifyMdxSafety("ads/0015-named-schemas/index.md", ads0015?.body ?? ""),
+    ).not.toThrow();
+
     for (const standard of first.standards) {
       expect("status" in standard).toBe(false);
       expect(standard.body).not.toMatch(/^- \*\*Status\*\*:/m);
@@ -760,6 +787,7 @@ describe("docs-reference export", () => {
         "ads-0012",
         "ads-0013",
         "ads-0014",
+        "ads-0015",
         "ads-0099",
       ]);
       expect(exported.standards.every((standard) => !("status" in standard))).toBe(true);
@@ -788,6 +816,7 @@ describe("docs-reference export", () => {
         "ads-0012",
         "ads-0013",
         "ads-0014",
+        "ads-0015",
       ]);
 
       const ads0009 = exported.standards[8];
