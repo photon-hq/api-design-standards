@@ -471,6 +471,49 @@ describe("ADS-0015 Redocly CLI enforcement", () => {
     ]);
   });
 
+  it("follows mapping schema names and $ref siblings, and skips example payloads", async () => {
+    const findings = await lint(
+      doc(
+        { "/v1/pets/{petId}": { get: { operationId: "getPet", responses: ok(ref("Pet")) } } },
+        {
+          Pet: {
+            oneOf: [ref("Cat")],
+            discriminator: {
+              propertyName: "kind",
+              mapping: { cat: "Cat", dog: "DogSchema", bird: "Bird", fish: "./fish.yaml" },
+            },
+            properties: { example: ref("Sample_Thing") },
+            example: { $ref: "#/components/schemas/Bad_Name" },
+            default: { kind: { $ref: "#/components/schemas/Bad_Name" } },
+          },
+          Cat: {
+            $ref: "#/components/schemas/Animal",
+            properties: { collar: { type: "object", properties: { size: { type: "string" } } } },
+          },
+          Animal: { type: "object", properties: { name: { type: "string" } } },
+          DogSchema: { type: "object", properties: { name: { type: "string" } } },
+          Sample_Thing: { type: "object", properties: { name: { type: "string" } } },
+          Bad_Name: { type: "object", properties: { name: { type: "string" } } },
+        },
+      ),
+    );
+    expect(findings).toEqual([
+      {
+        rule: NAME,
+        pointer: "#/components/schemas/DogSchema",
+        message: 'Component schema name "DogSchema" ends in "Schema" (ADS-0015).',
+      },
+      {
+        rule: NAME,
+        pointer: "#/components/schemas/Sample_Thing",
+        message:
+          'Component schema name "Sample_Thing" is not PascalCase (ASCII letters and digits, starting with an uppercase letter) (ADS-0015).',
+      },
+      unnamed("#/components/schemas/Cat/properties/collar", "object", "property", "CatCollar"),
+      unresolved("Bird"),
+    ]);
+  });
+
   it("leaves a fallback that two components match equally unresolved", async () => {
     const findings = await lint(
       doc(

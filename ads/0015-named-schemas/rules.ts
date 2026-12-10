@@ -52,6 +52,20 @@ const UNION_FALLBACK_MEMBER = "fallback";
 const DEFINITION_REF_RE = /^#\/\$defs\/([A-Za-z0-9_]+)$/;
 
 const SCHEMA_REF_PREFIX = "#/components/schemas/";
+const COMPONENT_NAME_RE = /^[A-Za-z0-9._-]+$/;
+const PAYLOAD_KEYWORDS: ReadonlySet<string> = new Set([
+  "example",
+  "examples",
+  "default",
+  "const",
+  "enum",
+]);
+const NAMED_KEY_MAPS: ReadonlySet<string> = new Set([
+  "properties",
+  "patternProperties",
+  "dependentSchemas",
+  "$defs",
+]);
 const SHARED_ROOT_TYPES: ReadonlySet<string> = new Set([
   "parameters",
   "headers",
@@ -343,26 +357,42 @@ function unionFallback(
   }
 }
 
-function discriminatorTargets(node: UnknownRecord): unknown[] {
+/**
+ * The component a discriminator \`mapping\` or \`defaultMapping\` value names. A
+ * value that is a valid component name is a schema name, as OpenAPI
+ * recommends for a value that could also be a relative URI reference; any
+ * other value is a URI reference.
+ */
+function mappingTarget(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  return COMPONENT_NAME_RE.test(value) ? value : componentName(value);
+}
+
+function discriminatorTargets(node: UnknownRecord): (string | undefined)[] {
   const discriminator = node.discriminator;
   if (!isRecord(discriminator)) {
     return [];
   }
   const mapping = isRecord(discriminator.mapping) ? Object.values(discriminator.mapping) : [];
-  return [...mapping, discriminator.defaultMapping];
+  return [...mapping, discriminator.defaultMapping].map(mappingTarget);
 }
 
 /**
- * Visits every component schema that `value` names: `$ref`s, discriminator
- * mappings (including OpenAPI 3.2 `defaultMapping`), and union fallbacks,
- * whose types SDKs generate too. `namespace` is the component `value`
- * defines, if any.
+ * Visits every component schema that \`value\` names: \`$ref\`s, discriminator
+ * mappings (including OpenAPI 3.2 \`defaultMapping\`), and union fallbacks,
+ * whose types SDKs generate too. \`namespace\` is the component \`value\`
+ * defines, if any. Example and default payloads, \`const\`, and \`enum\` are
+ * data, not schemas, so their contents are skipped; \`namedKeys\` marks a map
+ * whose keys are property or definition names rather than keywords.
  */
 function visitReferences(
   value: unknown,
   segments: Segments,
   namespace: string,
   visitor: ReferenceVisitor,
+  namedKeys = false,
 ): void {
   if (Array.isArray(value)) {
     value.forEach((item, index) => {
@@ -373,15 +403,24 @@ function visitReferences(
   if (!isRecord(value)) {
     return;
   }
-  for (const target of [value.$ref, ...discriminatorTargets(value)]) {
-    const name = componentName(target);
-    if (name !== undefined) {
-      visitor.component(name);
+  if (!namedKeys) {
+    for (const name of [componentName(value.$ref), ...discriminatorTargets(value)]) {
+      if (name !== undefined) {
+        visitor.component(name);
+      }
     }
+    unionFallback(value, segments, namespace, visitor);
   }
-  unionFallback(value, segments, namespace, visitor);
   for (const [key, child] of Object.entries(value)) {
-    visitReferences(child, [...segments, key], namespace, visitor);
+    if (namedKeys || !PAYLOAD_KEYWORDS.has(key)) {
+      visitReferences(
+        child,
+        [...segments, key],
+        namespace,
+        visitor,
+        !namedKeys && NAMED_KEY_MAPS.has(key),
+      );
+    }
   }
 }
 
@@ -447,7 +486,7 @@ function checkSchema(
   position: Position,
   report: (finding: Finding) => void,
 ): void {
-  if (!isRecord(schema) || isReference(schema)) {
+  if (!isRecord(schema)) {
     return;
   }
   const kind = nominalKind(schema);
