@@ -1,18 +1,16 @@
 import {
-  createRuleIgnoreMatcher,
   extractPointerContext,
   HTTP_METHODS,
   isPointerContextIgnored,
   type RuleIgnoreMatcher,
 } from "../../src/ignore.js";
-import { isUndocumentedOperation, isValidInternalCallbackPath } from "../../src/openapi-utils.js";
+import {
+  createRootRule,
+  isUndocumentedOperation,
+  isValidInternalCallbackPath,
+} from "../../src/openapi-utils.js";
 import { isRecord, type UnknownRecord } from "../../src/schema-utils.js";
-import type {
-  AdsRuleMetadata,
-  AdsStandardMetadata,
-  RedoclyLocation,
-  RedoclyOas3Rule,
-} from "../../src/types.js";
+import type { AdsRuleMetadata, AdsStandardMetadata, RedoclyOas3Rule } from "../../src/types.js";
 import { PLUGIN_ID } from "../0001-resource-identifiers/rules.js";
 
 const errorRule = (name: string, summary: string): AdsRuleMetadata => ({
@@ -850,34 +848,20 @@ export function findNamingProblems(
 }
 
 function createNamingRule(rule: FindingRule): RedoclyOas3Rule {
-  return (options = {}) => {
-    const ignoreMatcher = createRuleIgnoreMatcher(options);
-    return {
-      Root: {
-        leave(root, ctx) {
-          if (!isRecord(root)) {
-            return;
-          }
-          const reported = new Set<string>();
-          for (const finding of findNamingProblems(root, ignoreMatcher)) {
-            const pointer = pointerOf(finding.segments);
-            if (finding.rule !== rule || reported.has(pointer)) {
-              continue;
-            }
-            reported.add(pointer);
-            const location: RedoclyLocation = ctx.location.child([...finding.segments]);
-            if (isPointerContextIgnored(ignoreMatcher, extractPointerContext(location.pointer))) {
-              continue;
-            }
-            ctx.report({
-              message: finding.message,
-              location: finding.onKey ? location.key() : location,
-            });
-          }
-        },
-      },
-    };
-  };
+  return createRootRule(
+    ({ root, ctx, ignoreMatcher, reportOnce }) => {
+      for (const finding of findNamingProblems(root, ignoreMatcher)) {
+        const location = ctx.location.child([...finding.segments]);
+        if (
+          finding.rule === rule &&
+          !isPointerContextIgnored(ignoreMatcher, extractPointerContext(location.pointer))
+        ) {
+          reportOnce(rule, finding.onKey ? location.key() : location, finding.message);
+        }
+      }
+    },
+    { requirePaths: false },
+  );
 }
 
 export const ads0015Rules: Record<string, RedoclyOas3Rule> = {
