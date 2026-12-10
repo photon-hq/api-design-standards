@@ -693,7 +693,9 @@ function multipartParts(holder: UnknownRecord, segments: Segments): MultipartPar
     if (!isRecord(value)) {
       return [];
     }
-    const multipart = typeof value.contentType === "string" && MULTIPART_RE.test(value.contentType);
+    const multipart =
+      typeof value.contentType === "string" &&
+      value.contentType.split(",").some((type) => MULTIPART_RE.test(type.trim()));
     return [
       { encoding: value, segments: partSegments },
       ...(multipart ? multipartParts(value, partSegments) : []),

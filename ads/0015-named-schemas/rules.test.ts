@@ -730,7 +730,7 @@ describe("ADS-0015 Redocly CLI enforcement", () => {
                       itemSchema: { type: "string" },
                       prefixEncoding: [
                         {
-                          contentType: "multipart/mixed",
+                          contentType: "application/json, multipart/mixed",
                           headers: { "X-Part-Mode": { schema: mode } },
                           itemEncoding: { headers: { "X-Nested-Mode": { schema: mode } } },
                         },
