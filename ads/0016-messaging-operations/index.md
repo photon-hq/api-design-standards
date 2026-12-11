@@ -59,7 +59,7 @@ The value is a fact about the content type, so every request with that content t
 
 - `from_parts` **MUST** appear only on a content schema whose own `properties` has a `parts` property with `type: array` and `items` that is a content union, or one `$ref` to a content union (rule 1).
 - A content schema in that union **MUST NOT** declare `from_parts`.
-- A reader computes the operation of grouped content from its parts. It is `send` when any part is `send`. Otherwise, when every part has a known operation and all parts share it, it is that value. In every other case the operation is unknown (rule 4): the group has no parts, its parts have different values, or a part's operation is unknown.
+- A reader computes the operation of grouped content from its parts. It is `send` when any part is `send`, whatever the other parts are: the group carries a message for people to read, so counting it as one is never a guess. Otherwise, when every part has a known operation and all parts share it, it is that value. In every other case the operation is unknown (rule 4): the group has no parts, its parts have different values, or a part's operation is unknown.
 
 ### 4. Readers never read an unknown operation as `send`
 
