@@ -305,7 +305,7 @@ The rules skip an operation marked `"x-photon-documented": false`. In the unifie
 | --- | --- | --- |
 | `photon-ads/ads-0009-behavior-declared` | `error` | Rejects an operation without `x-photon-behavior`, a value that is not an object, a missing mark, a mark that is not a boolean, and any key other than `readOnly`, `destructive`, `idempotent`, and `openWorld`. |
 | `photon-ads/ads-0009-mcp-extension` | `error` | Rejects an `x-photon-mcp` that is not an object, has no boolean `enabled`, carries a behavior mark (`readOnly` or `readOnlyHint`, and so on), or has any other key. |
-| `photon-ads/ads-0009-behavior-method` | `error` | Rejects a `GET` or `HEAD` with `readOnly: false` outside the ADS-0005 callback exception, any `GET` or `HEAD` with `idempotent: false`, `readOnly: true` together with `destructive: true`, and a `POST` or `PATCH` that declares `Idempotency-Key` and sets `idempotent: true`. |
+| `photon-ads/ads-0009-behavior-method` | `error` | Rejects a `GET` or `HEAD` with `readOnly: false` outside the documented bodyless 302 callback shape, any `GET` or `HEAD` with `idempotent: false`, `readOnly: true` together with `destructive: true`, and a `POST` or `PATCH` that declares `Idempotency-Key` and sets `idempotent: true`. The rule checks the OpenAPI shape only. Other redirects permitted by ADS-0005 (such as 303) are outside this check’s exception. Review handlers for expiry, initiator binding, and convergent replay. |
 | `photon-ads/ads-0009-behavior-review` | `warn` | Warns on a `PUT`, `PATCH`, or `DELETE` with `destructive: false` (a `PUT` or `PATCH` only when it sets `readOnly: false`), and on a `PUT` or `DELETE` with `idempotent: false`. |
 
 To record why a `DELETE` is not destructive, add an `ignore` entry with a reason:

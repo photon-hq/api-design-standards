@@ -1,5 +1,11 @@
 import { createRootRule, isUndocumentedOperation } from "../../src/openapi-utils.js";
-import { isRecord, resolveRecordWithLocation, type UnknownRecord } from "../../src/schema-utils.js";
+import {
+  getRefIntermediateHops,
+  isRecord,
+  resolveRecordWithLocation,
+  safeResolveRecord,
+  type UnknownRecord,
+} from "../../src/schema-utils.js";
 import type {
   AdsRuleMetadata,
   AdsRuleSeverity,
@@ -88,7 +94,7 @@ function report(
 }
 
 function operationRule(
-  check: (entry: OperationEntry, ctx: RedoclyUserContext) => void,
+  check: (entry: OperationEntry, ctx: RedoclyUserContext, schemaRefSiblings: boolean) => void,
 ): RedoclyOas3Rule {
   return createRootRule(({ root, ctx, ignoreMatcher }) => {
     for (const entry of collectOperations(root, ctx)) {
@@ -96,7 +102,7 @@ function operationRule(
         !isUndocumentedOperation(entry.operation) &&
         !ignoreMatcher.isIgnored({ path: entry.pathTemplate, method: entry.method })
       ) {
-        check(entry, ctx);
+        check(entry, ctx, typeof root.openapi === "string" && !root.openapi.startsWith("3.0."));
       }
     }
   });
@@ -196,7 +202,11 @@ export const ads0009McpExtension = operationRule((entry, ctx) => {
 
 // ADS-0005 also requires runtime checks for initiator binding, expiry and replay.
 // OpenAPI can verify only the observable portion of that contract.
-function isBoundBrowserCallback(entry: OperationEntry, ctx: RedoclyUserContext): boolean {
+function isBoundBrowserCallback(
+  entry: OperationEntry,
+  ctx: RedoclyUserContext,
+  schemaRefSiblings: boolean,
+): boolean {
   if (
     entry.method !== "get" ||
     !/\/callback(?:\/(?:[a-zA-Z0-9_-]+|\{provider\}))?$/.test(entry.pathTemplate)
@@ -213,7 +223,9 @@ function isBoundBrowserCallback(entry: OperationEntry, ctx: RedoclyUserContext):
   const responses = entry.operation.responses;
   if (
     !isRecord(responses) ||
-    Object.keys(responses).some((code) => code !== "302" && !/^[45](?:\d{2}|XX)$/.test(code))
+    Object.keys(responses).some(
+      (code) => !code.startsWith("x-") && code !== "302" && !/^[45](?:\d{2}|XX)$/.test(code),
+    )
   )
     return false;
   const response = resolveRecordWithLocation(
@@ -234,27 +246,45 @@ function isBoundBrowserCallback(entry: OperationEntry, ctx: RedoclyUserContext):
       response.location.child(["headers", pair[0]]),
     );
     if (header?.node.required !== true) return undefined;
-    return resolveRecordWithLocation(
-      ctx.resolve,
-      header.node.schema,
-      header.location.child(["schema"]),
-    )?.node;
+    const schema = header.node.schema;
+    if (!isRecord(schema)) return undefined;
+    if (typeof schema.$ref !== "string") return [schema];
+    const resolved = safeResolveRecord(ctx.resolve, schema, header.location.source?.absoluteRef);
+    if (!resolved?.node) return undefined;
+    // OpenAPI 3.1 Schema Object siblings constrain the referenced schema as well.
+    return schemaRefSiblings
+      ? [schema, ...getRefIntermediateHops(schema, resolved).map((hop) => hop.node), resolved.node]
+      : [resolved.node];
   };
+  const declaresString = (parts: UnknownRecord[] | undefined) =>
+    parts?.some((part) => part.type === "string") &&
+    parts.every((part) => part.type === undefined || part.type === "string");
   const cache = headerSchema("cache-control");
-  return (
-    headerSchema("location")?.type === "string" &&
-    cache?.type === "string" &&
-    (cache.const === "no-store" ||
-      (Array.isArray(cache.enum) && cache.enum.length === 1 && cache.enum[0] === "no-store"))
+  return Boolean(
+    declaresString(headerSchema("location")) &&
+      declaresString(cache) &&
+      cache?.every(
+        (part) =>
+          (part.const === undefined || part.const === "no-store") &&
+          (part.enum === undefined || (Array.isArray(part.enum) && part.enum.includes("no-store"))),
+      ) &&
+      cache.some(
+        (part) =>
+          part.const === "no-store" ||
+          (Array.isArray(part.enum) && part.enum.length === 1 && part.enum[0] === "no-store"),
+      ),
   );
 }
 
-export const ads0009BehaviorMethod = operationRule((entry, ctx) => {
+export const ads0009BehaviorMethod = operationRule((entry, ctx, schemaRefSiblings) => {
   const marks = readBehaviorMarks(entry.operation);
   const method = entry.method.toUpperCase();
   if (entry.method === "get" || entry.method === "head") {
     for (const mark of ["readOnly", "idempotent"] as const) {
-      if (marks[mark] === false && !(mark === "readOnly" && isBoundBrowserCallback(entry, ctx))) {
+      if (
+        marks[mark] === false &&
+        !(mark === "readOnly" && isBoundBrowserCallback(entry, ctx, schemaRefSiblings))
+      ) {
         report(
           ctx,
           entry,
