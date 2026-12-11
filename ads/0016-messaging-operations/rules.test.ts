@@ -212,10 +212,22 @@ describe("ADS-0016 lint", () => {
     ).toEqual([]);
   });
 
-  it("accepts content that can be absent by wrapping the union", async () => {
+  it("reports a union that lists a union of content schemas", async () => {
     const schemas = goodSchemas();
     schemas.MaybeContent = { anyOf: [ref("SendContent"), { type: "null" }] };
-    expect(await lintAds0016(schemas)).toEqual([]);
+    schemas.InlineMaybeContent = {
+      oneOf: [{ anyOf: [ref("SendTextContent"), ref("SendReactionContent")] }, { type: "null" }],
+    };
+    const problems = await lintAds0016(schemas);
+    expect(problems.map(({ rule, pointer }) => ({ rule, pointer }))).toEqual([
+      {
+        rule: COMPLETE_RULE,
+        pointer: pointer("components", "schemas", "InlineMaybeContent", "oneOf"),
+      },
+      { rule: COMPLETE_RULE, pointer: pointer("components", "schemas", "MaybeContent", "anyOf") },
+    ]);
+    expect(problems[0]?.message).toContain("but member 0, member 1 are not");
+    expect(problems[1]?.message).toContain('but "SendContent", member 1 are not');
   });
 
   it("reports each problem of the Bad example", async () => {

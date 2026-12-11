@@ -22,7 +22,7 @@ export const ADS_0016_METADATA: AdsStandardMetadata = {
     ),
     errorRule(
       "ads-0016-messaging-operation-complete",
-      "When one member of a `oneOf` or `anyOf` is a `$ref` to a content schema that declares `x-photon-messaging-operation`, every member must be such a `$ref`.",
+      "When one member of a `oneOf` or `anyOf` is a `$ref` to a content schema that declares `x-photon-messaging-operation`, or a union of them, every member must be a `$ref` to such a content schema.",
     ),
   ],
 };
@@ -94,6 +94,23 @@ function declaresOperation(member: unknown, schemas: ComponentSchemas): boolean 
   const name = componentName(member);
   const schema = name === undefined ? undefined : schemas[name];
   return isRecord(schema) && MESSAGING_OPERATION_EXTENSION in schema;
+}
+
+/**
+ * Whether a union member is itself a union that lists content schemas. Readers
+ * follow one `$ref` from each member to a content schema and do not open a
+ * second union, so such a member hides its content from them.
+ */
+function isContentUnion(member: unknown, schemas: ComponentSchemas): boolean {
+  const name = componentName(member);
+  const schema = name === undefined ? member : schemas[name];
+  return (
+    isRecord(schema) &&
+    UNION_KEYWORDS.some((keyword) => {
+      const members = schema[keyword];
+      return Array.isArray(members) && members.some((inner) => declaresOperation(inner, schemas));
+    })
+  );
 }
 
 /**
@@ -211,7 +228,9 @@ const ads0016MessagingOperationComplete: RedoclyOas3Rule = createRootRule(
           continue;
         }
         const declared = members.map((member) => declaresOperation(member, schemas));
-        if (declared.every((value) => value) || !declared.includes(true)) {
+        const listsContent =
+          declared.includes(true) || members.some((member) => isContentUnion(member, schemas));
+        if (!listsContent || declared.every((value) => value)) {
           continue;
         }
         const location = ctx.location.child([...path, keyword]);
@@ -224,7 +243,7 @@ const ads0016MessagingOperationComplete: RedoclyOas3Rule = createRootRule(
         reportOnce(
           `complete:${keyword}`,
           location,
-          `${schemaLabel(path)} lists content schemas in "${keyword}", but ${labels.join(", ")} ${labels.length === 1 ? "is" : "are"} not a "$ref" to a content schema that declares "${MESSAGING_OPERATION_EXTENSION}". Readers follow each member's "$ref" and read the extension there, so every member needs one (ADS-0016).`,
+          `${schemaLabel(path)} lists content schemas in "${keyword}", but ${labels.join(", ")} ${labels.length === 1 ? "is" : "are"} not a "$ref" to a content schema that declares "${MESSAGING_OPERATION_EXTENSION}". Readers follow each member's "$ref" once and read the extension there, so every member needs one, and a nested union's content schemas are listed directly (ADS-0016).`,
         );
       }
     }
