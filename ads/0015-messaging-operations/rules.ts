@@ -22,7 +22,7 @@ export const ADS_0015_METADATA: AdsStandardMetadata = {
     ),
     errorRule(
       "ads-0015-messaging-operation-complete",
-      "When one member of a `oneOf` or `anyOf` schema declares `x-photon-messaging-operation`, every member must declare it.",
+      "When one member of a `oneOf` or `anyOf` schema declares `x-photon-messaging-operation`, every member that is a content schema must declare it.",
     ),
   ],
 };
@@ -58,14 +58,23 @@ function componentName(value: unknown): string | undefined {
     : undefined;
 }
 
-/** Follows `$ref`s to component schemas; returns the value itself when it is not one. */
+/**
+ * Follows `$ref`s to component schemas and returns the referenced schema with the
+ * keywords written beside each `$ref` applied over it (OpenAPI 3.1 allows them);
+ * returns the value itself when it is not a reference.
+ */
 function resolveSchema(value: unknown, schemas: ComponentSchemas): unknown {
   let current = value;
+  const siblings: UnknownRecord[] = [];
   for (let hop = 0; hop < MAX_REF_HOPS; hop += 1) {
     const name = componentName(current);
     if (name === undefined) {
-      return current;
+      return isRecord(current) && siblings.length > 0
+        ? Object.assign({}, current, ...siblings.reverse())
+        : current;
     }
+    const { $ref: _ref, ...rest } = current as UnknownRecord;
+    siblings.push(rest);
     current = schemas[name];
   }
   return undefined;
@@ -103,9 +112,19 @@ function componentSchemas(root: UnknownRecord): ComponentSchemas {
   return isRecord(components) && isRecord(components.schemas) ? components.schemas : {};
 }
 
-function declaresOperation(member: unknown, schemas: ComponentSchemas): boolean {
+/**
+ * Whether a union member declares the extension. A member that is itself a union
+ * cannot (rule 1) and is skipped: its own members are checked where it is listed.
+ */
+function declaresOperation(member: unknown, schemas: ComponentSchemas): boolean | undefined {
   const schema = resolveSchema(member, schemas);
-  return isRecord(schema) && MESSAGING_OPERATION_EXTENSION in schema;
+  if (!isRecord(schema)) {
+    return false;
+  }
+  if (MESSAGING_OPERATION_EXTENSION in schema) {
+    return true;
+  }
+  return UNION_KEYWORDS.some((keyword) => Array.isArray(schema[keyword])) ? undefined : false;
 }
 
 function memberLabel(member: unknown, index: number): string {
@@ -113,26 +132,46 @@ function memberLabel(member: unknown, index: number): string {
   return name === undefined ? `member ${index}` : `"${name}"`;
 }
 
-/** Each component schema, and each inline member of its `oneOf` or `anyOf`, with its pointer path. */
-function* schemasToCheck(
-  schemas: ComponentSchemas,
-): Generator<readonly [UnknownRecord, readonly (string | number)[]]> {
-  for (const [name, schema] of Object.entries(schemas)) {
-    if (!isRecord(schema)) {
+type SchemaPath = readonly (string | number)[];
+
+/** `"Name"` for a component schema, `"Name" at anyOf/0` for a union member written in place. */
+function schemaLabel(path: SchemaPath): string {
+  const nested = path.slice(3);
+  return `"${path[2]}"${nested.length === 0 ? "" : ` at ${nested.join("/")}`}`;
+}
+
+/** A union member written in place: anything but a bare `$ref` to a component schema. */
+function isInlineMember(member: unknown): member is UnknownRecord {
+  return (
+    isRecord(member) && (componentName(member) === undefined || Object.keys(member).length > 1)
+  );
+}
+
+function* withInlineMembers(
+  schema: UnknownRecord,
+  path: SchemaPath,
+): Generator<readonly [UnknownRecord, SchemaPath]> {
+  yield [schema, path];
+  for (const keyword of UNION_KEYWORDS) {
+    const members = schema[keyword];
+    if (!Array.isArray(members)) {
       continue;
     }
-    const path = ["components", "schemas", name] as const;
-    yield [schema, path];
-    for (const keyword of UNION_KEYWORDS) {
-      const members = schema[keyword];
-      if (!Array.isArray(members)) {
-        continue;
+    for (const [index, member] of members.entries()) {
+      if (isInlineMember(member)) {
+        yield* withInlineMembers(member, [...path, keyword, index]);
       }
-      for (const [index, member] of members.entries()) {
-        if (isRecord(member) && componentName(member) === undefined) {
-          yield [member, [...path, keyword, index]];
-        }
-      }
+    }
+  }
+}
+
+/** Each component schema, and each union member written in place at any depth, with its pointer path. */
+function* schemasToCheck(
+  schemas: ComponentSchemas,
+): Generator<readonly [UnknownRecord, SchemaPath]> {
+  for (const [name, schema] of Object.entries(schemas)) {
+    if (isRecord(schema)) {
+      yield* withInlineMembers(schema, ["components", "schemas", name]);
     }
   }
 }
@@ -141,7 +180,11 @@ const ads0015MessagingOperationValue: RedoclyOas3Rule = createRootRule(
   ({ root, ctx, ignoreMatcher, reportOnce }) => {
     const schemas = componentSchemas(root);
     for (const [schema, path] of schemasToCheck(schemas)) {
-      const message = messagingOperationProblem(schema, schemas);
+      if (!(MESSAGING_OPERATION_EXTENSION in schema)) {
+        continue;
+      }
+      const resolved = resolveSchema(schema, schemas);
+      const message = messagingOperationProblem(isRecord(resolved) ? resolved : schema, schemas);
       if (message === undefined) {
         continue;
       }
@@ -157,10 +200,7 @@ const ads0015MessagingOperationValue: RedoclyOas3Rule = createRootRule(
 const ads0015MessagingOperationComplete: RedoclyOas3Rule = createRootRule(
   ({ root, ctx, ignoreMatcher, reportOnce }) => {
     const schemas = componentSchemas(root);
-    for (const [name, schema] of Object.entries(schemas)) {
-      if (!isRecord(schema)) {
-        continue;
-      }
+    for (const [schema, path] of schemasToCheck(schemas)) {
       for (const keyword of UNION_KEYWORDS) {
         const members = schema[keyword];
         if (!Array.isArray(members)) {
@@ -170,17 +210,17 @@ const ads0015MessagingOperationComplete: RedoclyOas3Rule = createRootRule(
         if (!declared.includes(true) || !declared.includes(false)) {
           continue;
         }
-        const location = ctx.location.child(["components", "schemas", name, keyword]);
+        const location = ctx.location.child([...path, keyword]);
         if (isPointerContextIgnored(ignoreMatcher, extractPointerContext(location.pointer))) {
           continue;
         }
         const labels = members.flatMap((member, index) =>
-          declared[index] ? [] : [memberLabel(member, index)],
+          declared[index] === false ? [memberLabel(member, index)] : [],
         );
         reportOnce(
           `complete:${keyword}`,
           location,
-          `"${name}" lists content schemas in "${keyword}", but ${labels.join(", ")} declare${labels.length === 1 ? "s" : ""} no "${MESSAGING_OPERATION_EXTENSION}". Every content type a client can send needs one, so readers never meet content they cannot name (ADS-0015).`,
+          `${schemaLabel(path)} lists content schemas in "${keyword}", but ${labels.join(", ")} declare${labels.length === 1 ? "s" : ""} no "${MESSAGING_OPERATION_EXTENSION}". Every content type a client can send needs one, so readers never meet content they cannot name (ADS-0015).`,
         );
       }
     }

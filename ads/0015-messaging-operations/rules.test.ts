@@ -304,6 +304,49 @@ describe("ADS-0015 lint", () => {
     ]);
   });
 
+  it("applies keywords written beside a $ref", async () => {
+    const schemas = goodSchemas();
+    schemas.StringType = { type: "string" };
+    schemas.SendTextContent = {
+      ...content("text", "send"),
+      properties: { type: { ...ref("StringType"), const: "text" } },
+    };
+    expect(await lintAds0015(schemas)).toEqual([]);
+  });
+
+  it("checks unions and values written in place at any depth", async () => {
+    const problems = await lintAds0015({
+      ...goodSchemas(),
+      PlainContent: content("plain"),
+      Container: {
+        anyOf: [
+          { oneOf: [ref("SendTextContent"), ref("PlainContent")] },
+          { ...ref("SendReactionContent"), [MESSAGING_OPERATION_EXTENSION]: "poll_vote" },
+        ],
+      },
+    });
+    expect(problems.map(({ rule, pointer }) => ({ rule, pointer }))).toEqual([
+      {
+        rule: COMPLETE_RULE,
+        pointer: pointer("components", "schemas", "Container", "anyOf", "0", "oneOf"),
+      },
+      {
+        rule: VALUE_RULE,
+        pointer: pointer(
+          "components",
+          "schemas",
+          "Container",
+          "anyOf",
+          "1",
+          MESSAGING_OPERATION_EXTENSION,
+        ),
+      },
+    ]);
+    expect(problems[0]?.message).toContain(
+      '"Container" at anyOf/0 lists content schemas in "oneOf", but "PlainContent" declares no',
+    );
+  });
+
   it("honours ignore entries by schema", async () => {
     const problems = await lintAds0015(
       {
