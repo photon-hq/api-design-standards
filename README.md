@@ -22,6 +22,7 @@ Each standard in **Photon API Design Standards (ADS)** defines a service-agnosti
 | [ADS-0012](./ads/0012-api-surface-boundaries/index.md) | API-First Principle and HTTP Surface Boundaries | `photon-ads/ads-0012-no-internal-paths`, `photon-ads/ads-0012-surface-boundaries`, `photon-ads/ads-0012-no-audience-extensions` |
 | [ADS-0013](./ads/0013-api-versioning/index.md) | API Versioning | `photon-ads/ads-0013-no-legacy-version-header`, `photon-ads/ads-0013-dated-info-version`, `photon-ads/ads-0013-x-photon-versions-valid`, `photon-ads/ads-0013-photon-version-schema`, `photon-ads/ads-0013-operation-version-header`, `photon-ads/ads-0013-version-response-header`, `photon-ads/ads-0013-version-error-problems`, `photon-ads/ads-0013-webhook-api-version` |
 | [ADS-0014](./ads/0014-optimistic-concurrency-and-version-hygiene/index.md) | Optimistic Concurrency Control and Internal Version Hygiene | `photon-ads/ads-0014-no-internal-version-fields`, `photon-ads/ads-0014-no-expected-version-params`, `photon-ads/ads-0014-conditional-request-contract`, `photon-ads/ads-0014-etag-field-shape` |
+| [ADS-0015](./ads/0015-message-operations/index.md) | Message Operations | `photon-ads/ads-0015-message-operation-value`, `photon-ads/ads-0015-message-operation-complete` |
 
 Proposals are developed in collaborator pull requests in this repository. Every standard merged to `main` is active as a binding default for new and redesigned Photon public HTTP APIs and is published to the developer docs.
 

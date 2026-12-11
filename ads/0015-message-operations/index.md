@@ -1,0 +1,173 @@
+---
+title: "ADS-0015: Message Operations"
+sidebarTitle: "ADS-0015 · Message Operations"
+description: "Each content schema a client sends as a Message declares x-photon-message-operation: send for a message people read, or the action the Message takes, such as react or mark_read."
+ads: "0015"
+updated: "2026-12-11"
+---
+
+# ADS-0015: Message Operations
+
+- **Updated**: 2026-12-11
+
+A request that sends a Message carries content, and the content decides what the Message does. A text, an attachment, or a poll is a message that people read. A reaction, a poll vote, a read receipt, or a typing indicator is an action on another Message or on the Space, and the API stores it as a Message too. A client that counts messages, traces what it sends, or shows a conversation has to tell these apart, and the structure of the content does not tell them apart: a reply and a reaction both point at another Message. This standard defines the `x-photon-message-operation` OpenAPI extension, which states what a Message with each content does, the values it takes, and where it appears. It is part of Photon API Design Standards and uses the keywords **MUST**, **MUST NOT**, **SHOULD**, and **MAY** as described in RFC 2119.
+
+A message operation is what a Message does. It is not an OpenAPI Operation Object, which is one HTTP method on one path, and it is not the `Operation` resource of [`ADS-0004`](./ads-0004). The value `delete` describes a Message whose content deletes another Message. It is unrelated to an operation that deletes a Message by its ID.
+
+## References
+
+- [OpenTelemetry Semantic Conventions for messaging spans](https://opentelemetry.io/docs/specs/semconv/messaging/messaging-spans/) name a messaging span after its operation and destination, and define `messaging.operation.name` as the system-specific name of the messaging operation. Their operation type `send` covers sending a message.
+- [OpenAPI Specification 3.1.1, Section 4.8.10: Operation Object](https://spec.openapis.org/oas/v3.1.1.html#operation-object) describes a single API operation on a path.
+- [ADS-0004: Long-Running Operations](./ads-0004) defines the `Operation` resource that tracks asynchronous work.
+- [ADS-0011: Specification Extensions](./ads-0011) requires each Photon extension to start with `x-photon-`, to be named for what it describes, and to be defined in a standard.
+
+## Normative Rules
+
+### 1. Every content schema a client can send declares `x-photon-message-operation`
+
+A content schema is a schema for one kind of Message content: an object whose `type` property has a string `const`, the content type.
+
+- Each content schema in the `oneOf` or `anyOf` union that an operation accepts as the content of a Message **MUST** declare `x-photon-message-operation`.
+- When one member of a `oneOf` or `anyOf` union declares the extension, every member **MUST** declare it.
+- The extension **MUST** sit on the content schema, beside its `properties`. A schema that lists content schemas in `oneOf` or `anyOf` **MUST NOT** declare it.
+- The value **MUST** be one of the strings in rule 2.
+
+The value is a fact about the content type, so every request with that content type gets the same value.
+
+### 2. What each value means
+
+| Value | A Message with this content |
+| --- | --- |
+| `send` | is a message for people to read, such as a text, an attachment, a voice note, a sticker, an app card, a location request, or a poll. |
+| `react` | reacts to another Message. |
+| `vote` | votes in a poll. |
+| `mark_read` | marks Messages as read. |
+| `delete` | deletes another Message. |
+| `edit` | edits another Message. |
+| `typing` | shows or hides that the sender is typing in the Space. |
+| `share_profile` | shares the sender's profile with the Space. |
+| `update_background` | changes the background of the Space. |
+| `from_parts` | carries other content, and does what its parts do (rule 3). |
+
+`send` is the only value that means a message for people to read. Every other value except `from_parts` is an action. The values follow the OpenTelemetry messaging conventions: `send` is their operation type for sending a message, and the action values are Photon's system-specific operation names.
+
+### 3. Grouped content takes its operation from its parts
+
+- `from_parts` **MUST** appear only on a content schema with an array property `parts` whose items are content schemas.
+- A content schema in `parts` **MUST NOT** declare `from_parts`.
+- A reader computes the operation of grouped content from its parts. It is `send` when any part is `send`. Otherwise it is the value that all parts share. When the parts have different values, the operation is unknown (rule 4).
+
+### 4. Readers never read an unknown operation as `send`
+
+A reader **MUST NOT** treat a Message as `send` when its content type declares no `x-photon-message-operation`, declares a value that the reader does not know, or is grouped content whose parts do not agree. `send` is the value that counts a Message as a message for people to read, so a guess of `send` would count an action as a message. A reader that has to name the operation anyway, such as a telemetry span, uses `_OTHER`, as OpenTelemetry does for an HTTP method it does not know.
+
+### 5. New values are added only by amending this standard
+
+- A contract **MUST** use only the values that rule 2 defines.
+- A new value is added only by amending this standard. Readers that follow rule 4 treat a value that they do not know as unknown, so a new value is backward compatible.
+- A new content type that is an action takes the value of that action. It **MUST NOT** take `send` because its content looks like a message.
+
+## Examples
+
+### Content union
+
+**Good**: every content schema in the union declares its operation, and the grouped content takes its operation from `parts`:
+
+```yaml
+components:
+  schemas:
+    SendContent:
+      anyOf:
+        - $ref: "#/components/schemas/SendTextContent"
+        - $ref: "#/components/schemas/SendReactionContent"
+        - $ref: "#/components/schemas/SendGroupContent"
+    SendContentPart:
+      anyOf:
+        - $ref: "#/components/schemas/SendTextContent"
+        - $ref: "#/components/schemas/SendReactionContent"
+    SendTextContent:
+      type: object
+      x-photon-message-operation: send
+      required: [type, text]
+      properties:
+        type:
+          type: string
+          const: text
+        text:
+          type: string
+          minLength: 1
+    SendReactionContent:
+      type: object
+      x-photon-message-operation: react
+      required: [type, reaction]
+      properties:
+        type:
+          type: string
+          const: reaction
+        reaction:
+          type: string
+          minLength: 1
+    SendGroupContent:
+      type: object
+      x-photon-message-operation: from_parts
+      required: [type, parts]
+      properties:
+        type:
+          type: string
+          const: group
+        parts:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/SendContentPart"
+```
+
+A group of a text and a reaction is `send`, because one part is a message. A group of two reactions is `react`.
+
+**Bad**: a content schema without the extension, a value that this standard does not define, the extension on the union, and `from_parts` on content without `parts`:
+
+```yaml
+components:
+  schemas:
+    SendContent:
+      x-photon-message-operation: send
+      anyOf:
+        - $ref: "#/components/schemas/SendTextContent"
+        - $ref: "#/components/schemas/SendPollVoteContent"
+        - $ref: "#/components/schemas/SendTypingContent"
+    SendTextContent:
+      type: object
+      x-photon-message-operation: from_parts
+      properties:
+        type:
+          type: string
+          const: text
+    SendPollVoteContent:
+      type: object
+      x-photon-message-operation: poll_vote
+      properties:
+        type:
+          type: string
+          const: poll.vote
+    SendTypingContent:
+      type: object
+      properties:
+        type:
+          type: string
+          const: typing
+```
+
+## Lint Rules
+
+The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS-0015 with the following deterministic OpenAPI 3 rules. They check the schemas under `components.schemas`, and they follow a union member's `$ref` only to a component schema. Both rules accept rule-level `ignore` entries by `schema`.
+
+| Rule ID | Default Severity | What it enforces |
+| --- | --- | --- |
+| `photon-ads/ads-0015-message-operation-value` | `error` | Rejects an `x-photon-message-operation` that is not a value of rule 2, the extension on a schema with `oneOf` or `anyOf`, the extension on a schema whose `type` property has no string `const`, and `from_parts` on a schema without an array property `parts`. |
+| `photon-ads/ads-0015-message-operation-complete` | `error` | Rejects a `oneOf` or `anyOf` schema in which some members declare `x-photon-message-operation` and others do not. |
+
+Lint cannot tell which operation sends Messages, so it checks that a union is complete only once one of its members declares the extension. It does not check that the value describes what the content does, that a part never declares `from_parts`, or what readers do (rules 3 and 4).
+
+## Changelog
+
+- **2026-12-11**: Approved and published as `ADS-0015`.
