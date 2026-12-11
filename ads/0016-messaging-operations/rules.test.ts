@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { stringify as stringifyYaml } from "yaml";
 import {
-  ADS_0015_METADATA,
+  ADS_0016_METADATA,
   MESSAGING_OPERATION_EXTENSION,
   MESSAGING_OPERATIONS,
   messagingOperationProblem,
@@ -17,8 +17,8 @@ const REDOCLY_BIN = resolve(REPO_ROOT, "node_modules/.bin/redocly");
 const REDOCLY_CONFIG = resolve(REPO_ROOT, "redocly.yaml");
 const PLUGIN_DIST = resolve(REPO_ROOT, "dist/src/redocly-plugin.js");
 
-const VALUE_RULE = "ads-0015-messaging-operation-value";
-const COMPLETE_RULE = "ads-0015-messaging-operation-complete";
+const VALUE_RULE = "ads-0016-messaging-operation-value";
+const COMPLETE_RULE = "ads-0016-messaging-operation-complete";
 
 interface RedoclyJsonProblem {
   ruleId: string;
@@ -26,7 +26,7 @@ interface RedoclyJsonProblem {
   location?: Array<{ pointer?: string }>;
 }
 
-interface Ads0015Problem {
+interface Ads0016Problem {
   readonly rule: string;
   readonly pointer: string | undefined;
   readonly message: string;
@@ -35,7 +35,7 @@ interface Ads0015Problem {
 let tempDir: string;
 let fileCounter = 0;
 
-function runLint(specPath: string, configPath: string): Ads0015Problem[] {
+function runLint(specPath: string, configPath: string): Ads0016Problem[] {
   const result = spawnSync(
     REDOCLY_BIN,
     ["lint", specPath, "--config", configPath, "--format=json", "--max-problems=10000"],
@@ -46,7 +46,7 @@ function runLint(specPath: string, configPath: string): Ads0015Problem[] {
   }
   const report = JSON.parse(result.stdout) as { problems: RedoclyJsonProblem[] };
   return report.problems
-    .filter((problem) => problem.ruleId.startsWith("photon-ads/ads-0015-"))
+    .filter((problem) => problem.ruleId.startsWith("photon-ads/ads-0016-"))
     .map((problem) => ({
       rule: problem.ruleId.replace("photon-ads/", ""),
       pointer: problem.location?.[0]?.pointer,
@@ -62,16 +62,16 @@ async function writeTempFile(prefix: string, content: unknown): Promise<string> 
   return path;
 }
 
-async function lintAds0015(
+async function lintAds0016(
   schemas: Record<string, unknown>,
   ruleOptions?: Record<string, unknown>,
-): Promise<Ads0015Problem[]> {
+): Promise<Ads0016Problem[]> {
   const specPath = await writeTempFile("spec", {
     openapi: "3.1.0",
     info: {
       title: "Test API",
       version: "1.0.0",
-      description: "Test specification for ADS-0015.",
+      description: "Test specification for ADS-0016.",
       license: { name: "Apache-2.0", url: "https://www.apache.org/licenses/LICENSE-2.0" },
     },
     servers: [{ url: "https://api.photon.codes" }],
@@ -119,7 +119,7 @@ function goodSchemas(): Record<string, unknown> {
 }
 
 beforeAll(async () => {
-  tempDir = await mkdtemp(join(tmpdir(), "photon-ads-0015-"));
+  tempDir = await mkdtemp(join(tmpdir(), "photon-ads-0016-"));
 });
 
 afterAll(async () => {
@@ -128,12 +128,12 @@ afterAll(async () => {
   }
 });
 
-describe("ADS-0015 unit helpers", () => {
-  it("exposes metadata for both ADS-0015 rules", () => {
-    expect(ADS_0015_METADATA.ads).toBe("0015");
-    expect(ADS_0015_METADATA.folder).toBe("0015-messaging-operations");
-    expect(ADS_0015_METADATA.rules.map((rule) => rule.name)).toEqual([VALUE_RULE, COMPLETE_RULE]);
-    expect(ADS_0015_METADATA.rules.every((rule) => rule.severity === "error")).toBe(true);
+describe("ADS-0016 unit helpers", () => {
+  it("exposes metadata for both ADS-0016 rules", () => {
+    expect(ADS_0016_METADATA.ads).toBe("0016");
+    expect(ADS_0016_METADATA.folder).toBe("0016-messaging-operations");
+    expect(ADS_0016_METADATA.rules.map((rule) => rule.name)).toEqual([VALUE_RULE, COMPLETE_RULE]);
+    expect(ADS_0016_METADATA.rules.every((rule) => rule.severity === "error")).toBe(true);
   });
 
   it("defines the values of rule 2", () => {
@@ -179,14 +179,14 @@ describe("ADS-0015 unit helpers", () => {
   });
 });
 
-describe("ADS-0015 lint", () => {
+describe("ADS-0016 lint", () => {
   it("accepts a complete content union", async () => {
-    expect(await lintAds0015(goodSchemas())).toEqual([]);
+    expect(await lintAds0016(goodSchemas())).toEqual([]);
   });
 
   it("ignores unions whose members declare no messaging operation", async () => {
     expect(
-      await lintAds0015({
+      await lintAds0016({
         Pet: { anyOf: [ref("Cat"), ref("Dog")] },
         Cat: content("cat"),
         Dog: content("dog"),
@@ -195,7 +195,7 @@ describe("ADS-0015 lint", () => {
   });
 
   it("reports each problem of the Bad example", async () => {
-    const problems = await lintAds0015({
+    const problems = await lintAds0016({
       SendContent: {
         [MESSAGING_OPERATION_EXTENSION]: "send",
         anyOf: [ref("SendTextContent"), ref("SendPollVoteContent"), ref("SendTypingContent")],
@@ -233,7 +233,7 @@ describe("ADS-0015 lint", () => {
       oneOf: [ref("SendTextContent"), ref("SendVoiceContent"), content("app")],
     };
     schemas.SendVoiceContent = content("voice");
-    const problems = await lintAds0015(schemas);
+    const problems = await lintAds0016(schemas);
     expect(problems).toHaveLength(1);
     expect(problems[0]?.rule).toBe(COMPLETE_RULE);
     expect(problems[0]?.pointer).toBe(pointer("components", "schemas", "SendContent", "oneOf"));
@@ -241,7 +241,7 @@ describe("ADS-0015 lint", () => {
   });
 
   it("checks inline content schemas listed in a component union", async () => {
-    const problems = await lintAds0015({
+    const problems = await lintAds0016({
       ...goodSchemas(),
       InlineContent: {
         anyOf: [
@@ -287,10 +287,10 @@ describe("ADS-0015 lint", () => {
     };
     schemas.GroupType = { type: "string", const: "group" };
     schemas.ContentParts = { type: "array", minItems: 1, items: ref("SendContentPart") };
-    expect(await lintAds0015(schemas)).toEqual([]);
+    expect(await lintAds0016(schemas)).toEqual([]);
 
     schemas.ContentParts = { type: "string" };
-    const problems = await lintAds0015(schemas);
+    const problems = await lintAds0016(schemas);
     expect(problems.map(({ rule, pointer }) => ({ rule, pointer }))).toEqual([
       {
         rule: VALUE_RULE,
@@ -311,11 +311,11 @@ describe("ADS-0015 lint", () => {
       ...content("text", "send"),
       properties: { type: { ...ref("StringType"), const: "text" } },
     };
-    expect(await lintAds0015(schemas)).toEqual([]);
+    expect(await lintAds0016(schemas)).toEqual([]);
   });
 
   it("checks unions and values written in place at any depth", async () => {
-    const problems = await lintAds0015({
+    const problems = await lintAds0016({
       ...goodSchemas(),
       PlainContent: content("plain"),
       Container: {
@@ -355,11 +355,11 @@ describe("ADS-0015 lint", () => {
       oneOf: [ref("SendTextContent"), ref("SendTextContent")],
     };
     schemas.Container = { anyOf: [ref("SendReactionContent"), ref("TextUnion")] };
-    expect(await lintAds0015(schemas)).toEqual([]);
+    expect(await lintAds0016(schemas)).toEqual([]);
   });
 
   it("honours ignore entries by schema", async () => {
-    const problems = await lintAds0015(
+    const problems = await lintAds0016(
       {
         ...goodSchemas(),
         LegacyContent: { anyOf: [ref("SendTextContent"), ref("OldContent")] },

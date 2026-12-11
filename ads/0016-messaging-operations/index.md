@@ -1,12 +1,12 @@
 ---
-title: "ADS-0015: Messaging Operations"
-sidebarTitle: "ADS-0015 · Messaging Operations"
+title: "ADS-0016: Messaging Operations"
+sidebarTitle: "ADS-0016 · Messaging Operations"
 description: "Each content schema a client sends as a Message declares x-photon-messaging-operation, its OpenTelemetry messaging operation: send for a message people read, or the action the Message takes, such as react or mark_read."
-ads: "0015"
+ads: "0016"
 updated: "2026-12-11"
 ---
 
-# ADS-0015: Messaging Operations
+# ADS-0016: Messaging Operations
 
 - **Updated**: 2026-12-11
 
@@ -159,15 +159,15 @@ components:
 
 ## Lint Rules
 
-The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS-0015 with the following deterministic OpenAPI 3 rules. They check each schema under `components.schemas` and each inline member of its `oneOf` or `anyOf`, and they follow `$ref`s to component schemas. Both rules accept rule-level `ignore` entries by `schema`.
+The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS-0016 with the following deterministic OpenAPI 3 rules. They check each schema under `components.schemas` and each inline member of its `oneOf` or `anyOf`, and they follow `$ref`s to component schemas. Both rules accept rule-level `ignore` entries by `schema`.
 
 | Rule ID | Default Severity | What it enforces |
 | --- | --- | --- |
-| `photon-ads/ads-0015-messaging-operation-value` | `error` | Rejects an `x-photon-messaging-operation` that is not a value of rule 2, the extension on a schema with `oneOf` or `anyOf`, the extension on a schema whose `type` property has no string `const`, and `from_parts` on a schema without an array property `parts`. |
-| `photon-ads/ads-0015-messaging-operation-complete` | `error` | Rejects a `oneOf` or `anyOf` schema in which some members declare `x-photon-messaging-operation` and other content schema members do not. Members that are not content schemas, such as `type: "null"` or a nested union, are not counted. |
+| `photon-ads/ads-0016-messaging-operation-value` | `error` | Rejects an `x-photon-messaging-operation` that is not a value of rule 2, the extension on a schema with `oneOf` or `anyOf`, the extension on a schema whose `type` property has no string `const`, and `from_parts` on a schema without an array property `parts`. |
+| `photon-ads/ads-0016-messaging-operation-complete` | `error` | Rejects a `oneOf` or `anyOf` schema in which some members declare `x-photon-messaging-operation` and other content schema members do not. Members that are not content schemas, such as `type: "null"` or a nested union, are not counted. |
 
 Lint cannot tell which operation sends Messages, so it checks that a union is complete only once one of its members declares the extension. It does not check that the value describes what the content does, that a part never declares `from_parts`, or what readers do (rules 3 and 4).
 
 ## Changelog
 
-- **2026-12-11**: Approved and published as `ADS-0015`.
+- **2026-12-11**: Approved and published as `ADS-0016`.

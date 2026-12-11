@@ -11,17 +11,17 @@ const errorRule = (name: string, summary: string): AdsRuleMetadata => ({
   summary,
 });
 
-export const ADS_0015_METADATA: AdsStandardMetadata = {
-  ads: "0015",
-  slug: "ads-0015",
-  folder: "0015-messaging-operations",
+export const ADS_0016_METADATA: AdsStandardMetadata = {
+  ads: "0016",
+  slug: "ads-0016",
+  folder: "0016-messaging-operations",
   rules: [
     errorRule(
-      "ads-0015-messaging-operation-value",
-      "`x-photon-messaging-operation` must be one of the values ADS-0015 defines, on a content schema whose `type` property has a string `const`; `from_parts` needs an array property `parts`.",
+      "ads-0016-messaging-operation-value",
+      "`x-photon-messaging-operation` must be one of the values ADS-0016 defines, on a content schema whose `type` property has a string `const`; `from_parts` needs an array property `parts`.",
     ),
     errorRule(
-      "ads-0015-messaging-operation-complete",
+      "ads-0016-messaging-operation-complete",
       "When one member of a `oneOf` or `anyOf` schema declares `x-photon-messaging-operation`, every member that is a content schema must declare it.",
     ),
   ],
@@ -97,18 +97,18 @@ export function messagingOperationProblem(
   }
   const value = schema[MESSAGING_OPERATION_EXTENSION];
   if (typeof value !== "string" || !MESSAGING_OPERATION_SET.has(value)) {
-    return `"${MESSAGING_OPERATION_EXTENSION}" is ${JSON.stringify(value)}, which ADS-0015 does not define. Use one of ${MESSAGING_OPERATIONS.join(", ")} (ADS-0015).`;
+    return `"${MESSAGING_OPERATION_EXTENSION}" is ${JSON.stringify(value)}, which ADS-0016 does not define. Use one of ${MESSAGING_OPERATIONS.join(", ")} (ADS-0016).`;
   }
   if (UNION_KEYWORDS.some((keyword) => Array.isArray(schema[keyword]))) {
-    return `"${MESSAGING_OPERATION_EXTENSION}" belongs on each content schema, not on a "oneOf" or "anyOf" schema that lists them (ADS-0015).`;
+    return `"${MESSAGING_OPERATION_EXTENSION}" belongs on each content schema, not on a "oneOf" or "anyOf" schema that lists them (ADS-0016).`;
   }
   if (!isContentSchema(schema, schemas)) {
-    return `"${MESSAGING_OPERATION_EXTENSION}" is on a schema whose "type" property has no string "const", so it names no content type (ADS-0015).`;
+    return `"${MESSAGING_OPERATION_EXTENSION}" is on a schema whose "type" property has no string "const", so it names no content type (ADS-0016).`;
   }
   const properties = isRecord(schema.properties) ? schema.properties : {};
   const parts = resolveSchema(properties.parts, schemas);
   if (value === "from_parts" && !(isRecord(parts) && parts.type === "array")) {
-    return `"${MESSAGING_OPERATION_EXTENSION}" is "from_parts", but the schema has no array property "parts" to take the operation from (ADS-0015).`;
+    return `"${MESSAGING_OPERATION_EXTENSION}" is "from_parts", but the schema has no array property "parts" to take the operation from (ADS-0016).`;
   }
   return undefined;
 }
@@ -186,7 +186,7 @@ function* schemasToCheck(
   }
 }
 
-const ads0015MessagingOperationValue: RedoclyOas3Rule = createRootRule(
+const ads0016MessagingOperationValue: RedoclyOas3Rule = createRootRule(
   ({ root, ctx, ignoreMatcher, reportOnce }) => {
     const schemas = componentSchemas(root);
     for (const [schema, path] of schemasToCheck(schemas)) {
@@ -207,7 +207,7 @@ const ads0015MessagingOperationValue: RedoclyOas3Rule = createRootRule(
   { requirePaths: false },
 );
 
-const ads0015MessagingOperationComplete: RedoclyOas3Rule = createRootRule(
+const ads0016MessagingOperationComplete: RedoclyOas3Rule = createRootRule(
   ({ root, ctx, ignoreMatcher, reportOnce }) => {
     const schemas = componentSchemas(root);
     for (const [schema, path] of schemasToCheck(schemas)) {
@@ -230,7 +230,7 @@ const ads0015MessagingOperationComplete: RedoclyOas3Rule = createRootRule(
         reportOnce(
           `complete:${keyword}`,
           location,
-          `${schemaLabel(path)} lists content schemas in "${keyword}", but ${labels.join(", ")} declare${labels.length === 1 ? "s" : ""} no "${MESSAGING_OPERATION_EXTENSION}". Every content type a client can send needs one, so readers never meet content they cannot name (ADS-0015).`,
+          `${schemaLabel(path)} lists content schemas in "${keyword}", but ${labels.join(", ")} declare${labels.length === 1 ? "s" : ""} no "${MESSAGING_OPERATION_EXTENSION}". Every content type a client can send needs one, so readers never meet content they cannot name (ADS-0016).`,
         );
       }
     }
@@ -238,7 +238,7 @@ const ads0015MessagingOperationComplete: RedoclyOas3Rule = createRootRule(
   { requirePaths: false },
 );
 
-export const ads0015Rules: Record<string, RedoclyOas3Rule> = {
-  "ads-0015-messaging-operation-value": ads0015MessagingOperationValue,
-  "ads-0015-messaging-operation-complete": ads0015MessagingOperationComplete,
+export const ads0016Rules: Record<string, RedoclyOas3Rule> = {
+  "ads-0016-messaging-operation-value": ads0016MessagingOperationValue,
+  "ads-0016-messaging-operation-complete": ads0016MessagingOperationComplete,
 };
