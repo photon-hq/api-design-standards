@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { stringify as stringifyYaml } from "yaml";
 import { isolateFromAds0013 } from "../0013-api-versioning/test-helpers.js";
+import { isolateFromAds0015 } from "../0015-named-schemas/test-helpers.js";
 import {
   ADS_0004_METADATA,
   ASYNC_EVENT_NAME_RE,
@@ -94,7 +95,7 @@ async function lintOpenApi(doc: Record<string, unknown>, configPath?: string, cw
   let resolvedConfig = configPath;
   if (!resolvedConfig) {
     if (!defaultSyntheticConfig) {
-      defaultSyntheticConfig = await writeRedoclyConfig(isolateFromAds0013());
+      defaultSyntheticConfig = await writeRedoclyConfig(isolateFromAds0013(isolateFromAds0015()));
     }
     resolvedConfig = defaultSyntheticConfig;
   }

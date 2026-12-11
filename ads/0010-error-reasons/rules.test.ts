@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { stringify as stringifyYaml } from "yaml";
+import { isolateFromAds0015 } from "../0015-named-schemas/test-helpers.js";
 import {
   ADS_0010_METADATA,
   isValidReasonValue,
@@ -197,9 +198,11 @@ const VALID_PATHS = {
 
 beforeAll(async () => {
   tempDir = await mkdtemp(join(tmpdir(), "photon-ads-0010-"));
-  codesConfig = await writeRedoclyConfig({
-    "photon-ads/ads-0010-problem-reason": { severity: "warn", codes: LISTED_CODES },
-  });
+  codesConfig = await writeRedoclyConfig(
+    isolateFromAds0015({
+      "photon-ads/ads-0010-problem-reason": { severity: "warn", codes: LISTED_CODES },
+    }),
+  );
 });
 
 afterAll(async () => {

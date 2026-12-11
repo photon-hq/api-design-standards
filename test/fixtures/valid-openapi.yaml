@@ -43,9 +43,7 @@ paths:
           content:
             application/problem+json:
               schema:
-                anyOf:
-                  - $ref: "#/components/schemas/InvalidApiVersionProblem"
-                  - $ref: "#/components/schemas/ProblemDetails"
+                $ref: "#/components/schemas/BadRequestProblem"
         "404":
           description: Organization not found.
           content:
@@ -101,10 +99,7 @@ paths:
           content:
             application/problem+json:
               schema:
-                anyOf:
-                  - $ref: "#/components/schemas/InvalidApiVersionProblem"
-                  - $ref: "#/components/schemas/IdempotencyKeyInvalidProblem"
-                  - $ref: "#/components/schemas/ProblemDetails"
+                $ref: "#/components/schemas/IdempotentWriteBadRequestProblem"
         "409":
           $ref: "#/components/responses/IdempotencyRequestInProgress"
         "410":
@@ -405,10 +400,7 @@ paths:
           content:
             application/problem+json:
               schema:
-                anyOf:
-                  - $ref: "#/components/schemas/InvalidApiVersionProblem"
-                  - $ref: "#/components/schemas/IdempotencyKeyInvalidProblem"
-                  - $ref: "#/components/schemas/ProblemDetails"
+                $ref: "#/components/schemas/IdempotentWriteBadRequestProblem"
         "409":
           $ref: "#/components/responses/IdempotencyRequestInProgress"
         "410":
@@ -564,9 +556,7 @@ paths:
           content:
             application/problem+json:
               schema:
-                anyOf:
-                  - $ref: "#/components/schemas/InvalidApiVersionProblem"
-                  - $ref: "#/components/schemas/ProblemDetails"
+                $ref: "#/components/schemas/BadRequestProblem"
         "404":
           description: Project not found.
           content:
@@ -622,10 +612,7 @@ paths:
           content:
             application/problem+json:
               schema:
-                anyOf:
-                  - $ref: "#/components/schemas/InvalidApiVersionProblem"
-                  - $ref: "#/components/schemas/IdempotencyKeyInvalidProblem"
-                  - $ref: "#/components/schemas/ProblemDetails"
+                $ref: "#/components/schemas/IdempotentWriteBadRequestProblem"
         "409":
           $ref: "#/components/responses/IdempotencyRequestInProgress"
         "410":
@@ -969,9 +956,7 @@ paths:
           content:
             application/problem+json:
               schema:
-                anyOf:
-                  - $ref: "#/components/schemas/InvalidApiVersionProblem"
-                  - $ref: "#/components/schemas/ProblemDetails"
+                $ref: "#/components/schemas/BadRequestProblem"
         "410":
           description: Retired API version.
           content:
@@ -1015,9 +1000,7 @@ paths:
           content:
             application/problem+json:
               schema:
-                anyOf:
-                  - $ref: "#/components/schemas/InvalidApiVersionProblem"
-                  - $ref: "#/components/schemas/ProblemDetails"
+                $ref: "#/components/schemas/BadRequestProblem"
         "404":
           description: Project not found.
           content:
@@ -1688,16 +1671,22 @@ components:
           format: date-time
         cancellable:
           type: boolean
+    ActivePlanChangeOperationStatus:
+      type: string
+      enum:
+        - pending
+        - running
+    PlanChangeNextAction:
+      oneOf:
+        - $ref: "#/components/schemas/RedirectNextAction"
+        - $ref: "#/components/schemas/ConfirmPaymentNextAction"
     ActivePlanChangeOperation:
       allOf:
         - $ref: "#/components/schemas/PlanChangeOperationBase"
         - type: object
           properties:
             status:
-              type: string
-              enum:
-                - pending
-                - running
+              $ref: "#/components/schemas/ActivePlanChangeOperationStatus"
             completedAt:
               type: "null"
             response:
@@ -1723,9 +1712,7 @@ components:
             error:
               type: "null"
             nextAction:
-              oneOf:
-                - $ref: "#/components/schemas/RedirectNextAction"
-                - $ref: "#/components/schemas/ConfirmPaymentNextAction"
+              $ref: "#/components/schemas/PlanChangeNextAction"
     SucceededPlanChangeOperation:
       allOf:
         - $ref: "#/components/schemas/PlanChangeOperationBase"
@@ -1799,6 +1786,15 @@ components:
           type: string
           minLength: 1
           description: Opaque continuation token for the next page. Omitted on the final page.
+    BadRequestProblem:
+      anyOf:
+        - $ref: "#/components/schemas/InvalidApiVersionProblem"
+        - $ref: "#/components/schemas/ProblemDetails"
+    IdempotentWriteBadRequestProblem:
+      anyOf:
+        - $ref: "#/components/schemas/InvalidApiVersionProblem"
+        - $ref: "#/components/schemas/IdempotencyKeyInvalidProblem"
+        - $ref: "#/components/schemas/ProblemDetails"
     InvalidApiVersionProblem:
       allOf:
         - $ref: "#/components/schemas/ProblemDetails"
