@@ -12,7 +12,7 @@ import { ADS_0011_METADATA } from "../ads/0011-specification-extensions/rules.js
 import { ADS_0012_METADATA } from "../ads/0012-api-surface-boundaries/rules.js";
 import { ADS_0013_METADATA } from "../ads/0013-api-versioning/rules.js";
 import { ADS_0014_METADATA } from "../ads/0014-optimistic-concurrency-and-version-hygiene/rules.js";
-import { ADS_0015_METADATA } from "../ads/0015-message-operations/rules.js";
+import { ADS_0015_METADATA } from "../ads/0015-messaging-operations/rules.js";
 import type { AdsRuleMetadata, AdsRuleSeverity, AdsStandardMetadata } from "./types.js";
 
 export { PLUGIN_ID };

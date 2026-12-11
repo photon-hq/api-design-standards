@@ -36,7 +36,7 @@ describe("photon-ads Redocly plugin exports", () => {
     expect(getStandardByNumber("0014")?.folder).toBe(
       "0014-optimistic-concurrency-and-version-hygiene",
     );
-    expect(getStandardByNumber("0015")?.folder).toBe("0015-message-operations");
+    expect(getStandardByNumber("0015")?.folder).toBe("0015-messaging-operations");
     expect(getStandardByNumber("9999")).toBeUndefined();
 
     expect(getRuleById("photon-ads/ads-0001-resource-primary-id")?.severity).toBe("error");
@@ -93,8 +93,8 @@ describe("photon-ads Redocly plugin exports", () => {
     expect(getRuleById("photon-ads/ads-0014-no-expected-version-params")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0014-conditional-request-contract")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0014-etag-field-shape")?.severity).toBe("error");
-    expect(getRuleById("photon-ads/ads-0015-message-operation-value")?.severity).toBe("error");
-    expect(getRuleById("photon-ads/ads-0015-message-operation-complete")?.severity).toBe("error");
+    expect(getRuleById("photon-ads/ads-0015-messaging-operation-value")?.severity).toBe("error");
+    expect(getRuleById("photon-ads/ads-0015-messaging-operation-complete")?.severity).toBe("error");
     expect(getRuleById("photon-ads/does-not-exist")).toBeUndefined();
 
     const recommended = getRecommendedRulesConfig();
@@ -158,8 +158,8 @@ describe("photon-ads Redocly plugin exports", () => {
       "photon-ads/ads-0014-no-expected-version-params": "error",
       "photon-ads/ads-0014-conditional-request-contract": "error",
       "photon-ads/ads-0014-etag-field-shape": "error",
-      "photon-ads/ads-0015-message-operation-value": "error",
-      "photon-ads/ads-0015-message-operation-complete": "error",
+      "photon-ads/ads-0015-messaging-operation-value": "error",
+      "photon-ads/ads-0015-messaging-operation-complete": "error",
     });
 
     const ignoreEntry: AdsIgnoreEntry = {
@@ -253,8 +253,8 @@ describe("photon-ads Redocly plugin exports", () => {
       "ads-0014-etag-field-shape",
       "ads-0014-no-expected-version-params",
       "ads-0014-no-internal-version-fields",
-      "ads-0015-message-operation-complete",
-      "ads-0015-message-operation-value",
+      "ads-0015-messaging-operation-complete",
+      "ads-0015-messaging-operation-value",
     ]);
   });
 });

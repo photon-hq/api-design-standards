@@ -7,9 +7,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { stringify as stringifyYaml } from "yaml";
 import {
   ADS_0015_METADATA,
-  MESSAGE_OPERATION_EXTENSION,
-  MESSAGE_OPERATIONS,
-  messageOperationProblem,
+  MESSAGING_OPERATION_EXTENSION,
+  MESSAGING_OPERATIONS,
+  messagingOperationProblem,
 } from "./rules.js";
 
 const REPO_ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
@@ -17,8 +17,8 @@ const REDOCLY_BIN = resolve(REPO_ROOT, "node_modules/.bin/redocly");
 const REDOCLY_CONFIG = resolve(REPO_ROOT, "redocly.yaml");
 const PLUGIN_DIST = resolve(REPO_ROOT, "dist/src/redocly-plugin.js");
 
-const VALUE_RULE = "ads-0015-message-operation-value";
-const COMPLETE_RULE = "ads-0015-message-operation-complete";
+const VALUE_RULE = "ads-0015-messaging-operation-value";
+const COMPLETE_RULE = "ads-0015-messaging-operation-complete";
 
 interface RedoclyJsonProblem {
   ruleId: string;
@@ -98,7 +98,7 @@ const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
 function content(type: string, operation?: unknown, extra: Record<string, unknown> = {}) {
   return {
     type: "object",
-    ...(operation === undefined ? {} : { [MESSAGE_OPERATION_EXTENSION]: operation }),
+    ...(operation === undefined ? {} : { [MESSAGING_OPERATION_EXTENSION]: operation }),
     required: ["type"],
     properties: { type: { type: "string", const: type }, ...extra },
   };
@@ -131,13 +131,13 @@ afterAll(async () => {
 describe("ADS-0015 unit helpers", () => {
   it("exposes metadata for both ADS-0015 rules", () => {
     expect(ADS_0015_METADATA.ads).toBe("0015");
-    expect(ADS_0015_METADATA.folder).toBe("0015-message-operations");
+    expect(ADS_0015_METADATA.folder).toBe("0015-messaging-operations");
     expect(ADS_0015_METADATA.rules.map((rule) => rule.name)).toEqual([VALUE_RULE, COMPLETE_RULE]);
     expect(ADS_0015_METADATA.rules.every((rule) => rule.severity === "error")).toBe(true);
   });
 
   it("defines the values of rule 2", () => {
-    expect(MESSAGE_OPERATIONS).toEqual([
+    expect(MESSAGING_OPERATIONS).toEqual([
       "send",
       "react",
       "vote",
@@ -152,29 +152,29 @@ describe("ADS-0015 unit helpers", () => {
   });
 
   it("accepts every defined value on a content schema", () => {
-    for (const value of MESSAGE_OPERATIONS) {
+    for (const value of MESSAGING_OPERATIONS) {
       const extra = value === "from_parts" ? parts : {};
-      expect(messageOperationProblem(content("example", value, extra))).toBeUndefined();
+      expect(messagingOperationProblem(content("example", value, extra))).toBeUndefined();
     }
-    expect(messageOperationProblem(content("text"))).toBeUndefined();
+    expect(messagingOperationProblem(content("text"))).toBeUndefined();
   });
 
   it("rejects an undefined value, a union, a schema without a content type, and from_parts without parts", () => {
-    expect(messageOperationProblem(content("poll.vote", "poll_vote"))).toMatch(/does not define/);
-    expect(messageOperationProblem(content("text", 1))).toMatch(/does not define/);
+    expect(messagingOperationProblem(content("poll.vote", "poll_vote"))).toMatch(/does not define/);
+    expect(messagingOperationProblem(content("text", 1))).toMatch(/does not define/);
     expect(
-      messageOperationProblem({ [MESSAGE_OPERATION_EXTENSION]: "send", anyOf: [ref("A")] }),
+      messagingOperationProblem({ [MESSAGING_OPERATION_EXTENSION]: "send", anyOf: [ref("A")] }),
     ).toMatch(/not on a "oneOf" or "anyOf"/);
     expect(
-      messageOperationProblem({
+      messagingOperationProblem({
         type: "object",
-        [MESSAGE_OPERATION_EXTENSION]: "send",
+        [MESSAGING_OPERATION_EXTENSION]: "send",
         properties: { type: { type: "string" } },
       }),
     ).toMatch(/no string "const"/);
-    expect(messageOperationProblem(content("group", "from_parts"))).toMatch(/no array property/);
+    expect(messagingOperationProblem(content("group", "from_parts"))).toMatch(/no array property/);
     expect(
-      messageOperationProblem(content("group", "from_parts", { parts: { type: "string" } })),
+      messagingOperationProblem(content("group", "from_parts", { parts: { type: "string" } })),
     ).toMatch(/no array property/);
   });
 });
@@ -184,7 +184,7 @@ describe("ADS-0015 lint", () => {
     expect(await lintAds0015(goodSchemas())).toEqual([]);
   });
 
-  it("ignores unions whose members declare no message operation", async () => {
+  it("ignores unions whose members declare no messaging operation", async () => {
     expect(
       await lintAds0015({
         Pet: { anyOf: [ref("Cat"), ref("Dog")] },
@@ -197,7 +197,7 @@ describe("ADS-0015 lint", () => {
   it("reports each problem of the Bad example", async () => {
     const problems = await lintAds0015({
       SendContent: {
-        [MESSAGE_OPERATION_EXTENSION]: "send",
+        [MESSAGING_OPERATION_EXTENSION]: "send",
         anyOf: [ref("SendTextContent"), ref("SendPollVoteContent"), ref("SendTypingContent")],
       },
       SendTextContent: content("text", "from_parts"),
@@ -208,7 +208,7 @@ describe("ADS-0015 lint", () => {
       { rule: COMPLETE_RULE, pointer: pointer("components", "schemas", "SendContent", "anyOf") },
       {
         rule: VALUE_RULE,
-        pointer: pointer("components", "schemas", "SendContent", MESSAGE_OPERATION_EXTENSION),
+        pointer: pointer("components", "schemas", "SendContent", MESSAGING_OPERATION_EXTENSION),
       },
       {
         rule: VALUE_RULE,
@@ -216,18 +216,18 @@ describe("ADS-0015 lint", () => {
           "components",
           "schemas",
           "SendPollVoteContent",
-          MESSAGE_OPERATION_EXTENSION,
+          MESSAGING_OPERATION_EXTENSION,
         ),
       },
       {
         rule: VALUE_RULE,
-        pointer: pointer("components", "schemas", "SendTextContent", MESSAGE_OPERATION_EXTENSION),
+        pointer: pointer("components", "schemas", "SendTextContent", MESSAGING_OPERATION_EXTENSION),
       },
     ]);
     expect(problems[0]?.message).toContain('"SendTypingContent" declares no');
   });
 
-  it("names every member that declares no message operation", async () => {
+  it("names every member that declares no messaging operation", async () => {
     const schemas = goodSchemas();
     schemas.SendContent = {
       oneOf: [ref("SendTextContent"), ref("SendVoiceContent"), content("app")],
@@ -238,6 +238,70 @@ describe("ADS-0015 lint", () => {
     expect(problems[0]?.rule).toBe(COMPLETE_RULE);
     expect(problems[0]?.pointer).toBe(pointer("components", "schemas", "SendContent", "oneOf"));
     expect(problems[0]?.message).toContain('"SendVoiceContent", member 2 declare no');
+  });
+
+  it("checks inline content schemas listed in a component union", async () => {
+    const problems = await lintAds0015({
+      ...goodSchemas(),
+      InlineContent: {
+        anyOf: [
+          ref("SendTextContent"),
+          content("poll.vote", "poll_vote"),
+          content("bundle", "from_parts"),
+        ],
+      },
+    });
+    expect(problems.map(({ rule, pointer }) => ({ rule, pointer }))).toEqual([
+      {
+        rule: VALUE_RULE,
+        pointer: pointer(
+          "components",
+          "schemas",
+          "InlineContent",
+          "anyOf",
+          "1",
+          MESSAGING_OPERATION_EXTENSION,
+        ),
+      },
+      {
+        rule: VALUE_RULE,
+        pointer: pointer(
+          "components",
+          "schemas",
+          "InlineContent",
+          "anyOf",
+          "2",
+          MESSAGING_OPERATION_EXTENSION,
+        ),
+      },
+    ]);
+  });
+
+  it("follows $ref to the parts array and the type property", async () => {
+    const schemas = goodSchemas();
+    schemas.SendGroupContent = {
+      type: "object",
+      [MESSAGING_OPERATION_EXTENSION]: "from_parts",
+      required: ["type", "parts"],
+      properties: { type: ref("GroupType"), parts: ref("ContentParts") },
+    };
+    schemas.GroupType = { type: "string", const: "group" };
+    schemas.ContentParts = { type: "array", minItems: 1, items: ref("SendContentPart") };
+    expect(await lintAds0015(schemas)).toEqual([]);
+
+    schemas.ContentParts = { type: "string" };
+    const problems = await lintAds0015(schemas);
+    expect(problems.map(({ rule, pointer }) => ({ rule, pointer }))).toEqual([
+      {
+        rule: VALUE_RULE,
+        pointer: pointer(
+          "components",
+          "schemas",
+          "SendGroupContent",
+          MESSAGING_OPERATION_EXTENSION,
+        ),
+      },
+    ]);
   });
 
   it("honours ignore entries by schema", async () => {

@@ -562,9 +562,9 @@ describe("docs-reference export", () => {
     expect(ads0015).toBeDefined();
     expect(ads0015?.ads).toBe("0015");
     expect(ads0015?.slug).toBe("ads-0015");
-    expect(ads0015?.folder).toBe("0015-message-operations");
-    expect(ads0015?.title).toBe("ADS-0015: Message Operations");
-    expect(ads0015?.sidebarTitle).toBe("ADS-0015 · Message Operations");
+    expect(ads0015?.folder).toBe("0015-messaging-operations");
+    expect(ads0015?.title).toBe("ADS-0015: Messaging Operations");
+    expect(ads0015?.sidebarTitle).toBe("ADS-0015 · Messaging Operations");
     expect(ads0015?.updated).toBe("2026-12-11");
     expect(ads0015?.rules).toHaveLength(2);
     expect(ads0015?.body).not.toMatch(/^---/);
@@ -576,7 +576,7 @@ describe("docs-reference export", () => {
     expect(ads0015?.body).toContain("Approved and published as `ADS-0015`.");
     expect(ads0015?.body).not.toMatch(/^##\s+(?:Deterministic\s+)?Lint\s+Rules\b/im);
     expect(() =>
-      validateMintlifyMdxSafety("ads/0015-message-operations/index.md", ads0015?.body ?? ""),
+      validateMintlifyMdxSafety("ads/0015-messaging-operations/index.md", ads0015?.body ?? ""),
     ).not.toThrow();
 
     for (const standard of first.standards) {
