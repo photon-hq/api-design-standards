@@ -616,3 +616,111 @@ describe("ADS-0009 end-to-end Redocly CLI enforcement", () => {
     ]);
   });
 });
+
+it("limits the ADS-0005 callback exception to bound redirect contracts and still checks replay", async () => {
+  const headers = {
+    Location: { required: true, schema: { type: "string" } },
+    "Cache-Control": { required: true, schema: { type: "string", enum: ["no-store"] } },
+  };
+  const redirect = { description: "Return to browser", headers };
+  const callback = {
+    ...op("oauthCallback", IDEMPOTENT_SEND),
+    parameters: [{ name: "state", in: "query", schema: { type: "string" } }],
+    responses: { "302": redirect },
+  };
+  const cases = {
+    "/v1/good/callback": { get: callback },
+    "/v1/good/callback/railway": { get: callback },
+    "/v1/good/extension/callback": {
+      get: { ...callback, responses: { ...callback.responses, "x-owner": "integrations" } },
+    },
+    "/v1/extra/callback": {
+      get: {
+        ...callback,
+        responses: { ...callback.responses, "303": redirect, "x-owner": "integrations" },
+      },
+    },
+    "/v1/outbound/redirect": { get: callback },
+    "/v1/head/callback": { head: callback },
+    "/v1/unbound/callback": { get: { ...callback, parameters: [] } },
+    "/v1/data/callback": {
+      get: { ...callback, responses: { ...callback.responses, "200": { description: "data" } } },
+    },
+    "/v1/body/callback": {
+      get: {
+        ...callback,
+        responses: { "302": { ...redirect, content: { "application/json": {} } } },
+      },
+    },
+    "/v1/cache/callback": {
+      get: {
+        ...callback,
+        responses: { "302": { ...redirect, headers: { Location: headers.Location } } },
+      },
+    },
+    "/v1/location/callback": {
+      get: {
+        ...callback,
+        responses: {
+          "302": { ...redirect, headers: { "Cache-Control": headers["Cache-Control"] } },
+        },
+      },
+    },
+    "/v1/replay/callback": { get: { ...callback, "x-photon-behavior": SEND } },
+  };
+  const problems = await lintAds0009(cases);
+  expect(
+    problems
+      .filter((p) => p.rule === "ads-0009-behavior-method")
+      .map((p) => p.message.split('"')[1])
+      .sort(),
+  ).toEqual(
+    Object.keys(cases)
+      .filter((p) => !p.includes("/good/"))
+      .sort(),
+  );
+});
+
+it("combines schema-ref siblings on callback headers in OpenAPI 3.1", async () => {
+  const withCache = (schema: unknown) => ({
+    get: {
+      ...op("callback", IDEMPOTENT_SEND),
+      parameters: [{ name: "state", in: "query", schema: { type: "string" } }],
+      responses: {
+        "302": {
+          description: "Return",
+          headers: {
+            Location: { required: true, schema: { type: "string" } },
+            "Cache-Control": { required: true, schema },
+          },
+        },
+      },
+    },
+  });
+  const components = {
+    schemas: { HeaderValue: { type: "string" }, PublicCache: { type: "string", enum: ["public"] } },
+  };
+  const withSibling = withCache({ $ref: "#/components/schemas/HeaderValue", enum: ["no-store"] });
+  const paths = {
+    "/v1/sibling/callback": withSibling,
+    "/v1/const/callback": withCache({
+      $ref: "#/components/schemas/HeaderValue",
+      const: "no-store",
+    }),
+    "/v1/conflict/callback": withCache({
+      $ref: "#/components/schemas/PublicCache",
+      const: "no-store",
+    }),
+    "/v1/missing/callback": withCache({ $ref: "#/components/schemas/HeaderValue" }),
+  };
+  const errors = await lintAds0009(paths, { components });
+  expect(errors.map((p) => p.message.split('"')[1]).sort()).toEqual([
+    "/v1/conflict/callback",
+    "/v1/missing/callback",
+  ]);
+  const legacy = await lintAds0009(
+    { "/v1/sibling/callback": withSibling },
+    { openapi: "3.0.3", components },
+  );
+  expect(legacy.map((p) => p.rule)).toEqual(["ads-0009-behavior-method"]);
+});

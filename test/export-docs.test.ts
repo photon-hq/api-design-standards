@@ -824,7 +824,7 @@ describe("docs-reference export", () => {
       expect(ads0009?.folder).toBe("0009-operation-behavior");
       expect(ads0009?.title).toBe("ADS-0009: Operation Behavior Marks");
       expect(ads0009?.sidebarTitle).toBe("ADS-0009 · Operation Behavior");
-      expect(ads0009?.updated).toBe("2026-12-08");
+      expect(ads0009?.updated).toBe("2026-12-11");
       expect(ads0009?.rules).toEqual([
         {
           id: "photon-ads/ads-0009-behavior-declared",
@@ -842,7 +842,7 @@ describe("docs-reference export", () => {
           id: "photon-ads/ads-0009-behavior-method",
           severity: "error",
           summary:
-            "Behavior marks must agree with the HTTP method: a `GET` or `HEAD` is `readOnly: true` and `idempotent: true`, `readOnly: true` never goes with `destructive: true`, and a `POST` or `PATCH` that declares `Idempotency-Key` is `idempotent: false`.",
+            "Behavior marks must agree with the HTTP method: a `GET` or `HEAD` is idempotent and read-only, with the ADS-0005 exception for protocol-mandated browser callbacks, `readOnly: true` never goes with `destructive: true`, and a `POST` or `PATCH` that declares `Idempotency-Key` is `idempotent: false`.",
         },
         {
           id: "photon-ads/ads-0009-behavior-review",
