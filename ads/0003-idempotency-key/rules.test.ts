@@ -155,7 +155,7 @@ describe("ADS-0003 unit helpers", () => {
       ["photon-ads/ads-0003-idempotency-no-required-problem", "error"],
       ["photon-ads/ads-0003-idempotent-replayed-header", "error"],
       ["photon-ads/ads-0003-idempotency-problems", "error"],
-      ["photon-ads/ads-0003-create-idempotency-key", "warn"],
+      ["photon-ads/ads-0003-create-idempotency-key", "error"],
     ]);
   });
 });

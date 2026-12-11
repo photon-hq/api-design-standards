@@ -43,7 +43,7 @@ describe("photon-ads Redocly plugin exports", () => {
     expect(getRuleById("photon-ads/ads-0002-top-level-json-object")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0002-no-single-resource-wrapper")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0002-flat-creation-secret")?.severity).toBe("error");
-    expect(getRuleById("photon-ads/ads-0003-create-idempotency-key")?.severity).toBe("warn");
+    expect(getRuleById("photon-ads/ads-0003-create-idempotency-key")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0004-operation-resource-shape")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0004-operation-status-invariants")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0004-accepted-operation-headers")?.severity).toBe("error");
@@ -73,9 +73,9 @@ describe("photon-ads Redocly plugin exports", () => {
     expect(getRuleById("photon-ads/ads-0009-behavior-declared")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0009-mcp-extension")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0009-behavior-method")?.severity).toBe("error");
-    expect(getRuleById("photon-ads/ads-0009-behavior-review")?.severity).toBe("warn");
-    expect(getRuleById("photon-ads/ads-0010-problem-reason")?.severity).toBe("warn");
-    expect(getRuleById("photon-ads/ads-0010-reason-shape")?.severity).toBe("warn");
+    expect(getRuleById("photon-ads/ads-0009-behavior-review")?.severity).toBe("error");
+    expect(getRuleById("photon-ads/ads-0010-problem-reason")?.severity).toBe("error");
+    expect(getRuleById("photon-ads/ads-0010-reason-shape")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0011-extension-name")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0011-union-discriminator")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0012-no-internal-paths")?.severity).toBe("error");
@@ -113,7 +113,7 @@ describe("photon-ads Redocly plugin exports", () => {
       "photon-ads/ads-0003-idempotency-no-required-problem": "error",
       "photon-ads/ads-0003-idempotent-replayed-header": "error",
       "photon-ads/ads-0003-idempotency-problems": "error",
-      "photon-ads/ads-0003-create-idempotency-key": "warn",
+      "photon-ads/ads-0003-create-idempotency-key": "error",
       "photon-ads/ads-0004-operation-resource-shape": "error",
       "photon-ads/ads-0004-operation-status-invariants": "error",
       "photon-ads/ads-0004-accepted-operation-headers": "error",
@@ -139,9 +139,9 @@ describe("photon-ads Redocly plugin exports", () => {
       "photon-ads/ads-0009-behavior-declared": "error",
       "photon-ads/ads-0009-mcp-extension": "error",
       "photon-ads/ads-0009-behavior-method": "error",
-      "photon-ads/ads-0009-behavior-review": "warn",
-      "photon-ads/ads-0010-problem-reason": "warn",
-      "photon-ads/ads-0010-reason-shape": "warn",
+      "photon-ads/ads-0009-behavior-review": "error",
+      "photon-ads/ads-0010-problem-reason": "error",
+      "photon-ads/ads-0010-reason-shape": "error",
       "photon-ads/ads-0011-extension-name": "error",
       "photon-ads/ads-0011-union-discriminator": "error",
       "photon-ads/ads-0012-no-internal-paths": "error",
