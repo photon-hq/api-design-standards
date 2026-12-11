@@ -18,7 +18,7 @@ export const ADS_0016_METADATA: AdsStandardMetadata = {
   rules: [
     errorRule(
       "ads-0016-messaging-operation-value",
-      "`x-photon-messaging-operation` must be one of the values ADS-0016 defines, at the top of a component content schema whose own `type` property has a string `const`; `from_parts` needs its own `parts` property of type `array`.",
+      "`x-photon-messaging-operation` must be one of the values ADS-0016 defines, at the top of a component content schema that uses no `$ref`, `allOf`, `oneOf` or `anyOf` there and whose own `type` property has a string `const`; `from_parts` needs its own `parts` property of type `array`.",
     ),
     errorRule(
       "ads-0016-messaging-operation-complete",
@@ -128,6 +128,9 @@ export function messagingOperationProblem(schema: UnknownRecord): string | undef
   }
   if (UNION_KEYWORDS.some((keyword) => Array.isArray(schema[keyword]))) {
     return `"${MESSAGING_OPERATION_EXTENSION}" belongs on each content schema, not on a "oneOf" or "anyOf" schema that lists them (ADS-0016).`;
+  }
+  if ("$ref" in schema || "allOf" in schema) {
+    return `"${MESSAGING_OPERATION_EXTENSION}" is on a schema that uses "$ref" or "allOf" at its top. A content schema writes what readers read in itself, so it composes no other schema (ADS-0016).`;
   }
   const properties = isRecord(schema.properties) ? schema.properties : {};
   const type = properties.type;

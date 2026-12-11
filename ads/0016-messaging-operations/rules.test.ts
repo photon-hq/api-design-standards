@@ -178,12 +178,16 @@ describe("ADS-0016 unit helpers", () => {
         }),
       ).toMatch(/own "type" property has no string "const"/);
     }
-    expect(
-      messagingOperationProblem({
-        ...ref("SendTextContent"),
-        [MESSAGING_OPERATION_EXTENSION]: "send",
-      }),
-    ).toMatch(/own "type" property/);
+    const ownType = { properties: { type: { type: "string", const: "text" } } };
+    for (const composed of [
+      ref("SendTextContent"),
+      { ...ref("TextContentBase"), ...ownType },
+      { allOf: [ref("TextContentBase")], ...ownType },
+    ]) {
+      expect(
+        messagingOperationProblem({ ...composed, [MESSAGING_OPERATION_EXTENSION]: "send" }),
+      ).toMatch(/uses "\$ref" or "allOf" at its top/);
+    }
     for (const extra of [
       {},
       { parts: { type: "string" } },

@@ -25,12 +25,12 @@ The name and the values come from OpenTelemetry. A messaging operation is what a
 
 ### 1. Every content schema a client can send declares `x-photon-messaging-operation` where readers look
 
-A content schema is a component under `components.schemas` for one kind of Message content. Its own `properties` has a `type` property with a string `const`, the content type.
+A content schema is a component under `components.schemas` for one kind of Message content. Its own `properties` has a `type` property with a string `const`, the content type, and it composes no other schema: it has no `$ref`, `allOf`, `oneOf` or `anyOf` at its top.
 
 A reader finds the operation of each content type in one step: it takes each member of the content union, follows that member's `$ref` to a component, and reads `x-photon-messaging-operation` and `properties.type.const` written there. It does not follow a second `$ref`, combine `allOf` members, or read keywords written beside a `$ref`. The contract uses this one form, so every reader gets the same answer without resolving JSON Schema:
 
 - Each member of the `oneOf` or `anyOf` union that an operation accepts as the content of a Message **MUST** be a `$ref` to a content schema.
-- Each such content schema **MUST** declare `x-photon-messaging-operation` at its top, beside `properties`, and **MUST** write the `const` of its `type` property in its own `properties`, not through `$ref` or `allOf`.
+- Each such content schema **MUST** declare `x-photon-messaging-operation` at its top, beside `properties`, and **MUST** write the `const` of its `type` property in its own `properties`, not through `$ref` or `allOf`. It **MUST NOT** use `$ref`, `allOf`, `oneOf` or `anyOf` at its top.
 - When one member of a `oneOf` or `anyOf` is a `$ref` to a content schema that declares the extension, every member **MUST** be a `$ref` to a content schema that declares it. The union lists no `null` and no other union: a reader does not open a second union. Content that can be absent is left out of `required`.
 - The extension **MUST NOT** appear anywhere else: not on a schema with `oneOf` or `anyOf`, not beside a `$ref`, and not on a schema inside a component.
 - The value **MUST** be one of the strings in rule 2.
@@ -177,7 +177,7 @@ The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS
 
 | Rule ID | Default Severity | What it enforces |
 | --- | --- | --- |
-| `photon-ads/ads-0016-messaging-operation-value` | `error` | Rejects an `x-photon-messaging-operation` that is not a value of rule 2, that is inside a component rather than at its top, that is on a schema with `oneOf` or `anyOf`, or that is on a schema whose own `type` property has no string `const`, and `from_parts` on a schema without its own `parts` property of type `array`. |
+| `photon-ads/ads-0016-messaging-operation-value` | `error` | Rejects an `x-photon-messaging-operation` that is not a value of rule 2, that is inside a component rather than at its top, that is on a schema with `$ref`, `allOf`, `oneOf` or `anyOf` at its top, or that is on a schema whose own `type` property has no string `const`, and `from_parts` on a schema without its own `parts` property of type `array`. |
 | `photon-ads/ads-0016-messaging-operation-complete` | `error` | Rejects a `oneOf` or `anyOf` in which one member is a `$ref` to a content schema that declares `x-photon-messaging-operation`, or a union of them, and another member is not a `$ref` to such a content schema. |
 
 Lint cannot tell which operation sends Messages, so it checks that a union is complete only once one of its members declares the extension. It does not check that the value describes what the content does, what the items of `parts` are, that a part never declares `from_parts`, or what readers do (rules 3 and 4).
