@@ -55,11 +55,11 @@ The value is a fact about the content type, so every request with that content t
 
 - `from_parts` **MUST** appear only on a content schema with an array property `parts` whose items are content schemas.
 - A content schema in `parts` **MUST NOT** declare `from_parts`.
-- A reader computes the operation of grouped content from its parts. It is `send` when any part is `send`. Otherwise it is the value that all parts share. When no part is `send` and the parts have different values, the operation is unknown (rule 4).
+- A reader computes the operation of grouped content from its parts. It is `send` when any part is `send`. Otherwise it is the value that all parts share. When the group has no parts, or no part is `send` and the parts have different values, the operation is unknown (rule 4).
 
 ### 4. Readers never read an unknown operation as `send`
 
-A reader **MUST NOT** treat a Message as `send` when its content type declares no `x-photon-messaging-operation`, declares a value that the reader does not know, or is grouped content with no `send` part whose parts have different values. `send` is the value that counts a Message as a message for people to read, so a guess of `send` would count an action as a message. A reader that has to name the operation anyway, such as a telemetry span, uses `_OTHER`, as OpenTelemetry does for an HTTP method it does not know.
+A reader **MUST NOT** treat a Message as `send` when its content type declares no `x-photon-messaging-operation`, declares a value that the reader does not know, or is grouped content whose operation rule 3 leaves unknown. `send` is the value that counts a Message as a message for people to read, so a guess of `send` would count an action as a message. A reader that has to name the operation anyway, such as a telemetry span, uses `_OTHER`, as OpenTelemetry does for an HTTP method it does not know.
 
 ### 5. New values are added only by amending this standard
 

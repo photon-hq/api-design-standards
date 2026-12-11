@@ -45,7 +45,6 @@ export const MESSAGING_OPERATIONS: readonly string[] = [
 const MESSAGING_OPERATION_SET: ReadonlySet<string> = new Set(MESSAGING_OPERATIONS);
 const UNION_KEYWORDS = ["oneOf", "anyOf"] as const;
 const COMPONENT_SCHEMA_REF_PREFIX = "#/components/schemas/";
-const MAX_REF_HOPS = 16;
 
 type ComponentSchemas = Readonly<Record<string, unknown>>;
 
@@ -59,32 +58,42 @@ function componentName(value: unknown): string | undefined {
 }
 
 /**
- * Follows `$ref`s to component schemas and returns the referenced schema with the
- * keywords written beside each `$ref` applied over it (OpenAPI 3.1 allows them);
- * returns the value itself when it is not a reference.
+ * The schema and each component schema its `$ref` chain reaches, outermost first.
+ * OpenAPI 3.1 applies a referenced schema and the keywords beside the `$ref`
+ * together, so every layer constrains the value. A cycle ends the chain.
  */
-function resolveSchema(value: unknown, schemas: ComponentSchemas): unknown {
+function schemaLayers(value: unknown, schemas: ComponentSchemas): UnknownRecord[] {
+  const layers: UnknownRecord[] = [];
+  const seen = new Set<string>();
   let current = value;
-  const siblings: UnknownRecord[] = [];
-  for (let hop = 0; hop < MAX_REF_HOPS; hop += 1) {
+  while (isRecord(current)) {
+    layers.push(current);
     const name = componentName(current);
-    if (name === undefined) {
-      return isRecord(current) && siblings.length > 0
-        ? Object.assign({}, current, ...siblings.reverse())
-        : current;
+    if (name === undefined || seen.has(name)) {
+      break;
     }
-    const { $ref: _ref, ...rest } = current as UnknownRecord;
-    siblings.push(rest);
+    seen.add(name);
     current = schemas[name];
   }
-  return undefined;
+  return layers;
+}
+
+/** The layers of every schema that the layers of `value` give for property `key`. */
+function propertyLayers(value: unknown, key: string, schemas: ComponentSchemas): UnknownRecord[] {
+  return schemaLayers(value, schemas).flatMap((layer) =>
+    isRecord(layer.properties) ? schemaLayers(layer.properties[key], schemas) : [],
+  );
+}
+
+function isUnion(value: unknown, schemas: ComponentSchemas): boolean {
+  return schemaLayers(value, schemas).some((layer) =>
+    UNION_KEYWORDS.some((keyword) => Array.isArray(layer[keyword])),
+  );
 }
 
 /** A content schema: an object whose `type` property has a string `const`, the content type. */
-function isContentSchema(schema: UnknownRecord, schemas: ComponentSchemas): boolean {
-  const properties = isRecord(schema.properties) ? schema.properties : {};
-  const type = resolveSchema(properties.type, schemas);
-  return isRecord(type) && typeof type.const === "string";
+function isContentSchema(value: unknown, schemas: ComponentSchemas): boolean {
+  return propertyLayers(value, "type", schemas).some((layer) => typeof layer.const === "string");
 }
 
 /** The problem with a schema's `x-photon-messaging-operation`, or `undefined` when there is none. */
@@ -99,15 +108,16 @@ export function messagingOperationProblem(
   if (typeof value !== "string" || !MESSAGING_OPERATION_SET.has(value)) {
     return `"${MESSAGING_OPERATION_EXTENSION}" is ${JSON.stringify(value)}, which ADS-0016 does not define. Use one of ${MESSAGING_OPERATIONS.join(", ")} (ADS-0016).`;
   }
-  if (UNION_KEYWORDS.some((keyword) => Array.isArray(schema[keyword]))) {
+  if (isUnion(schema, schemas)) {
     return `"${MESSAGING_OPERATION_EXTENSION}" belongs on each content schema, not on a "oneOf" or "anyOf" schema that lists them (ADS-0016).`;
   }
   if (!isContentSchema(schema, schemas)) {
     return `"${MESSAGING_OPERATION_EXTENSION}" is on a schema whose "type" property has no string "const", so it names no content type (ADS-0016).`;
   }
-  const properties = isRecord(schema.properties) ? schema.properties : {};
-  const parts = resolveSchema(properties.parts, schemas);
-  if (value === "from_parts" && !(isRecord(parts) && parts.type === "array")) {
+  const partsIsArray = propertyLayers(schema, "parts", schemas).some(
+    (layer) => layer.type === "array",
+  );
+  if (value === "from_parts" && !partsIsArray) {
     return `"${MESSAGING_OPERATION_EXTENSION}" is "from_parts", but the schema has no array property "parts" to take the operation from (ADS-0016).`;
   }
   return undefined;
@@ -124,17 +134,13 @@ function componentSchemas(root: UnknownRecord): ComponentSchemas {
  * own members are checked where it is listed, is skipped.
  */
 function declaresOperation(member: unknown, schemas: ComponentSchemas): boolean | undefined {
-  const schema = resolveSchema(member, schemas);
-  if (!isRecord(schema)) {
-    return undefined;
-  }
-  if (MESSAGING_OPERATION_EXTENSION in schema) {
+  if (schemaLayers(member, schemas).some((layer) => MESSAGING_OPERATION_EXTENSION in layer)) {
     return true;
   }
-  if (UNION_KEYWORDS.some((keyword) => Array.isArray(schema[keyword]))) {
+  if (isUnion(member, schemas)) {
     return undefined;
   }
-  return isContentSchema(schema, schemas) ? false : undefined;
+  return isContentSchema(member, schemas) ? false : undefined;
 }
 
 function memberLabel(member: unknown, index: number): string {
@@ -190,11 +196,7 @@ const ads0016MessagingOperationValue: RedoclyOas3Rule = createRootRule(
   ({ root, ctx, ignoreMatcher, reportOnce }) => {
     const schemas = componentSchemas(root);
     for (const [schema, path] of schemasToCheck(schemas)) {
-      if (!(MESSAGING_OPERATION_EXTENSION in schema)) {
-        continue;
-      }
-      const resolved = resolveSchema(schema, schemas);
-      const message = messagingOperationProblem(isRecord(resolved) ? resolved : schema, schemas);
+      const message = messagingOperationProblem(schema, schemas);
       if (message === undefined) {
         continue;
       }

@@ -179,6 +179,18 @@ describe("ADS-0016 unit helpers", () => {
   });
 });
 
+describe("ADS-0016 reference chains", () => {
+  it("stops at a $ref cycle instead of looping", () => {
+    const schemas = { A: ref("B"), B: ref("A") };
+    expect(
+      messagingOperationProblem(
+        { [MESSAGING_OPERATION_EXTENSION]: "send", properties: { type: ref("A") } },
+        schemas,
+      ),
+    ).toContain('has no string "const"');
+  });
+});
+
 describe("ADS-0016 lint", () => {
   it("accepts a complete content union", async () => {
     expect(await lintAds0016(goodSchemas())).toEqual([]);
@@ -355,6 +367,28 @@ describe("ADS-0016 lint", () => {
       oneOf: [ref("SendTextContent"), ref("SendTextContent")],
     };
     schemas.Container = { anyOf: [ref("SendReactionContent"), ref("TextUnion")] };
+    expect(await lintAds0016(schemas)).toEqual([]);
+  });
+
+  it("reads a schema and the schemas its $ref chain reaches together", async () => {
+    const schemas = goodSchemas();
+    schemas.TextBase = {
+      type: "object",
+      required: ["type"],
+      properties: { type: { type: "string", const: "text" } },
+    };
+    schemas.SendTextContent = {
+      $ref: "#/components/schemas/TextBase",
+      [MESSAGING_OPERATION_EXTENSION]: "send",
+      properties: { text: { type: "string" } },
+    };
+    schemas.Type0 = { type: "string", const: "reaction" };
+    for (let index = 1; index <= 16; index += 1) {
+      schemas[`Type${index}`] = ref(`Type${index - 1}`);
+    }
+    schemas.SendReactionContent = content("reaction", "react");
+    (schemas.SendReactionContent as { properties: Record<string, unknown> }).properties.type =
+      ref("Type16");
     expect(await lintAds0016(schemas)).toEqual([]);
   });
 
