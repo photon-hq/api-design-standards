@@ -139,7 +139,7 @@ Each `ignore` entry accepts `path`, `method`, `schema`, and an optional `reason`
 
 - `path`: Exact OpenAPI path template (trailing slash trimmed except `/`). Omitting `method` matches all methods (and path-level parameters) on that path.
 - `method`: Case-insensitive HTTP method (`get`, `post`, `patch`, `put`, `delete`, etc.) narrowing a `path` or `schema` match where operation context applies. Component schema diagnostics (under `components.schemas`) have no HTTP method context, so suppressing them requires a schema-only `ignore` entry.
-- `schema`: Component schema name under `components.schemas` (used by `photon-ads/ads-0001-resource-primary-id`, `photon-ads/ads-0004-operation-resource-shape`, `photon-ads/ads-0004-operation-status-invariants`, `photon-ads/ads-0005-patch-merge-semantics`, `photon-ads/ads-0006-pagination-response-shape`, `photon-ads/ads-0007-*`, `photon-ads/ads-0008-request-body-property-description`, `photon-ads/ads-0010-*`, `photon-ads/ads-0011-*`, `photon-ads/ads-0014-no-internal-version-fields`, `photon-ads/ads-0014-no-expected-version-params`, and `photon-ads/ads-0014-etag-field-shape`).
+- `schema`: Component schema name under `components.schemas` (used by `photon-ads/ads-0001-resource-primary-id`, `photon-ads/ads-0004-operation-resource-shape`, `photon-ads/ads-0004-operation-status-invariants`, `photon-ads/ads-0005-patch-merge-semantics`, `photon-ads/ads-0006-pagination-response-shape`, `photon-ads/ads-0007-*`, `photon-ads/ads-0008-request-body-property-description`, `photon-ads/ads-0010-*`, `photon-ads/ads-0011-*`, `photon-ads/ads-0014-no-internal-version-fields`, `photon-ads/ads-0014-no-expected-version-params`, `photon-ads/ads-0014-etag-field-shape`, and `photon-ads/ads-0016-*`).
 - `reason`: Optional human-readable explanation for reviewers.
 
 Run Redocly against your OpenAPI 3 specification:
@@ -215,6 +215,10 @@ ads/
     rules.ts       # Deterministic Redocly OpenAPI 3 rules (split by rule group)
     rules.test.ts  # Unit and end-to-end Redocly CLI tests
   0014-optimistic-concurrency-and-version-hygiene/
+    index.md       # Authoritative Markdown specification and rule table
+    rules.ts       # Deterministic Redocly OpenAPI 3 rules
+    rules.test.ts  # Unit and end-to-end Redocly CLI tests
+  0016-messaging-operations/
     index.md       # Authoritative Markdown specification and rule table
     rules.ts       # Deterministic Redocly OpenAPI 3 rules
     rules.test.ts  # Unit and end-to-end Redocly CLI tests

@@ -113,12 +113,31 @@ function isContentUnion(member: unknown, schemas: ComponentSchemas): boolean {
   );
 }
 
+/** The union that a member names: the member itself, or the component its one `$ref` names. */
+function unionAt(value: unknown, schemas: ComponentSchemas): UnknownRecord | undefined {
+  const name = componentName(value);
+  const schema = name === undefined ? value : schemas[name];
+  return isRecord(schema) ? schema : undefined;
+}
+
+function unionMembers(schema: UnknownRecord): unknown[] {
+  return UNION_KEYWORDS.flatMap((keyword) => {
+    const members = schema[keyword];
+    return Array.isArray(members) ? members : [];
+  });
+}
+
+const COMPOSITION_KEYWORDS = ["$ref", "allOf", "oneOf", "anyOf"] as const;
+
 /**
  * The problem with `x-photon-messaging-operation` at the top of a component
  * schema, or `undefined` when there is none. Readers read the content type and
  * `parts` from the schema's own `properties`, so neither is looked up elsewhere.
  */
-export function messagingOperationProblem(schema: UnknownRecord): string | undefined {
+export function messagingOperationProblem(
+  schema: UnknownRecord,
+  schemas: ComponentSchemas = {},
+): string | undefined {
   if (!(MESSAGING_OPERATION_EXTENSION in schema)) {
     return undefined;
   }
@@ -126,22 +145,74 @@ export function messagingOperationProblem(schema: UnknownRecord): string | undef
   if (typeof value !== "string" || !MESSAGING_OPERATION_SET.has(value)) {
     return `"${MESSAGING_OPERATION_EXTENSION}" is ${JSON.stringify(value)}, which ADS-0016 does not define. Use one of ${MESSAGING_OPERATIONS.join(", ")} (ADS-0016).`;
   }
-  if (UNION_KEYWORDS.some((keyword) => Array.isArray(schema[keyword]))) {
-    return `"${MESSAGING_OPERATION_EXTENSION}" belongs on each content schema, not on a "oneOf" or "anyOf" schema that lists them (ADS-0016).`;
-  }
-  if ("$ref" in schema || "allOf" in schema) {
-    return `"${MESSAGING_OPERATION_EXTENSION}" is on a schema that uses "$ref" or "allOf" at its top. A content schema writes what readers read in itself, so it composes no other schema (ADS-0016).`;
-  }
   const properties = isRecord(schema.properties) ? schema.properties : {};
   const type = properties.type;
-  if (!isRecord(type) || typeof type.const !== "string") {
+  const hasContentType = isRecord(type) && typeof type.const === "string";
+  const composition = COMPOSITION_KEYWORDS.find((keyword) => keyword in schema);
+  if (composition !== undefined) {
+    return !hasContentType && UNION_KEYWORDS.some((keyword) => Array.isArray(schema[keyword]))
+      ? `"${MESSAGING_OPERATION_EXTENSION}" belongs on each content schema, not on a "oneOf" or "anyOf" schema that lists them (ADS-0016).`
+      : `"${MESSAGING_OPERATION_EXTENSION}" is on a schema that uses "${composition}" at its top. A content schema writes what readers read in itself, so it composes no other schema (ADS-0016).`;
+  }
+  if (!hasContentType) {
     return `"${MESSAGING_OPERATION_EXTENSION}" is on a schema whose own "type" property has no string "const". Readers read the content type from "properties.type.const" in this schema, not through "$ref" or "allOf" (ADS-0016).`;
   }
+  if (value !== "from_parts") {
+    return undefined;
+  }
   const parts = properties.parts;
-  if (value === "from_parts" && !(isRecord(parts) && parts.type === "array")) {
+  if (!(isRecord(parts) && parts.type === "array")) {
     return `"${MESSAGING_OPERATION_EXTENSION}" is "from_parts", but the schema has no "parts" property of type "array" in its own "properties" to take the operation from (ADS-0016).`;
   }
+  if (!isContentUnion(parts.items, schemas)) {
+    return `"${MESSAGING_OPERATION_EXTENSION}" is "from_parts", but the "items" of "parts" is not a content union or one "$ref" to it, so readers find no parts to take the operation from (ADS-0016).`;
+  }
+  const union = unionAt(parts.items, schemas) ?? {};
+  const grouped = unionMembers(union).find((member) => {
+    const name = componentName(member);
+    const part = name === undefined ? undefined : schemas[name];
+    return isRecord(part) && part[MESSAGING_OPERATION_EXTENSION] === "from_parts";
+  });
+  if (grouped !== undefined) {
+    return `"${MESSAGING_OPERATION_EXTENSION}" is "from_parts", and its part ${memberLabel(grouped, 0)} declares "from_parts" too. A part does what its own content does, so it never takes the operation from parts (ADS-0016).`;
+  }
   return undefined;
+}
+
+/**
+ * For each component content schema with a valid value: the name of another
+ * one that declares a different value for the same content type, if any.
+ */
+function conflictingDeclarations(schemas: ComponentSchemas): Map<string, string> {
+  const byType = new Map<string, { name: string; value: string }[]>();
+  for (const [name, schema] of Object.entries(schemas)) {
+    if (!isRecord(schema) || messagingOperationProblem(schema, schemas) !== undefined) {
+      continue;
+    }
+    const value = schema[MESSAGING_OPERATION_EXTENSION];
+    const type =
+      isRecord(schema.properties) && isRecord(schema.properties.type)
+        ? schema.properties.type.const
+        : undefined;
+    if (typeof value === "string" && typeof type === "string") {
+      byType.set(type, [...(byType.get(type) ?? []), { name, value }]);
+    }
+  }
+  const conflicts = new Map<string, string>();
+  for (const declarations of byType.values()) {
+    for (const declaration of declarations) {
+      const other = declarations.find((entry) => entry.value !== declaration.value);
+      if (other !== undefined) {
+        conflicts.set(declaration.name, other.name);
+      }
+    }
+  }
+  return conflicts;
+}
+
+/** OpenAPI 3.0 has no `const`, so ADS-0016 applies to OpenAPI 3.1 and later contracts only. */
+function isOpenApi31(root: UnknownRecord): boolean {
+  return typeof root.openapi === "string" && !root.openapi.startsWith("3.0");
 }
 
 function componentSchemas(root: UnknownRecord): ComponentSchemas {
@@ -194,21 +265,35 @@ function* schemasToCheck(
 }
 
 /** The problem with the extension on a schema at `path`, at the top of a component or inside one. */
-function placementProblem(schema: UnknownRecord, path: SchemaPath): string | undefined {
+function placementProblem(
+  schema: UnknownRecord,
+  path: SchemaPath,
+  schemas: ComponentSchemas,
+): string | undefined {
   if (!(MESSAGING_OPERATION_EXTENSION in schema)) {
     return undefined;
   }
   if (path.length > 3) {
     return `"${MESSAGING_OPERATION_EXTENSION}" is written inside ${schemaLabel(path)}, where readers do not look. Declare it at the top of the component content schema that the union references (ADS-0016).`;
   }
-  return messagingOperationProblem(schema);
+  return messagingOperationProblem(schema, schemas);
 }
 
 const ads0016MessagingOperationValue: RedoclyOas3Rule = createRootRule(
   ({ root, ctx, ignoreMatcher, reportOnce }) => {
+    if (!isOpenApi31(root)) {
+      return;
+    }
     const schemas = componentSchemas(root);
+    const conflicts = conflictingDeclarations(schemas);
     for (const [schema, path] of schemasToCheck(schemas)) {
-      const message = placementProblem(schema, path);
+      const other = path.length === 3 ? conflicts.get(String(path[2])) : undefined;
+      const otherSchema = other === undefined ? undefined : schemas[other];
+      const message =
+        placementProblem(schema, path, schemas) ??
+        (isRecord(otherSchema)
+          ? `${schemaLabel(path)} declares ${JSON.stringify(schema[MESSAGING_OPERATION_EXTENSION])} for its content type, but "${other}" declares ${JSON.stringify(otherSchema[MESSAGING_OPERATION_EXTENSION])} for the same type. A content type has one operation, so readers can keep one table by type (ADS-0016).`
+          : undefined);
       if (message === undefined) {
         continue;
       }
@@ -223,17 +308,41 @@ const ads0016MessagingOperationValue: RedoclyOas3Rule = createRootRule(
 
 const ads0016MessagingOperationComplete: RedoclyOas3Rule = createRootRule(
   ({ root, ctx, ignoreMatcher, reportOnce }) => {
+    if (!isOpenApi31(root)) {
+      return;
+    }
     const schemas = componentSchemas(root);
     for (const [schema, path] of schemasToCheck(schemas)) {
+      const listsContentIn = (keyword: (typeof UNION_KEYWORDS)[number]): boolean => {
+        const members = schema[keyword];
+        return (
+          Array.isArray(members) &&
+          members.some(
+            (member) => declaresOperation(member, schemas) || isContentUnion(member, schemas),
+          )
+        );
+      };
+      if (
+        Array.isArray(schema.oneOf) &&
+        Array.isArray(schema.anyOf) &&
+        (listsContentIn("oneOf") || listsContentIn("anyOf"))
+      ) {
+        const location = ctx.location.child([...path]);
+        if (!isPointerContextIgnored(ignoreMatcher, extractPointerContext(location.pointer))) {
+          reportOnce(
+            "complete:both",
+            location,
+            `${schemaLabel(path)} lists content schemas under both "oneOf" and "anyOf". A content union uses one of them, and a reader reads only one (ADS-0016).`,
+          );
+        }
+      }
       for (const keyword of UNION_KEYWORDS) {
         const members = schema[keyword];
         if (!Array.isArray(members)) {
           continue;
         }
         const declared = members.map((member) => declaresOperation(member, schemas));
-        const listsContent =
-          declared.includes(true) || members.some((member) => isContentUnion(member, schemas));
-        if (!listsContent || declared.every((value) => value)) {
+        if (!listsContentIn(keyword) || declared.every((value) => value)) {
           continue;
         }
         const location = ctx.location.child([...path, keyword]);

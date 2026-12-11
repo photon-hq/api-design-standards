@@ -65,9 +65,10 @@ async function writeTempFile(prefix: string, content: unknown): Promise<string> 
 async function lintAds0016(
   schemas: Record<string, unknown>,
   ruleOptions?: Record<string, unknown>,
+  openapi = "3.1.0",
 ): Promise<Ads0016Problem[]> {
   const specPath = await writeTempFile("spec", {
-    openapi: "3.1.0",
+    openapi,
     info: {
       title: "Test API",
       version: "1.0.0",
@@ -154,7 +155,9 @@ describe("ADS-0016 unit helpers", () => {
   it("accepts every defined value on a content schema", () => {
     for (const value of MESSAGING_OPERATIONS) {
       const extra = value === "from_parts" ? parts : {};
-      expect(messagingOperationProblem(content("example", value, extra))).toBeUndefined();
+      expect(
+        messagingOperationProblem(content("example", value, extra), goodSchemas()),
+      ).toBeUndefined();
     }
     expect(messagingOperationProblem(content("text"))).toBeUndefined();
   });
@@ -186,7 +189,7 @@ describe("ADS-0016 unit helpers", () => {
     ]) {
       expect(
         messagingOperationProblem({ ...composed, [MESSAGING_OPERATION_EXTENSION]: "send" }),
-      ).toMatch(/uses "\$ref" or "allOf" at its top/);
+      ).toMatch(/uses "(\$ref|allOf)" at its top/);
     }
     for (const extra of [
       {},
@@ -198,6 +201,44 @@ describe("ADS-0016 unit helpers", () => {
         /no "parts" property of type "array"/,
       );
     }
+  });
+});
+
+describe("ADS-0016 composition and parts", () => {
+  it("names the keyword a content schema composes with, and a union by what it is", () => {
+    expect(
+      messagingOperationProblem({
+        ...content("attachment", "send"),
+        oneOf: [{ required: ["url"] }, { required: ["fileId"] }],
+      }),
+    ).toMatch(/uses "oneOf" at its top/);
+    expect(
+      messagingOperationProblem({ [MESSAGING_OPERATION_EXTENSION]: "send", oneOf: [ref("A")] }),
+    ).toMatch(/not on a "oneOf" or "anyOf"/);
+  });
+
+  it("requires the parts of grouped content to be a content union without from_parts", () => {
+    const schemas = goodSchemas();
+    for (const items of [{ type: "string" }, ref("SendTextContent"), ref("Missing")]) {
+      expect(
+        messagingOperationProblem(
+          content("group", "from_parts", { parts: { type: "array", items } }),
+          schemas,
+        ),
+      ).toMatch(/"items" of "parts" is not a content union/);
+    }
+    expect(
+      messagingOperationProblem(
+        content("group", "from_parts", {
+          parts: { type: "array", items: { anyOf: [ref("SendTextContent")] } },
+        }),
+        schemas,
+      ),
+    ).toBeUndefined();
+    schemas.SendContentPart = { anyOf: [ref("SendTextContent"), ref("SendGroupContent")] };
+    expect(messagingOperationProblem(content("group", "from_parts", parts), schemas)).toMatch(
+      /its part "SendGroupContent" declares "from_parts" too/,
+    );
   });
 });
 
@@ -354,6 +395,41 @@ describe("ADS-0016 lint", () => {
       },
     ]);
     expect(problems[0]?.message).toContain('inside "Envelope" at properties/example');
+  });
+
+  it("reports content schemas that declare different values for one content type", async () => {
+    const schemas = goodSchemas();
+    schemas.SendReactionPreview = content("reaction", "send");
+    schemas.SendContent = {
+      anyOf: [ref("SendTextContent"), ref("SendReactionContent"), ref("SendReactionPreview")],
+    };
+    const problems = await lintAds0016(schemas);
+    expect(problems.map(({ rule, pointer }) => ({ rule, pointer }))).toEqual(
+      ["SendReactionContent", "SendReactionPreview"].map((name) => ({
+        rule: VALUE_RULE,
+        pointer: pointer("components", "schemas", name, MESSAGING_OPERATION_EXTENSION),
+      })),
+    );
+    expect(problems[0]?.message).toContain('but "SendReactionPreview" declares "send"');
+  });
+
+  it("reports content listed under both oneOf and anyOf", async () => {
+    const schemas = goodSchemas();
+    schemas.SendContent = {
+      anyOf: [ref("SendTextContent")],
+      oneOf: [ref("SendReactionContent")],
+    };
+    const problems = await lintAds0016(schemas);
+    expect(problems.map(({ rule, pointer }) => ({ rule, pointer }))).toEqual([
+      { rule: COMPLETE_RULE, pointer: pointer("components", "schemas", "SendContent") },
+    ]);
+    expect(problems[0]?.message).toContain('under both "oneOf" and "anyOf"');
+  });
+
+  it("skips OpenAPI 3.0 documents, which have no const", async () => {
+    const schemas = goodSchemas();
+    schemas.SendTextContent = content("text", "poll_vote");
+    expect(await lintAds0016(schemas, undefined, "3.0.3")).toEqual([]);
   });
 
   it("honours ignore entries by schema", async () => {
