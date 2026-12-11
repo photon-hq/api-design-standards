@@ -80,6 +80,13 @@ function resolveSchema(value: unknown, schemas: ComponentSchemas): unknown {
   return undefined;
 }
 
+/** A content schema: an object whose `type` property has a string `const`, the content type. */
+function isContentSchema(schema: UnknownRecord, schemas: ComponentSchemas): boolean {
+  const properties = isRecord(schema.properties) ? schema.properties : {};
+  const type = resolveSchema(properties.type, schemas);
+  return isRecord(type) && typeof type.const === "string";
+}
+
 /** The problem with a schema's `x-photon-messaging-operation`, or `undefined` when there is none. */
 export function messagingOperationProblem(
   schema: UnknownRecord,
@@ -95,11 +102,10 @@ export function messagingOperationProblem(
   if (UNION_KEYWORDS.some((keyword) => Array.isArray(schema[keyword]))) {
     return `"${MESSAGING_OPERATION_EXTENSION}" belongs on each content schema, not on a "oneOf" or "anyOf" schema that lists them (ADS-0015).`;
   }
-  const properties = isRecord(schema.properties) ? schema.properties : {};
-  const type = resolveSchema(properties.type, schemas);
-  if (!(isRecord(type) && typeof type.const === "string")) {
+  if (!isContentSchema(schema, schemas)) {
     return `"${MESSAGING_OPERATION_EXTENSION}" is on a schema whose "type" property has no string "const", so it names no content type (ADS-0015).`;
   }
+  const properties = isRecord(schema.properties) ? schema.properties : {};
   const parts = resolveSchema(properties.parts, schemas);
   if (value === "from_parts" && !(isRecord(parts) && parts.type === "array")) {
     return `"${MESSAGING_OPERATION_EXTENSION}" is "from_parts", but the schema has no array property "parts" to take the operation from (ADS-0015).`;
@@ -113,18 +119,19 @@ function componentSchemas(root: UnknownRecord): ComponentSchemas {
 }
 
 /**
- * Whether a union member declares the extension. A member that is itself a union
- * cannot (rule 1) and is skipped: its own members are checked where it is listed.
+ * Whether a union member declares the extension. Only content schemas must
+ * (rule 1); any other member, such as `{ type: "null" }` or a nested union whose
+ * own members are checked where it is listed, is skipped.
  */
 function declaresOperation(member: unknown, schemas: ComponentSchemas): boolean | undefined {
   const schema = resolveSchema(member, schemas);
   if (!isRecord(schema)) {
-    return false;
+    return undefined;
   }
   if (MESSAGING_OPERATION_EXTENSION in schema) {
     return true;
   }
-  return UNION_KEYWORDS.some((keyword) => Array.isArray(schema[keyword])) ? undefined : false;
+  return isContentSchema(schema, schemas) ? false : undefined;
 }
 
 function memberLabel(member: unknown, index: number): string {

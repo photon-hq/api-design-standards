@@ -28,7 +28,7 @@ The name and the values come from OpenTelemetry. A messaging operation is what a
 A content schema is a schema for one kind of Message content: an object whose `type` property has a string `const`, the content type.
 
 - Each content schema in the `oneOf` or `anyOf` union that an operation accepts as the content of a Message **MUST** declare `x-photon-messaging-operation`.
-- When one member of a `oneOf` or `anyOf` union declares the extension, every member that is a content schema **MUST** declare it. A member that is itself a union declares nothing; its own members follow this rule.
+- When one member of a `oneOf` or `anyOf` union declares the extension, every member that is a content schema **MUST** declare it. Other members, such as `type: "null"` or a union whose own members follow this rule, declare nothing.
 - The extension **MUST** sit on the content schema, beside its `properties`. A schema that lists content schemas in `oneOf` or `anyOf` **MUST NOT** declare it.
 - The value **MUST** be one of the strings in rule 2.
 
@@ -164,7 +164,7 @@ The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS
 | Rule ID | Default Severity | What it enforces |
 | --- | --- | --- |
 | `photon-ads/ads-0015-messaging-operation-value` | `error` | Rejects an `x-photon-messaging-operation` that is not a value of rule 2, the extension on a schema with `oneOf` or `anyOf`, the extension on a schema whose `type` property has no string `const`, and `from_parts` on a schema without an array property `parts`. |
-| `photon-ads/ads-0015-messaging-operation-complete` | `error` | Rejects a `oneOf` or `anyOf` schema in which some members declare `x-photon-messaging-operation` and other content schema members do not. A member that is itself a union is checked through its own members. |
+| `photon-ads/ads-0015-messaging-operation-complete` | `error` | Rejects a `oneOf` or `anyOf` schema in which some members declare `x-photon-messaging-operation` and other content schema members do not. Members that are not content schemas, such as `type: "null"` or a nested union, are not counted. |
 
 Lint cannot tell which operation sends Messages, so it checks that a union is complete only once one of its members declares the extension. It does not check that the value describes what the content does, that a part never declares `from_parts`, or what readers do (rules 3 and 4).
 

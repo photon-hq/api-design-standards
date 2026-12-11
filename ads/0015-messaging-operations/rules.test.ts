@@ -347,6 +347,12 @@ describe("ADS-0015 lint", () => {
     );
   });
 
+  it("counts only content schemas in a union", async () => {
+    const schemas = goodSchemas();
+    schemas.NullableText = { anyOf: [ref("SendTextContent"), { type: "null" }] };
+    expect(await lintAds0015(schemas)).toEqual([]);
+  });
+
   it("honours ignore entries by schema", async () => {
     const problems = await lintAds0015(
       {
