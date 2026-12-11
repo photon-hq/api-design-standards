@@ -1,0 +1,414 @@
+import { extractPointerContext, HTTP_METHODS, isPointerContextIgnored } from "../../src/ignore.js";
+import {
+  createRootRule,
+  extractOperationJsonResponseSchemas,
+  extractRequestBodyMediaSchemas,
+  isUndocumentedOperation,
+  iterateRootPathItems,
+  type RootRuleContext,
+} from "../../src/openapi-utils.js";
+import { isRecord, isSchemaReadOnly, type UnknownRecord } from "../../src/schema-utils.js";
+import type {
+  AdsRuleMetadata,
+  AdsStandardMetadata,
+  RedoclyLocation,
+  RedoclyOas3Rule,
+} from "../../src/types.js";
+import { PLUGIN_ID } from "../0001-resource-identifiers/rules.js";
+import { createExtensionHostRule } from "../0011-specification-extensions/rules.js";
+import { isText, type Report, type Site, schemaReader } from "./schemas.js";
+
+const errorRule = (name: string, summary: string): AdsRuleMetadata => ({
+  name,
+  id: `${PLUGIN_ID}/${name}`,
+  severity: "error",
+  summary,
+});
+
+export const ADS_0016_METADATA: AdsStandardMetadata = {
+  ads: "0016",
+  slug: "ads-0016",
+  folder: "0016-platform-capabilities",
+  rules: [
+    errorRule(
+      "ads-0016-platforms-valid",
+      "Each `x-photon-platforms` mark must use a supported location, platform, and selector and agree with its wire schema and parent rules.",
+    ),
+    errorRule(
+      "ads-0016-platforms-coverage",
+      "A document publishing platform support must cover messaging operations, writable choices, content alternatives, and received Messages.",
+    ),
+  ],
+};
+
+const MARK = "x-photon-platforms";
+const MESSAGING_PATH = /^\/v1\/projects\/\{[^/]+\}\/(users|spaces|messages)(?:\/|$)/;
+type Row = Record<string, string>;
+interface Scope {
+  optional?: boolean;
+  handle?: boolean;
+  text?: boolean;
+  incoming?: boolean;
+  content?: ReadonlySet<string>;
+  targets?: ReadonlyMap<string, Set<string>>;
+}
+
+function validSelector(
+  key: string,
+  value: string,
+  platform: string,
+  scope: Scope,
+  raw: UnknownRecord,
+) {
+  switch (key) {
+    case "spaceKind":
+      return ["direct", "group", "thread"].includes(value);
+    case "lineType":
+      return value === "shared" || value === "dedicated";
+    case "handleKind":
+      return scope.handle && (value === "phone" || value === "email");
+    case "format":
+      return (
+        (scope.text || raw.contentType === "text") && ["plain", "markdown", "html"].includes(value)
+      );
+    case "contentType":
+      return scope.content?.has(value);
+    case "targetContentType":
+      return scope.targets?.get(platform)?.has(value);
+    default:
+      return false;
+  }
+}
+
+function readRow(
+  raw: unknown,
+  platform: string,
+  scope: Scope,
+  location: RedoclyLocation,
+  report: Report,
+): Row | undefined {
+  if (!isRecord(raw) || !Object.keys(raw).some((key) => key !== "note")) {
+    report(location, "Each platform rule must be an object with at least one selector.");
+    return;
+  }
+  const row: Row = { platform };
+  for (const [key, value] of Object.entries(raw)) {
+    if (key === "note") {
+      if (!isText(value)) {
+        report(location.child(key), "A platform rule note must be a nonblank string.");
+      }
+    } else if (isText(value) && validSelector(key, value, platform, scope, raw)) {
+      row[key] = value;
+    } else {
+      report(
+        location.child(key),
+        `Invalid selector or value for "${key}" at this use of "${platform}".`,
+      );
+      return;
+    }
+  }
+  return row;
+}
+
+function intersect(
+  site: Site,
+  parents: Row[],
+  scope: Scope,
+  platforms: Set<string>,
+  report: Report,
+) {
+  const map = site.node[MARK];
+  const location = site.location.child(MARK);
+  if (!isRecord(map)) {
+    report(location, `${MARK} must be a platform map. Use {} for no public platforms.`);
+    return parents;
+  }
+  const result: Row[] = [];
+  for (const [platform, value] of Object.entries(map)) {
+    const at = location.child(platform);
+    if (!platforms.has(platform)) {
+      report(at, `"${platform}" must be a member of this API version's Platform enum.`);
+      continue;
+    }
+    const add = (row: Row, ruleLocation: RedoclyLocation) => {
+      if (scope.incoming && !row.contentType) {
+        report(ruleLocation, "Each received content rule must specify contentType.");
+        return;
+      }
+      const matches = parents.filter((parent) =>
+        Object.entries(row).every(
+          ([key, item]) => parent[key] === undefined || parent[key] === item,
+        ),
+      );
+      if (!matches.length) {
+        report(ruleLocation, `No parent rule permits this combination for "${platform}".`);
+      }
+      for (const parent of matches) {
+        result.push({ ...parent, ...row });
+      }
+    };
+    if (value === true || isText(value)) {
+      add({ platform }, at);
+    } else if (Array.isArray(value) && value.length > 0) {
+      for (const [index, raw] of value.entries()) {
+        const row = readRow(raw, platform, scope, at.child(index), report);
+        if (row) {
+          add(row, at.child(index));
+        }
+      }
+    } else {
+      report(at, `Use true, a nonblank note, or a nonempty rule list for "${platform}".`);
+    }
+  }
+  return result;
+}
+
+function operations({ root, ctx }: RootRuleContext) {
+  return iterateRootPathItems(root, ctx).flatMap((entry) => {
+    const resource = MESSAGING_PATH.exec(entry.pathTemplate)?.[1];
+    if (!resource) {
+      return [];
+    }
+    return HTTP_METHODS.flatMap((method) => {
+      const node = entry.pathItem?.[method];
+      return isRecord(node) && !isUndocumentedOperation(node)
+        ? [{ resource, method, node, location: entry.operationLocation(method) }]
+        : [];
+    });
+  });
+}
+
+function checkDocument(
+  context: RootRuleContext,
+  hosts: Map<string, RedoclyLocation>,
+  coverage: boolean,
+) {
+  const { root, ctx, reportOnce, ignoreMatcher } = context;
+  const report: Report = (location, message) => {
+    if (!isPointerContextIgnored(ignoreMatcher, extractPointerContext(location.pointer))) {
+      reportOnce(message, location, `${message} (ADS-0016)`);
+    }
+  };
+  const invalid: Report = coverage ? () => {} : report;
+  const schemas = schemaReader(ctx, invalid);
+  const components = isRecord(root.components) ? root.components.schemas : undefined;
+  const platform = isRecord(components) ? components.Platform : undefined;
+  const platforms = new Set<string>();
+  if (isRecord(platform)) {
+    const location = ctx.location.child(["components", "schemas", "Platform"]);
+    for (const { node } of schemas.fragments({ node: platform, location })) {
+      if (Array.isArray(node.enum)) {
+        for (const key of node.enum.filter(isText)) {
+          platforms.add(key);
+        }
+      }
+    }
+  }
+  const initial: Row[] = Array.from(platforms, (platform) => ({ platform }));
+  const missing: RedoclyLocation[] = [];
+  let adopted = false;
+
+  function mark(site: Site, parents: Row[], scope: Scope = {}): Row[] {
+    const { node, location } = site;
+    if (!Object.hasOwn(node, MARK)) {
+      if (!scope.optional) {
+        missing.push(location);
+      }
+      return parents;
+    }
+    adopted = true;
+    hosts.delete(location.pointer);
+    if (node.$ref && typeof root.openapi === "string" && root.openapi.startsWith("3.0")) {
+      invalid(location.child(MARK), `${MARK} beside a schema $ref requires OpenAPI 3.1 or later.`);
+    }
+    return coverage ? parents : intersect(site, parents, scope, platforms, report);
+  }
+
+  const targets = new Map<string, Set<string>>();
+  const visited = new Set<UnknownRecord>();
+  function message(site: Site) {
+    if (visited.has(site.node)) {
+      return;
+    }
+    visited.add(site.node);
+    const fields = schemas.properties(site);
+    const content = fields.get("content");
+    const status = schemas.discriminator(site, "status");
+    const platform = schemas.discriminator(site, "platform");
+    if (content && status) {
+      const { tags } = schemas.variants(content);
+      if (status === "received") {
+        const fragments = schemas.fragments(site);
+        const branch =
+          fragments.find(({ node }) => isRecord(node.properties) && node.properties.status) ?? site;
+        const marked = fragments.filter(({ node }) => Object.hasOwn(node, MARK));
+        if (!platform) {
+          invalid(
+            branch.location,
+            "A received Message must identify its platform with platform.const.",
+          );
+        }
+        let rows = initial.filter((row) => row.platform === platform);
+        for (const use of marked.length ? marked : [branch]) {
+          rows = mark(use, rows);
+        }
+        mark(content, rows, { incoming: true, content: tags });
+      } else if (platform) {
+        const types = targets.get(platform) ?? new Set<string>();
+        for (const tag of tags) {
+          types.add(tag);
+        }
+        targets.set(platform, types);
+      }
+      return;
+    }
+    for (const choice of schemas.alternatives(site)) {
+      message(choice);
+    }
+    const page = fields.get("items");
+    if (page) {
+      for (const item of schemas.items(page)) {
+        message(item);
+      }
+    }
+  }
+
+  const covered = operations(context);
+  for (const op of covered) {
+    if (op.resource === "messages" && op.method === "get") {
+      for (const { schema, schemaLocation } of extractOperationJsonResponseSchemas(
+        op.node,
+        op.location,
+        ctx.resolve,
+        ["200", "2XX"],
+      )) {
+        if (isRecord(schema)) {
+          message({ node: schema, location: schemaLocation });
+        }
+      }
+    }
+  }
+
+  function contentOptions(content: Site, parents: Row[], multipart: boolean) {
+    const { tags, choices } = schemas.variants(content);
+    const contexts = mark(content, parents, { optional: true, content: tags });
+    const allowed: Row[] = [];
+    for (const { choice, type, fields } of choices) {
+      const scope = { content: new Set(type ? [type] : []), text: type === "text" };
+      const rows = mark(
+        choice,
+        contexts.filter((row) => !row.contentType || row.contentType === type),
+        scope,
+      );
+      if (type) {
+        allowed.push(...rows.map((row) => ({ ...row, contentType: type })));
+      }
+      for (const [name, field] of fields) {
+        const fieldRows = mark(field, rows, { ...scope, optional: true });
+        if (name === "metadata") {
+          for (const [key, option] of schemas.properties(field)) {
+            mark(option, fieldRows, { ...scope, optional: key !== "caption" });
+          }
+        } else if (name === "parts" && multipart) {
+          for (const item of schemas.items(field)) {
+            contentOptions(
+              item,
+              fieldRows.map(({ contentType, format, ...rest }) => rest),
+              false,
+            );
+          }
+        }
+      }
+    }
+    return { tags, allowed };
+  }
+
+  for (const op of covered) {
+    const messages = op.resource === "messages";
+    const mutation = messages && (op.method === "patch" || op.method === "delete");
+    const rows = mark(op, initial, mutation ? { targets } : {});
+    for (const body of extractRequestBodyMediaSchemas(op.node, op.location, ctx.resolve)) {
+      if (!body.isJson || !isRecord(body.schema)) {
+        continue;
+      }
+      const fields = schemas.properties({ node: body.schema, location: body.schemaLocation });
+      const content = messages ? fields.get("content") : undefined;
+      const options = content ? contentOptions(content, rows, op.method === "post") : undefined;
+      for (const [name, field] of fields) {
+        if (
+          field === content ||
+          isSchemaReadOnly(field.node, ctx.resolve, field.location.source?.absoluteRef)
+        ) {
+          continue;
+        }
+        if (op.resource === "spaces" && op.method === "patch") {
+          const parents = mark(field, rows);
+          for (const { choice } of schemas.variants(field).choices) {
+            mark(choice, parents);
+          }
+        } else if (op.resource === "users" && name === "handle") {
+          mark(field, rows, { handle: true });
+        } else if (
+          messages &&
+          op.method === "post" &&
+          (name === "parentMessageId" || platforms.has(name))
+        ) {
+          const scope = { content: options?.tags ?? new Set<string>() };
+          const allowed = options?.allowed ?? rows;
+          const parents = mark(
+            field,
+            platforms.has(name) ? allowed.filter((row) => row.platform === name) : allowed,
+            scope,
+          );
+          for (const [key, option] of schemas.properties(field)) {
+            mark(option, parents, {
+              ...scope,
+              optional: key !== "sendAs" && key !== "richMessage",
+            });
+          }
+        } else {
+          mark(field, rows, { optional: true });
+        }
+      }
+    }
+  }
+
+  if (coverage && adopted) {
+    for (const location of missing) {
+      report(location, `Missing ${MARK} decision. Use {} for no public platforms.`);
+    }
+  }
+  for (const location of hosts.values()) {
+    invalid(
+      location.child(MARK),
+      `${MARK} is not supported here. Mark a messaging operation, writable choice, or received Message boundary.`,
+    );
+  }
+}
+
+function createPlatformsRule(coverage: boolean): RedoclyOas3Rule {
+  return (options = {}) => {
+    const hosts = new Map<string, RedoclyLocation>();
+    return {
+      ...createExtensionHostRule(({ fields, location }) => {
+        if (Object.hasOwn(fields, MARK)) {
+          hosts.set(location.pointer, location);
+        }
+      })(options),
+      ...createRootRule(
+        (context) => {
+          if (hosts.size > 0) {
+            checkDocument(context, hosts, coverage);
+            hosts.clear();
+          }
+        },
+        { requirePaths: false },
+      )(options),
+    };
+  };
+}
+
+export const ads0016Rules: Record<string, RedoclyOas3Rule> = {
+  "ads-0016-platforms-valid": createPlatformsRule(false),
+  "ads-0016-platforms-coverage": createPlatformsRule(true),
+};
