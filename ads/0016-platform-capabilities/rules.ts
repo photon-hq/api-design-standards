@@ -196,7 +196,7 @@ function checkDocument(
   const platforms = new Set<string>();
   if (isRecord(platform)) {
     const location = ctx.location.child(["components", "schemas", "Platform"]);
-    for (const { node } of schemas.fragments({ node: platform, location })) {
+    for (const { node } of schemas.read({ node: platform, location }).fragments) {
       if (Array.isArray(node.enum)) {
         for (const key of node.enum.filter(isText)) {
           platforms.add(key);
@@ -208,20 +208,28 @@ function checkDocument(
   const missing: RedoclyLocation[] = [];
   let adopted = false;
 
-  function mark(site: Site, parents: Row[], scope: Scope = {}): Row[] {
-    const { node, location } = site;
-    if (!Object.hasOwn(node, MARK)) {
-      if (!scope.optional) {
-        missing.push(location);
+  function mark(site: Site | Site[], parents: Row[], scope: Scope = {}): Row[] {
+    const uses = Array.isArray(site) ? site : [site];
+    const marked = uses.filter(({ node }) => Object.hasOwn(node, MARK));
+    if (!marked.length && !scope.optional && uses[0]) {
+      missing.push(uses[0].location);
+    }
+    let rows = parents;
+    for (const use of marked) {
+      adopted = true;
+      const { node, location } = use;
+      hosts.delete(location.pointer);
+      if (node.$ref && typeof root.openapi === "string" && root.openapi.startsWith("3.0")) {
+        invalid(
+          location.child(MARK),
+          `${MARK} beside a schema $ref requires OpenAPI 3.1 or later.`,
+        );
       }
-      return parents;
+      if (!coverage) {
+        rows = intersect(use, rows, scope, platforms, report);
+      }
     }
-    adopted = true;
-    hosts.delete(location.pointer);
-    if (node.$ref && typeof root.openapi === "string" && root.openapi.startsWith("3.0")) {
-      invalid(location.child(MARK), `${MARK} beside a schema $ref requires OpenAPI 3.1 or later.`);
-    }
-    return coverage ? parents : intersect(site, parents, scope, platforms, report);
+    return rows;
   }
 
   const targets = new Map<string, Set<string>>();
@@ -233,12 +241,12 @@ function checkDocument(
     visited.add(site.node);
     const fields = schemas.properties(site);
     const content = fields.get("content");
-    const status = schemas.discriminator(site, "status");
-    const platform = schemas.discriminator(site, "platform");
+    const status = schemas.discriminator(fields.get("status"));
+    const platform = schemas.discriminator(fields.get("platform"));
     if (content && status) {
       const { tags } = schemas.variants(content);
       if (status === "received") {
-        const fragments = schemas.fragments(site);
+        const { fragments } = schemas.read(site);
         const branch =
           fragments.find(({ node }) => isRecord(node.properties) && node.properties.status) ?? site;
         const marked = fragments.filter(({ node }) => Object.hasOwn(node, MARK));
@@ -248,10 +256,10 @@ function checkDocument(
             "A received Message must identify its platform with platform.const.",
           );
         }
-        let rows = initial.filter((row) => row.platform === platform);
-        for (const use of marked.length ? marked : [branch]) {
-          rows = mark(use, rows);
-        }
+        const rows = mark(
+          marked.length ? marked : branch,
+          initial.filter((row) => row.platform === platform),
+        );
         mark(content, rows, { incoming: true, content: tags });
       } else if (platform) {
         const types = targets.get(platform) ?? new Set<string>();
@@ -262,7 +270,7 @@ function checkDocument(
       }
       return;
     }
-    for (const choice of schemas.alternatives(site)) {
+    for (const choice of schemas.read(site).alternatives) {
       message(choice);
     }
     const page = fields.get("items");
@@ -289,12 +297,17 @@ function checkDocument(
     }
   }
 
-  function contentOptions(content: Site, parents: Row[], multipart: boolean) {
+  function contentOptions(
+    content: Site | Site[],
+    parents: Row[],
+    multipart: boolean,
+    context: Scope = {},
+  ) {
     const { tags, choices } = schemas.variants(content);
-    const contexts = mark(content, parents, { optional: true, content: tags });
+    const contexts = mark(content, parents, { ...context, optional: true, content: tags });
     const allowed: Row[] = [];
     for (const { choice, type, fields } of choices) {
-      const scope = { content: new Set(type ? [type] : []), text: type === "text" };
+      const scope = { ...context, content: new Set(type ? [type] : []), text: type === "text" };
       const rows = mark(
         choice,
         contexts.filter((row) => !row.contentType || row.contentType === type),
@@ -326,18 +339,23 @@ function checkDocument(
   for (const op of covered) {
     const messages = op.resource === "messages";
     const mutation = messages && (op.method === "patch" || op.method === "delete");
-    const rows = mark(op, initial, mutation ? { targets } : {});
+    const scope = mutation ? { targets } : {};
+    const rows = mark(op, initial, scope);
     for (const body of extractRequestBodyMediaSchemas(op.node, op.location, ctx.resolve)) {
       if (!body.isJson || !isRecord(body.schema)) {
         continue;
       }
       const fields = schemas.properties({ node: body.schema, location: body.schemaLocation });
       const content = messages ? fields.get("content") : undefined;
-      const options = content ? contentOptions(content, rows, op.method === "post") : undefined;
+      const options = content
+        ? contentOptions(content, rows, op.method === "post", scope)
+        : undefined;
       for (const [name, field] of fields) {
         if (
           field === content ||
-          isSchemaReadOnly(field.node, ctx.resolve, field.location.source?.absoluteRef)
+          field.some(({ node, location }) =>
+            isSchemaReadOnly(node, ctx.resolve, location.source?.absoluteRef),
+          )
         ) {
           continue;
         }
@@ -367,7 +385,7 @@ function checkDocument(
             });
           }
         } else {
-          mark(field, rows, { optional: true });
+          mark(field, rows, { ...scope, optional: true });
         }
       }
     }

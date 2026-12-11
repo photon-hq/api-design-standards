@@ -511,4 +511,120 @@ describe("ADS-0016 platform capabilities", () => {
       expect.objectContaining({ rule: COVERAGE, pointer: pointer(MESSAGES, "get") }),
     ]);
   });
+
+  it("combines allOf property declarations, keeping both later decisions and inherited constraints", async () => {
+    const problems = await lint(
+      doc(
+        { [SPACES]: { patch: write("Change") } },
+        {
+          Base: {
+            properties: {
+              name: { type: "string" },
+              avatar: mark({ future: [{ spaceKind: "group" }] }),
+              background: { oneOf: [{ ...tagged("image"), ...mark({ future: true }) }] },
+            },
+          },
+          Change: {
+            allOf: [
+              ref("Base"),
+              {
+                properties: {
+                  name: mark({ future: true }),
+                  avatar: mark({ future: [{ spaceKind: "direct" }] }),
+                  background: mark({}),
+                },
+              },
+            ],
+          },
+        },
+      ),
+    );
+    expect(problems.map((p) => p.pointer)).toEqual([
+      `#/components/schemas/Base/properties/background/oneOf/0/${MARK}/future`,
+      `#/components/schemas/Change/allOf/1/properties/avatar/${MARK}/future/0`,
+    ]);
+    expect(problems.every((p) => p.rule === VALID && p.message.includes("No parent rule"))).toBe(
+      true,
+    );
+  });
+
+  it("retains the nullable option block's decision and checks its nested choices", async () => {
+    const problems = await lint(
+      doc(
+        { [MESSAGES]: { post: write("Send") } },
+        {
+          Send: {
+            properties: {
+              content: { anyOf: [{ ...tagged("text"), ...mark({ future: true }) }] },
+              future: {
+                ...mark({ future: [{ lineType: "dedicated" }] }),
+                anyOf: [ref("Options"), { type: "null" }],
+              },
+            },
+          },
+          Options: {
+            properties: {
+              richMessage: mark({ future: [{ contentType: "text", lineType: "shared" }] }),
+              sendAs: {},
+            },
+          },
+        },
+      ),
+    );
+    expect(problems).toEqual([
+      expect.objectContaining({
+        rule: COVERAGE,
+        pointer: "#/components/schemas/Options/properties/sendAs",
+      }),
+      expect.objectContaining({
+        rule: VALID,
+        pointer: `#/components/schemas/Options/properties/richMessage/${MARK}/future/0`,
+        message: expect.stringContaining("No parent rule"),
+      }),
+    ]);
+  });
+
+  it("keeps the edit target separate from the replacement on the content property, variant and fields", async () => {
+    const target = (type: string) => mark({ future: [{ targetContentType: type }] });
+    const problems = await lint(
+      doc(
+        {
+          [MESSAGE]: {
+            get: read(ref("Message")),
+            patch: write("Edit", {
+              future: [{ targetContentType: "text" }, { targetContentType: "attachment" }],
+            }),
+          },
+        },
+        {
+          ...received(mark({}), mark({})),
+          Edit: {
+            properties: {
+              content: { ...ref("Replacement"), ...target("attachment") },
+            },
+          },
+          Replacement: {
+            anyOf: [
+              { ...ref("Text"), ...target("attachment") },
+              { ...tagged("other"), ...target("text") },
+              { ...tagged("new"), ...target("missing") },
+            ],
+          },
+          Text: { properties: { type: { const: "text" }, text: target("attachment") } },
+        },
+      ),
+    );
+    expect(problems).toEqual([
+      expect.objectContaining({
+        rule: VALID,
+        pointer: `#/components/schemas/Replacement/anyOf/1/${MARK}/future/0`,
+        message: expect.stringContaining("No parent rule"),
+      }),
+      expect.objectContaining({
+        rule: VALID,
+        pointer: `#/components/schemas/Replacement/anyOf/2/${MARK}/future/0/targetContentType`,
+        message: expect.stringContaining("Invalid selector"),
+      }),
+    ]);
+  });
 });

@@ -30,8 +30,9 @@ function members({ node, location }: Site, key: string): Site[] {
 }
 
 export function schemaReader({ resolve }: RedoclyUserContext, report: Report) {
-  function fragments(site: Site): Site[] {
+  function read(site: Site | Site[]) {
     const found = new Map<UnknownRecord, Site>();
+    const alternatives: Site[] = [];
     const visit = (part: Site) => {
       const { node, location } = part;
       if (found.has(node)) {
@@ -52,55 +53,6 @@ export function schemaReader({ resolve }: RedoclyUserContext, report: Report) {
       for (const member of members(part, "allOf")) {
         visit(member);
       }
-    };
-    visit(site);
-    return [...found.values()];
-  }
-
-  function properties(site: Site) {
-    const fields = new Map<string, Site>();
-    for (const { node, location } of fragments(site)) {
-      if (!isRecord(node.properties)) {
-        continue;
-      }
-      for (const [name, field] of Object.entries(node.properties)) {
-        if (isRecord(field) && !fields.has(name)) {
-          fields.set(name, { node: field, location: location.child(["properties", name]) });
-        }
-      }
-    }
-    return fields;
-  }
-
-  function discriminator(site: Site, name: string): string | undefined {
-    let value: string | undefined;
-    for (const { node, location } of fragments(site)) {
-      const field = isRecord(node.properties) ? node.properties[name] : undefined;
-      if (isRecord(field)) {
-        for (const part of fragments({
-          node: field,
-          location: location.child(["properties", name]),
-        })) {
-          const tag = part.node.const;
-          if (tag !== undefined) {
-            if (!isText(tag) || (value !== undefined && tag !== value)) {
-              return undefined;
-            }
-            value = tag;
-          }
-        }
-      }
-    }
-    return value;
-  }
-
-  function alternatives(site: Site, seen = new Set<UnknownRecord>()): Site[] {
-    if (seen.has(site.node)) {
-      return [];
-    }
-    seen.add(site.node);
-    const choices: Site[] = [];
-    for (const part of fragments(site)) {
       for (const key of ["oneOf", "anyOf"]) {
         const list = members(part, key);
         const values = list.filter(
@@ -111,20 +63,54 @@ export function schemaReader({ resolve }: RedoclyUserContext, report: Report) {
         );
         const [only] = values;
         if (only && values.length === 1 && list.length > 1) {
-          choices.push(...alternatives(only, seen));
+          visit(only);
         } else {
-          choices.push(...values);
+          alternatives.push(...values);
+        }
+      }
+    };
+    for (const part of Array.isArray(site) ? site : [site]) {
+      visit(part);
+    }
+    return { fragments: [...found.values()], alternatives };
+  }
+
+  function properties(site: Site | Site[]) {
+    const fields = new Map<string, Site[]>();
+    for (const { node, location } of read(site).fragments) {
+      if (!isRecord(node.properties)) {
+        continue;
+      }
+      for (const [name, field] of Object.entries(node.properties)) {
+        if (isRecord(field)) {
+          const uses = fields.get(name) ?? [];
+          uses.push({ node: field, location: location.child(["properties", name]) });
+          fields.set(name, uses);
         }
       }
     }
-    return choices;
+    return fields;
   }
 
-  function variants(site: Site) {
+  function discriminator(field: Site[] | undefined): string | undefined {
+    let value: string | undefined;
+    for (const { node } of read(field ?? []).fragments) {
+      const tag = node.const;
+      if (tag !== undefined) {
+        if (!isText(tag) || (value !== undefined && tag !== value)) {
+          return undefined;
+        }
+        value = tag;
+      }
+    }
+    return value;
+  }
+
+  function variants(site: Site | Site[]) {
     const tags = new Set<string>();
-    const choices = alternatives(site).map((choice) => {
+    const choices = read(site).alternatives.map((choice) => {
       const fields = properties(choice);
-      const type = discriminator(choice, "type");
+      const type = discriminator(fields.get("type"));
       if (!type || tags.has(type)) {
         report(choice.location, "Each alternative must have a unique nonblank string type.const.");
       } else {
@@ -135,11 +121,11 @@ export function schemaReader({ resolve }: RedoclyUserContext, report: Report) {
     return { tags, choices };
   }
 
-  function items(site: Site) {
-    return fragments(site).flatMap(({ node, location }) =>
+  function items(site: Site[]) {
+    return read(site).fragments.flatMap(({ node, location }) =>
       isRecord(node.items) ? [{ node: node.items, location: location.child("items") }] : [],
     );
   }
 
-  return { fragments, properties, discriminator, alternatives, variants, items };
+  return { read, properties, discriminator, variants, items };
 }
