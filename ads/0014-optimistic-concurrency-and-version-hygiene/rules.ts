@@ -21,16 +21,20 @@ import {
   getRefIntermediateHops,
   isNonNullStringConstraint,
   isRecord,
+  isStrictlyNullConstraint,
   locationKey,
   MAX_OBJECT_VARIANTS,
   propertyAllowsEmptyString,
   propertyTypeConstraint,
   resolveRecordWithLocation,
   type SchemaFragment,
+  safeResolveRecord,
   safeResolveSchema,
   setNodeCacheEntry,
+  someSchemaBranch,
   type TrackedProperty,
   type UnknownRecord,
+  unescapeJsonPointerToken,
 } from "../../src/schema-utils.js";
 import {
   collectFlattenedObjectVariants,
@@ -74,7 +78,7 @@ export const ADS_0014_METADATA: AdsStandardMetadata = {
   rules: [
     errorRule(
       "ads-0014-no-internal-version-fields",
-      "Public schemas and parameters must not expose internal implementation, packaging, or storage version fields (`version`, `packageVersion`, `contractsVersion`, `schemaVersion`, `dbVersion`, `rowVersion`, `migrationVersion`, `entitlementsVersion`, `resourceVersion`, `profileVersion`, `organizationVersion`, `entityVersion`, `recordVersion`, `stateVersion`, `configVersion`, `lockVersion`, or their `snake_case` equivalents).",
+      "Public schemas and parameters must not expose internal implementation, packaging, or storage version fields (`version`, `packageVersion`, `contractsVersion`, `schemaVersion`, `dbVersion`, `rowVersion`, `migrationVersion`, `entitlementsVersion`, `resourceVersion`, `profileVersion`, `organizationVersion`, `entityVersion`, `recordVersion`, `stateVersion`, `configVersion`, `lockVersion`, or their `snake_case` equivalents), except for OpenTelemetry OTLP `InstrumentationScope.version`.",
     ),
     errorRule(
       "ads-0014-no-expected-version-params",
@@ -190,7 +194,13 @@ interface BaseWalkEnv {
 }
 
 interface PropertyWalkEnv extends BaseWalkEnv {
-  readonly onProperty: (propName: string, propLocation: RedoclyLocation) => void;
+  readonly onProperty: (
+    propName: string,
+    propLocation: RedoclyLocation,
+    parentSchema: UnknownRecord,
+    parentLocation: RedoclyLocation,
+    from: string | undefined,
+  ) => void;
 }
 
 interface EtagWalkEnv extends BaseWalkEnv {
@@ -934,6 +944,211 @@ function visitUnignoredRefTargets(
   );
 }
 
+const OTLP_SCOPE_PROPERTIES = new Set([
+  "name",
+  "version",
+  "attributes",
+  "droppedAttributesCount",
+  "dropped_attributes_count",
+]);
+const OTLP_ANY_VALUE_KEYS = new Set([
+  "stringValue",
+  "string_value",
+  "boolValue",
+  "bool_value",
+  "intValue",
+  "int_value",
+  "doubleValue",
+  "double_value",
+  "arrayValue",
+  "array_value",
+  "kvlistValue",
+  "kvlist_value",
+  "bytesValue",
+  "bytes_value",
+]);
+const OTLP_EXPLICIT_NAME_RE = /(?:otlp|otel|opentelemetry|telemetry|instrumentation[_-]?scope)/i;
+
+function isTypeOrNullable(
+  schema: unknown,
+  expected: "string" | "integer" | "array" | "object",
+  resolve: RedoclyUserContext["resolve"],
+  from: string | undefined,
+): boolean {
+  const { allowed } = computeTypeConstraint(schema, resolve, from);
+  return allowed.has(expected) && [...allowed].every((t) => t === expected || t === "null");
+}
+
+function resolveSingleSchema(
+  rawSchema: unknown,
+  resolve: RedoclyUserContext["resolve"],
+  initialFrom: string | undefined,
+): { readonly node: UnknownRecord; readonly from: string | undefined } | null {
+  let current: unknown = rawSchema;
+  let from = initialFrom;
+  const seen = new Set<object>();
+
+  while (isRecord(current)) {
+    if (seen.has(current)) return null;
+    seen.add(current);
+
+    if (typeof current.$ref === "string") {
+      const resolved = safeResolveRecord(resolve, current, from);
+      if (!resolved?.node) return null;
+      current = resolved.node;
+      from = resolved.location?.source?.absoluteRef ?? from;
+      continue;
+    }
+
+    const branches = Array.isArray(current.anyOf)
+      ? current.anyOf
+      : Array.isArray(current.oneOf)
+        ? current.oneOf
+        : undefined;
+    if (branches) {
+      const nonNull = branches.filter(
+        (b) => !isStrictlyNullConstraint(computeTypeConstraint(b, resolve, from)),
+      );
+      if (nonNull.length !== 1) return null;
+      current = nonNull[0];
+      continue;
+    }
+
+    if (Array.isArray(current.allOf) && current.allOf.length === 1) {
+      current = current.allOf[0];
+      continue;
+    }
+
+    return { node: current, from };
+  }
+
+  return null;
+}
+
+function classifyOtlpScopeContext(pointer: string): "none" | "generic" | "explicit" {
+  const segments = pointer
+    .replace(/^#?\/?/, "")
+    .split("/")
+    .filter((s) => s.length > 0)
+    .map(unescapeJsonPointerToken);
+
+  while (
+    segments.length >= 2 &&
+    /^\d+$/.test(segments[segments.length - 1] ?? "") &&
+    (segments[segments.length - 2] === "anyOf" || segments[segments.length - 2] === "oneOf")
+  ) {
+    segments.length -= 2;
+  }
+
+  const last = segments[segments.length - 1] ?? "";
+  const parent = segments[segments.length - 2] ?? "";
+  if (
+    (segments.length === 3 && segments[0] === "components" && parent === "schemas") ||
+    parent === "$defs" ||
+    parent === "definitions"
+  ) {
+    const isScopeName =
+      /Scope$/.test(last) ||
+      /(?:^|[_-])scope$/i.test(last) ||
+      /instrumentation[_-]?scope/i.test(last);
+    if (!isScopeName) return "none";
+    return OTLP_EXPLICIT_NAME_RE.test(last) ? "explicit" : "generic";
+  }
+
+  if (parent === "properties") {
+    if (last === "instrumentationScope" || last === "instrumentation_scope") return "explicit";
+    if (last === "scope") return "generic";
+  }
+
+  return "none";
+}
+
+function hasOtlpAnyValueShape(
+  schema: unknown,
+  resolve: RedoclyUserContext["resolve"],
+  from: string | undefined,
+): boolean {
+  return someSchemaBranch(schema, resolve, from, (node) => {
+    if (!isRecord(node.properties)) return false;
+    const keys = Object.keys(node.properties);
+    return keys.length > 0 && keys.every((k) => OTLP_ANY_VALUE_KEYS.has(k));
+  });
+}
+
+// Matches OpenTelemetry OTLP InstrumentationScope (`opentelemetry.proto.common.v1.InstrumentationScope`),
+// which defines an external wire `version` field explicitly permitted by ADS-0014.
+function isOtlpInstrumentationScope(
+  schema: UnknownRecord,
+  location: RedoclyLocation,
+  from: string | undefined,
+  resolve: RedoclyUserContext["resolve"],
+): boolean {
+  const scopeContext = classifyOtlpScopeContext(location.pointer);
+  if (scopeContext === "none" || !isRecord(schema.properties)) return false;
+  if (schema.type !== undefined && !isTypeOrNullable(schema, "object", resolve, from)) return false;
+  if (
+    (schema.additionalProperties !== undefined && schema.additionalProperties !== false) ||
+    (schema.unevaluatedProperties !== undefined && schema.unevaluatedProperties !== false) ||
+    schema.allOf !== undefined ||
+    schema.oneOf !== undefined ||
+    schema.anyOf !== undefined
+  ) {
+    return false;
+  }
+
+  const props = schema.properties;
+  if (Object.keys(props).some((k) => !OTLP_SCOPE_PROPERTIES.has(k))) return false;
+  if (!Object.hasOwn(props, "name") || !Object.hasOwn(props, "version")) return false;
+  if (
+    !isTypeOrNullable(props.name, "string", resolve, from) ||
+    !isTypeOrNullable(props.version, "string", resolve, from)
+  ) {
+    return false;
+  }
+
+  const hasCamelDropped = Object.hasOwn(props, "droppedAttributesCount");
+  const hasSnakeDropped = Object.hasOwn(props, "dropped_attributes_count");
+  if (hasCamelDropped && hasSnakeDropped) return false;
+  const hasDropped = hasCamelDropped || hasSnakeDropped;
+  const hasAttributes = Object.hasOwn(props, "attributes");
+  if (!hasDropped && !hasAttributes) return false;
+
+  if (hasDropped) {
+    const dropped = hasCamelDropped ? props.droppedAttributesCount : props.dropped_attributes_count;
+    if (!isTypeOrNullable(dropped, "integer", resolve, from)) return false;
+  }
+
+  if (!hasAttributes) return true;
+
+  if (!isTypeOrNullable(props.attributes, "array", resolve, from)) return false;
+  const arr = resolveSingleSchema(props.attributes, resolve, from);
+  if (!arr || !isRecord(arr.node.items)) return false;
+  const item = resolveSingleSchema(arr.node.items, resolve, arr.from);
+  if (
+    !item ||
+    !isRecord(item.node.properties) ||
+    (item.node.type !== undefined && !isTypeOrNullable(item.node, "object", resolve, item.from)) ||
+    (item.node.additionalProperties !== undefined && item.node.additionalProperties !== false)
+  ) {
+    return false;
+  }
+  const itemProps = item.node.properties;
+  if (
+    Object.keys(itemProps).length !== 2 ||
+    !Object.hasOwn(itemProps, "key") ||
+    !Object.hasOwn(itemProps, "value") ||
+    !isTypeOrNullable(itemProps.key, "string", resolve, item.from)
+  ) {
+    return false;
+  }
+
+  return (
+    hasDropped ||
+    scopeContext === "explicit" ||
+    hasOtlpAnyValueShape(itemProps.value, resolve, item.from)
+  );
+}
+
 function walkSchemaPropertyNames(
   schema: unknown,
   location: RedoclyLocation,
@@ -964,7 +1179,7 @@ function walkSchemaPropertyNames(
   if (isRecord(schema.properties)) {
     for (const [propName, propSchema] of Object.entries(schema.properties)) {
       const propLoc = location.child(["properties", propName]);
-      env.onProperty(propName, propLoc);
+      env.onProperty(propName, propLoc, schema, location, from);
       walkSchemaPropertyNames(propSchema, propLoc, from, context, env);
     }
   }
@@ -1026,7 +1241,13 @@ const ads0014NoInternalVersionFields: RedoclyOas3Rule = createRootRule(
           ignoreMatcher,
           visibility,
           visited,
-          onProperty: (propName, propLoc) => {
+          onProperty: (propName, propLoc, parentSchema, parentLoc, parentFrom) => {
+            if (
+              propName === "version" &&
+              isOtlpInstrumentationScope(parentSchema, parentLoc, parentFrom, ctx.resolve)
+            ) {
+              return;
+            }
             if (isForbiddenInternalVersionName(propName)) {
               reportOnce(
                 `internal-version-prop-${propName}`,

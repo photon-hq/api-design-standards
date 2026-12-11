@@ -723,6 +723,275 @@ describe("ADS-0014 Redocly lint rules", () => {
       });
       expect(findings).toEqual([]);
     });
+
+    it("exempts standard OpenTelemetry OTLP InstrumentationScope.version schemas", async () => {
+      const doc = minimalDoc({
+        components: {
+          schemas: {
+            OtlpAnyValue: {
+              anyOf: [
+                {
+                  type: "object",
+                  properties: { stringValue: { type: "string" } },
+                  additionalProperties: false,
+                },
+                {
+                  type: "object",
+                  properties: { boolValue: { type: "boolean" } },
+                  additionalProperties: false,
+                },
+              ],
+            },
+            OtlpKeyValue: {
+              type: "object",
+              properties: {
+                key: { type: "string" },
+                value: { $ref: "#/components/schemas/OtlpAnyValue" },
+              },
+              required: ["key"],
+              additionalProperties: false,
+            },
+            OtlpInstrumentationScope: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                version: { type: "string" },
+                attributes: { type: "array", items: { $ref: "#/components/schemas/OtlpKeyValue" } },
+                droppedAttributesCount: { type: "integer", minimum: 0 },
+              },
+              required: ["attributes"],
+              additionalProperties: false,
+            },
+            ListOtelLogsItemScope: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                version: { type: ["string", "null"] },
+                attributes: { type: "array", items: { $ref: "#/components/schemas/OtlpKeyValue" } },
+              },
+              required: ["name"],
+              additionalProperties: false,
+            },
+          },
+        },
+        paths: {
+          "/v1/traces": {
+            post: {
+              operationId: "ingestTraces",
+              requestBody: {
+                required: true,
+                content: {
+                  "application/json": {
+                    schema: {
+                      type: "object",
+                      properties: {
+                        scope: { $ref: "#/components/schemas/OtlpInstrumentationScope" },
+                        logScope: { $ref: "#/components/schemas/ListOtelLogsItemScope" },
+                        inlineScope: {
+                          type: "object",
+                          properties: {
+                            scope: {
+                              anyOf: [
+                                { type: "null" },
+                                {
+                                  type: "object",
+                                  properties: {
+                                    name: { type: "string" },
+                                    version: { type: "string" },
+                                    dropped_attributes_count: { type: "integer" },
+                                  },
+                                },
+                              ],
+                            },
+                            instrumentationScope: {
+                              type: "object",
+                              properties: {
+                                name: { type: "string" },
+                                version: { type: "string" },
+                                attributes: {
+                                  type: "array",
+                                  items: { $ref: "#/components/schemas/OtlpKeyValue" },
+                                },
+                              },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+              responses: {
+                "200": jsonResponse("Accepted.", {
+                  type: "object",
+                  properties: { ok: { type: "boolean" } },
+                }),
+              },
+            },
+          },
+        },
+      });
+
+      const findings = await harness.lintDoc(doc, {
+        configPath: isolatedConfigPath,
+        rulesFilter: [RULE],
+      });
+      expect(findings).toEqual([]);
+    });
+
+    it("still flags non-OTLP, extra-field, open, mistyped, or nested version fields", async () => {
+      const otlpKeyValue = {
+        type: "object",
+        properties: {
+          key: { type: "string" },
+          value: { type: "object", properties: { stringValue: { type: "string" } } },
+        },
+      };
+      const doc = minimalDoc({
+        components: {
+          schemas: {
+            MinimalScope: {
+              type: "object",
+              properties: { name: { type: "string" }, version: { type: "string" } },
+            },
+            AccessScope: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                version: { type: "string" },
+                attributes: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: { key: { type: "string" }, value: { type: "string" } },
+                  },
+                },
+              },
+            },
+            ServiceMetadata: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                version: { type: "string" },
+                droppedAttributesCount: { type: "integer" },
+              },
+            },
+            ExtraFieldOtlpScope: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                version: { type: "string" },
+                droppedAttributesCount: { type: "integer" },
+                tenantId: { type: "string" },
+              },
+            },
+            IntVersionOtlpScope: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                version: { type: "integer" },
+                droppedAttributesCount: { type: "integer" },
+              },
+            },
+            OpenOtlpScope: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                version: { type: "string" },
+                droppedAttributesCount: { type: "integer" },
+              },
+              additionalProperties: true,
+            },
+            AllOfExtendedOtlpScope: {
+              allOf: [
+                {
+                  type: "object",
+                  properties: {
+                    name: { type: "string" },
+                    version: { type: "string" },
+                    droppedAttributesCount: { type: "integer" },
+                  },
+                },
+                {
+                  type: "object",
+                  properties: { tenantId: { type: "string" } },
+                },
+              ],
+            },
+            NestedVersionOtlpScope: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                version: { type: "string" },
+                droppedAttributesCount: { type: "integer" },
+                attributes: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: {
+                      key: { type: "string" },
+                      value: {
+                        type: "object",
+                        properties: { version: { type: "integer" } },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            ValidOtlpScope: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                version: { type: "string" },
+                attributes: { type: "array", items: otlpKeyValue },
+              },
+            },
+          },
+        },
+        paths: {
+          "/v1/check": {
+            get: {
+              operationId: "checkScopes",
+              responses: {
+                "200": jsonResponse("Scopes.", {
+                  type: "object",
+                  properties: {
+                    minimal: { $ref: "#/components/schemas/MinimalScope" },
+                    access: { $ref: "#/components/schemas/AccessScope" },
+                    metadata: { $ref: "#/components/schemas/ServiceMetadata" },
+                    extra: { $ref: "#/components/schemas/ExtraFieldOtlpScope" },
+                    intVersion: { $ref: "#/components/schemas/IntVersionOtlpScope" },
+                    open: { $ref: "#/components/schemas/OpenOtlpScope" },
+                    allOfExtended: { $ref: "#/components/schemas/AllOfExtendedOtlpScope" },
+                    nested: { $ref: "#/components/schemas/NestedVersionOtlpScope" },
+                    valid: { $ref: "#/components/schemas/ValidOtlpScope" },
+                  },
+                }),
+              },
+            },
+          },
+        },
+      });
+
+      const findings = await harness.lintDoc(doc, {
+        configPath: isolatedConfigPath,
+        rulesFilter: [RULE],
+      });
+      const pointers = findings.map((f) => f.pointer).sort();
+      expect(pointers).toEqual(
+        [
+          "#/components/schemas/MinimalScope/properties/version",
+          "#/components/schemas/AccessScope/properties/version",
+          "#/components/schemas/ServiceMetadata/properties/version",
+          "#/components/schemas/ExtraFieldOtlpScope/properties/version",
+          "#/components/schemas/IntVersionOtlpScope/properties/version",
+          "#/components/schemas/OpenOtlpScope/properties/version",
+          "#/components/schemas/AllOfExtendedOtlpScope/allOf/0/properties/version",
+          "#/components/schemas/NestedVersionOtlpScope/properties/attributes/items/properties/value/properties/version",
+        ].sort(),
+      );
+    });
   });
 
   describe("photon-ads/ads-0014-no-expected-version-params", () => {
