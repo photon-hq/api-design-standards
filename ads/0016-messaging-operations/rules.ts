@@ -18,11 +18,11 @@ export const ADS_0016_METADATA: AdsStandardMetadata = {
   rules: [
     errorRule(
       "ads-0016-messaging-operation-value",
-      "`x-photon-messaging-operation` must be one of the values ADS-0016 defines, on a content schema whose `type` property has a string `const`; `from_parts` needs an array property `parts`.",
+      "`x-photon-messaging-operation` must be one of the values ADS-0016 defines, at the top of a component content schema whose own `type` property has a string `const`; `from_parts` needs its own `parts` property of type `array`.",
     ),
     errorRule(
       "ads-0016-messaging-operation-complete",
-      "When one member of a `oneOf` or `anyOf` schema declares `x-photon-messaging-operation`, every member that is a content schema must declare it.",
+      "When one member of a `oneOf` or `anyOf` is a `$ref` to a content schema that declares `x-photon-messaging-operation`, every member must be such a `$ref`.",
     ),
   ],
 };
@@ -46,7 +46,35 @@ const MESSAGING_OPERATION_SET: ReadonlySet<string> = new Set(MESSAGING_OPERATION
 const UNION_KEYWORDS = ["oneOf", "anyOf"] as const;
 const COMPONENT_SCHEMA_REF_PREFIX = "#/components/schemas/";
 
+/** JSON Schema keywords that hold one subschema, a list of them, or a map of them. */
+const SUBSCHEMA_KEYWORDS: ReadonlySet<string> = new Set([
+  "items",
+  "additionalProperties",
+  "unevaluatedItems",
+  "unevaluatedProperties",
+  "not",
+  "if",
+  "then",
+  "else",
+  "contains",
+  "propertyNames",
+  "contentSchema",
+]);
+const SUBSCHEMA_LIST_KEYWORDS: ReadonlySet<string> = new Set([
+  "allOf",
+  "anyOf",
+  "oneOf",
+  "prefixItems",
+]);
+const SUBSCHEMA_MAP_KEYWORDS: ReadonlySet<string> = new Set([
+  "properties",
+  "patternProperties",
+  "dependentSchemas",
+  "$defs",
+]);
+
 type ComponentSchemas = Readonly<Record<string, unknown>>;
+type SchemaPath = readonly (string | number)[];
 
 function componentName(value: unknown): string | undefined {
   if (!isRecord(value) || typeof value.$ref !== "string") {
@@ -58,49 +86,22 @@ function componentName(value: unknown): string | undefined {
 }
 
 /**
- * The schema and each component schema its `$ref` chain reaches, outermost first.
- * OpenAPI 3.1 applies a referenced schema and the keywords beside the `$ref`
- * together, so every layer constrains the value. A cycle ends the chain.
+ * Whether a union member declares the extension where readers look for it: the
+ * member is a `$ref` to a component schema that has the extension at its top.
+ * Readers follow that one reference and no further (rule 1).
  */
-function schemaLayers(value: unknown, schemas: ComponentSchemas): UnknownRecord[] {
-  const layers: UnknownRecord[] = [];
-  const seen = new Set<string>();
-  let current = value;
-  while (isRecord(current)) {
-    layers.push(current);
-    const name = componentName(current);
-    if (name === undefined || seen.has(name)) {
-      break;
-    }
-    seen.add(name);
-    current = schemas[name];
-  }
-  return layers;
+function declaresOperation(member: unknown, schemas: ComponentSchemas): boolean {
+  const name = componentName(member);
+  const schema = name === undefined ? undefined : schemas[name];
+  return isRecord(schema) && MESSAGING_OPERATION_EXTENSION in schema;
 }
 
-/** The layers of every schema that the layers of `value` give for property `key`. */
-function propertyLayers(value: unknown, key: string, schemas: ComponentSchemas): UnknownRecord[] {
-  return schemaLayers(value, schemas).flatMap((layer) =>
-    isRecord(layer.properties) ? schemaLayers(layer.properties[key], schemas) : [],
-  );
-}
-
-function isUnion(value: unknown, schemas: ComponentSchemas): boolean {
-  return schemaLayers(value, schemas).some((layer) =>
-    UNION_KEYWORDS.some((keyword) => Array.isArray(layer[keyword])),
-  );
-}
-
-/** A content schema: an object whose `type` property has a string `const`, the content type. */
-function isContentSchema(value: unknown, schemas: ComponentSchemas): boolean {
-  return propertyLayers(value, "type", schemas).some((layer) => typeof layer.const === "string");
-}
-
-/** The problem with a schema's `x-photon-messaging-operation`, or `undefined` when there is none. */
-export function messagingOperationProblem(
-  schema: UnknownRecord,
-  schemas: ComponentSchemas = {},
-): string | undefined {
+/**
+ * The problem with `x-photon-messaging-operation` at the top of a component
+ * schema, or `undefined` when there is none. Readers read the content type and
+ * `parts` from the schema's own `properties`, so neither is looked up elsewhere.
+ */
+export function messagingOperationProblem(schema: UnknownRecord): string | undefined {
   if (!(MESSAGING_OPERATION_EXTENSION in schema)) {
     return undefined;
   }
@@ -108,17 +109,17 @@ export function messagingOperationProblem(
   if (typeof value !== "string" || !MESSAGING_OPERATION_SET.has(value)) {
     return `"${MESSAGING_OPERATION_EXTENSION}" is ${JSON.stringify(value)}, which ADS-0016 does not define. Use one of ${MESSAGING_OPERATIONS.join(", ")} (ADS-0016).`;
   }
-  if (isUnion(schema, schemas)) {
+  if (UNION_KEYWORDS.some((keyword) => Array.isArray(schema[keyword]))) {
     return `"${MESSAGING_OPERATION_EXTENSION}" belongs on each content schema, not on a "oneOf" or "anyOf" schema that lists them (ADS-0016).`;
   }
-  if (!isContentSchema(schema, schemas)) {
-    return `"${MESSAGING_OPERATION_EXTENSION}" is on a schema whose "type" property has no string "const", so it names no content type (ADS-0016).`;
+  const properties = isRecord(schema.properties) ? schema.properties : {};
+  const type = properties.type;
+  if (!isRecord(type) || typeof type.const !== "string") {
+    return `"${MESSAGING_OPERATION_EXTENSION}" is on a schema whose own "type" property has no string "const". Readers read the content type from "properties.type.const" in this schema, not through "$ref" or "allOf" (ADS-0016).`;
   }
-  const partsIsArray = propertyLayers(schema, "parts", schemas).some(
-    (layer) => layer.type === "array",
-  );
-  if (value === "from_parts" && !partsIsArray) {
-    return `"${MESSAGING_OPERATION_EXTENSION}" is "from_parts", but the schema has no array property "parts" to take the operation from (ADS-0016).`;
+  const parts = properties.parts;
+  if (value === "from_parts" && !(isRecord(parts) && parts.type === "array")) {
+    return `"${MESSAGING_OPERATION_EXTENSION}" is "from_parts", but the schema has no "parts" property of type "array" in its own "properties" to take the operation from (ADS-0016).`;
   }
   return undefined;
 }
@@ -128,75 +129,66 @@ function componentSchemas(root: UnknownRecord): ComponentSchemas {
   return isRecord(components) && isRecord(components.schemas) ? components.schemas : {};
 }
 
-/**
- * Whether a union member declares the extension. Only content schemas must
- * (rule 1); any other member, such as `{ type: "null" }` or a nested union whose
- * own members are checked where it is listed, is skipped.
- */
-function declaresOperation(member: unknown, schemas: ComponentSchemas): boolean | undefined {
-  if (schemaLayers(member, schemas).some((layer) => MESSAGING_OPERATION_EXTENSION in layer)) {
-    return true;
-  }
-  if (isUnion(member, schemas)) {
-    return undefined;
-  }
-  return isContentSchema(member, schemas) ? false : undefined;
-}
-
 function memberLabel(member: unknown, index: number): string {
   const name = componentName(member);
   return name === undefined ? `member ${index}` : `"${name}"`;
 }
 
-type SchemaPath = readonly (string | number)[];
-
-/** `"Name"` for a component schema, `"Name" at anyOf/0` for a union member written in place. */
+/** `"Name"` for a component schema, `"Name" at anyOf/0` for a schema inside it. */
 function schemaLabel(path: SchemaPath): string {
   const nested = path.slice(3);
   return `"${path[2]}"${nested.length === 0 ? "" : ` at ${nested.join("/")}`}`;
 }
 
-/** A union member written in place: anything but a bare `$ref` to a component schema. */
-function isInlineMember(member: unknown): member is UnknownRecord {
-  return (
-    isRecord(member) && (componentName(member) === undefined || Object.keys(member).length > 1)
-  );
-}
-
-function* withInlineMembers(
-  schema: UnknownRecord,
+/** A schema and every subschema in it, reached through JSON Schema keywords only, with pointer paths. */
+function* withSubschemas(
+  schema: unknown,
   path: SchemaPath,
 ): Generator<readonly [UnknownRecord, SchemaPath]> {
+  if (!isRecord(schema)) {
+    return;
+  }
   yield [schema, path];
-  for (const keyword of UNION_KEYWORDS) {
-    const members = schema[keyword];
-    if (!Array.isArray(members)) {
-      continue;
-    }
-    for (const [index, member] of members.entries()) {
-      if (isInlineMember(member)) {
-        yield* withInlineMembers(member, [...path, keyword, index]);
+  for (const [keyword, value] of Object.entries(schema)) {
+    if (SUBSCHEMA_KEYWORDS.has(keyword)) {
+      yield* withSubschemas(value, [...path, keyword]);
+    } else if (SUBSCHEMA_LIST_KEYWORDS.has(keyword) && Array.isArray(value)) {
+      for (const [index, member] of value.entries()) {
+        yield* withSubschemas(member, [...path, keyword, index]);
+      }
+    } else if (SUBSCHEMA_MAP_KEYWORDS.has(keyword) && isRecord(value)) {
+      for (const [name, member] of Object.entries(value)) {
+        yield* withSubschemas(member, [...path, keyword, name]);
       }
     }
   }
 }
 
-/** Each component schema, and each union member written in place at any depth, with its pointer path. */
+/** Each component schema and every subschema in it, with its pointer path. */
 function* schemasToCheck(
   schemas: ComponentSchemas,
 ): Generator<readonly [UnknownRecord, SchemaPath]> {
   for (const [name, schema] of Object.entries(schemas)) {
-    if (isRecord(schema)) {
-      yield* withInlineMembers(schema, ["components", "schemas", name]);
-    }
+    yield* withSubschemas(schema, ["components", "schemas", name]);
   }
+}
+
+/** The problem with the extension on a schema at `path`, at the top of a component or inside one. */
+function placementProblem(schema: UnknownRecord, path: SchemaPath): string | undefined {
+  if (!(MESSAGING_OPERATION_EXTENSION in schema)) {
+    return undefined;
+  }
+  if (path.length > 3) {
+    return `"${MESSAGING_OPERATION_EXTENSION}" is written inside ${schemaLabel(path)}, where readers do not look. Declare it at the top of the component content schema that the union references (ADS-0016).`;
+  }
+  return messagingOperationProblem(schema);
 }
 
 const ads0016MessagingOperationValue: RedoclyOas3Rule = createRootRule(
   ({ root, ctx, ignoreMatcher, reportOnce }) => {
     const schemas = componentSchemas(root);
     for (const [schema, path] of schemasToCheck(schemas)) {
-      const message = messagingOperationProblem(schema, schemas);
+      const message = placementProblem(schema, path);
       if (message === undefined) {
         continue;
       }
@@ -219,7 +211,7 @@ const ads0016MessagingOperationComplete: RedoclyOas3Rule = createRootRule(
           continue;
         }
         const declared = members.map((member) => declaresOperation(member, schemas));
-        if (!declared.includes(true) || !declared.includes(false)) {
+        if (declared.every((value) => value) || !declared.includes(true)) {
           continue;
         }
         const location = ctx.location.child([...path, keyword]);
@@ -227,12 +219,12 @@ const ads0016MessagingOperationComplete: RedoclyOas3Rule = createRootRule(
           continue;
         }
         const labels = members.flatMap((member, index) =>
-          declared[index] === false ? [memberLabel(member, index)] : [],
+          declared[index] ? [] : [memberLabel(member, index)],
         );
         reportOnce(
           `complete:${keyword}`,
           location,
-          `${schemaLabel(path)} lists content schemas in "${keyword}", but ${labels.join(", ")} declare${labels.length === 1 ? "s" : ""} no "${MESSAGING_OPERATION_EXTENSION}". Every content type a client can send needs one, so readers never meet content they cannot name (ADS-0016).`,
+          `${schemaLabel(path)} lists content schemas in "${keyword}", but ${labels.join(", ")} ${labels.length === 1 ? "is" : "are"} not a "$ref" to a content schema that declares "${MESSAGING_OPERATION_EXTENSION}". Readers follow each member's "$ref" and read the extension there, so every member needs one (ADS-0016).`,
         );
       }
     }

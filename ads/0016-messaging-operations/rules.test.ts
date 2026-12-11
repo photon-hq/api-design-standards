@@ -159,35 +159,41 @@ describe("ADS-0016 unit helpers", () => {
     expect(messagingOperationProblem(content("text"))).toBeUndefined();
   });
 
-  it("rejects an undefined value, a union, a schema without a content type, and from_parts without parts", () => {
+  it("rejects an undefined value, a union, a type read elsewhere, and from_parts without its own array parts", () => {
     expect(messagingOperationProblem(content("poll.vote", "poll_vote"))).toMatch(/does not define/);
     expect(messagingOperationProblem(content("text", 1))).toMatch(/does not define/);
     expect(
       messagingOperationProblem({ [MESSAGING_OPERATION_EXTENSION]: "send", anyOf: [ref("A")] }),
     ).toMatch(/not on a "oneOf" or "anyOf"/);
+    for (const type of [
+      { type: "string" },
+      ref("TextType"),
+      { allOf: [{ type: "string" }, { const: "text" }] },
+    ]) {
+      expect(
+        messagingOperationProblem({
+          type: "object",
+          [MESSAGING_OPERATION_EXTENSION]: "send",
+          properties: { type },
+        }),
+      ).toMatch(/own "type" property has no string "const"/);
+    }
     expect(
       messagingOperationProblem({
-        type: "object",
+        ...ref("SendTextContent"),
         [MESSAGING_OPERATION_EXTENSION]: "send",
-        properties: { type: { type: "string" } },
       }),
-    ).toMatch(/no string "const"/);
-    expect(messagingOperationProblem(content("group", "from_parts"))).toMatch(/no array property/);
-    expect(
-      messagingOperationProblem(content("group", "from_parts", { parts: { type: "string" } })),
-    ).toMatch(/no array property/);
-  });
-});
-
-describe("ADS-0016 reference chains", () => {
-  it("stops at a $ref cycle instead of looping", () => {
-    const schemas = { A: ref("B"), B: ref("A") };
-    expect(
-      messagingOperationProblem(
-        { [MESSAGING_OPERATION_EXTENSION]: "send", properties: { type: ref("A") } },
-        schemas,
-      ),
-    ).toContain('has no string "const"');
+    ).toMatch(/own "type" property/);
+    for (const extra of [
+      {},
+      { parts: { type: "string" } },
+      { parts: ref("ContentParts") },
+      { parts: { type: ["array"] } },
+    ]) {
+      expect(messagingOperationProblem(content("group", "from_parts", extra))).toMatch(
+        /no "parts" property of type "array"/,
+      );
+    }
   });
 });
 
@@ -199,109 +205,101 @@ describe("ADS-0016 lint", () => {
   it("ignores unions whose members declare no messaging operation", async () => {
     expect(
       await lintAds0016({
-        Pet: { anyOf: [ref("Cat"), ref("Dog")] },
+        Pet: { anyOf: [ref("Cat"), ref("Dog"), { type: "null" }] },
         Cat: content("cat"),
         Dog: content("dog"),
       }),
     ).toEqual([]);
   });
 
+  it("accepts content that can be absent by wrapping the union", async () => {
+    const schemas = goodSchemas();
+    schemas.MaybeContent = { anyOf: [ref("SendContent"), { type: "null" }] };
+    expect(await lintAds0016(schemas)).toEqual([]);
+  });
+
   it("reports each problem of the Bad example", async () => {
     const problems = await lintAds0016({
       SendContent: {
         [MESSAGING_OPERATION_EXTENSION]: "send",
-        anyOf: [ref("SendTextContent"), ref("SendPollVoteContent"), ref("SendTypingContent")],
+        anyOf: [
+          ref("SendTextContent"),
+          ref("SendPollVoteContent"),
+          ref("SendTypingContent"),
+          ref("SendStickerContent"),
+        ],
       },
       SendTextContent: content("text", "from_parts"),
       SendPollVoteContent: content("poll.vote", "poll_vote"),
       SendTypingContent: content("typing"),
+      SendStickerContent: {
+        [MESSAGING_OPERATION_EXTENSION]: "send",
+        allOf: [ref("StickerContentBase")],
+      },
+      StickerContentBase: content("sticker"),
     });
     expect(problems.map(({ rule, pointer }) => ({ rule, pointer }))).toEqual([
       { rule: COMPLETE_RULE, pointer: pointer("components", "schemas", "SendContent", "anyOf") },
-      {
-        rule: VALUE_RULE,
-        pointer: pointer("components", "schemas", "SendContent", MESSAGING_OPERATION_EXTENSION),
-      },
-      {
-        rule: VALUE_RULE,
-        pointer: pointer(
-          "components",
-          "schemas",
-          "SendPollVoteContent",
-          MESSAGING_OPERATION_EXTENSION,
-        ),
-      },
-      {
-        rule: VALUE_RULE,
-        pointer: pointer("components", "schemas", "SendTextContent", MESSAGING_OPERATION_EXTENSION),
-      },
+      ...["SendContent", "SendPollVoteContent", "SendStickerContent", "SendTextContent"].map(
+        (name) => ({
+          rule: VALUE_RULE,
+          pointer: pointer("components", "schemas", name, MESSAGING_OPERATION_EXTENSION),
+        }),
+      ),
     ]);
-    expect(problems[0]?.message).toContain('"SendTypingContent" declares no');
+    expect(problems[0]?.message).toContain('but "SendTypingContent" is not a "$ref"');
   });
 
-  it("names every member that declares no messaging operation", async () => {
+  it("names every member that is not a $ref to a content schema that declares the extension", async () => {
     const schemas = goodSchemas();
     schemas.SendContent = {
-      oneOf: [ref("SendTextContent"), ref("SendVoiceContent"), content("app")],
+      oneOf: [
+        ref("SendTextContent"),
+        ref("SendVoiceContent"),
+        content("app", "send"),
+        { type: "null" },
+        { anyOf: [ref("SendTextContent")] },
+        ref("TextAlias"),
+      ],
     };
     schemas.SendVoiceContent = content("voice");
+    schemas.TextAlias = ref("SendTextContent");
     const problems = await lintAds0016(schemas);
-    expect(problems).toHaveLength(1);
-    expect(problems[0]?.rule).toBe(COMPLETE_RULE);
-    expect(problems[0]?.pointer).toBe(pointer("components", "schemas", "SendContent", "oneOf"));
-    expect(problems[0]?.message).toContain('"SendVoiceContent", member 2 declare no');
-  });
-
-  it("checks inline content schemas listed in a component union", async () => {
-    const problems = await lintAds0016({
-      ...goodSchemas(),
-      InlineContent: {
-        anyOf: [
-          ref("SendTextContent"),
-          content("poll.vote", "poll_vote"),
-          content("bundle", "from_parts"),
-        ],
-      },
-    });
     expect(problems.map(({ rule, pointer }) => ({ rule, pointer }))).toEqual([
+      { rule: COMPLETE_RULE, pointer: pointer("components", "schemas", "SendContent", "oneOf") },
       {
         rule: VALUE_RULE,
         pointer: pointer(
           "components",
           "schemas",
-          "InlineContent",
-          "anyOf",
-          "1",
-          MESSAGING_OPERATION_EXTENSION,
-        ),
-      },
-      {
-        rule: VALUE_RULE,
-        pointer: pointer(
-          "components",
-          "schemas",
-          "InlineContent",
-          "anyOf",
+          "SendContent",
+          "oneOf",
           "2",
           MESSAGING_OPERATION_EXTENSION,
         ),
       },
     ]);
+    expect(problems[0]?.message).toContain(
+      '"SendVoiceContent", member 2, member 3, member 4, "TextAlias" are not a "$ref"',
+    );
   });
 
-  it("follows $ref to the parts array and the type property", async () => {
+  it("reports the extension anywhere but the top of a component schema", async () => {
     const schemas = goodSchemas();
-    schemas.SendGroupContent = {
-      type: "object",
-      [MESSAGING_OPERATION_EXTENSION]: "from_parts",
-      required: ["type", "parts"],
-      properties: { type: ref("GroupType"), parts: ref("ContentParts") },
+    schemas.SendContentPart = {
+      anyOf: [
+        ref("SendTextContent"),
+        { ...ref("SendReactionContent"), [MESSAGING_OPERATION_EXTENSION]: "react" },
+      ],
     };
-    schemas.GroupType = { type: "string", const: "group" };
-    schemas.ContentParts = { type: "array", minItems: 1, items: ref("SendContentPart") };
-    expect(await lintAds0016(schemas)).toEqual([]);
-
-    schemas.ContentParts = { type: "string" };
+    schemas.Envelope = {
+      type: "object",
+      properties: {
+        example: content("text", "send"),
+        items: { type: "array", items: content("text", "send") },
+      },
+      example: { [MESSAGING_OPERATION_EXTENSION]: "send" },
+    };
     const problems = await lintAds0016(schemas);
     expect(problems.map(({ rule, pointer }) => ({ rule, pointer }))).toEqual([
       {
@@ -309,87 +307,37 @@ describe("ADS-0016 lint", () => {
         pointer: pointer(
           "components",
           "schemas",
-          "SendGroupContent",
+          "Envelope",
+          "properties",
+          "example",
           MESSAGING_OPERATION_EXTENSION,
         ),
-      },
-    ]);
-  });
-
-  it("applies keywords written beside a $ref", async () => {
-    const schemas = goodSchemas();
-    schemas.StringType = { type: "string" };
-    schemas.SendTextContent = {
-      ...content("text", "send"),
-      properties: { type: { ...ref("StringType"), const: "text" } },
-    };
-    expect(await lintAds0016(schemas)).toEqual([]);
-  });
-
-  it("checks unions and values written in place at any depth", async () => {
-    const problems = await lintAds0016({
-      ...goodSchemas(),
-      PlainContent: content("plain"),
-      Container: {
-        anyOf: [
-          { oneOf: [ref("SendTextContent"), ref("PlainContent")] },
-          { ...ref("SendReactionContent"), [MESSAGING_OPERATION_EXTENSION]: "poll_vote" },
-        ],
-      },
-    });
-    expect(problems.map(({ rule, pointer }) => ({ rule, pointer }))).toEqual([
-      {
-        rule: COMPLETE_RULE,
-        pointer: pointer("components", "schemas", "Container", "anyOf", "0", "oneOf"),
       },
       {
         rule: VALUE_RULE,
         pointer: pointer(
           "components",
           "schemas",
-          "Container",
+          "Envelope",
+          "properties",
+          "items",
+          "items",
+          MESSAGING_OPERATION_EXTENSION,
+        ),
+      },
+      {
+        rule: VALUE_RULE,
+        pointer: pointer(
+          "components",
+          "schemas",
+          "SendContentPart",
           "anyOf",
           "1",
           MESSAGING_OPERATION_EXTENSION,
         ),
       },
     ]);
-    expect(problems[0]?.message).toContain(
-      '"Container" at anyOf/0 lists content schemas in "oneOf", but "PlainContent" declares no',
-    );
-  });
-
-  it("counts only content schemas in a union", async () => {
-    const schemas = goodSchemas();
-    schemas.NullableText = { anyOf: [ref("SendTextContent"), { type: "null" }] };
-    schemas.TextUnion = {
-      properties: { type: { type: "string", const: "text" } },
-      oneOf: [ref("SendTextContent"), ref("SendTextContent")],
-    };
-    schemas.Container = { anyOf: [ref("SendReactionContent"), ref("TextUnion")] };
-    expect(await lintAds0016(schemas)).toEqual([]);
-  });
-
-  it("reads a schema and the schemas its $ref chain reaches together", async () => {
-    const schemas = goodSchemas();
-    schemas.TextBase = {
-      type: "object",
-      required: ["type"],
-      properties: { type: { type: "string", const: "text" } },
-    };
-    schemas.SendTextContent = {
-      $ref: "#/components/schemas/TextBase",
-      [MESSAGING_OPERATION_EXTENSION]: "send",
-      properties: { text: { type: "string" } },
-    };
-    schemas.Type0 = { type: "string", const: "reaction" };
-    for (let index = 1; index <= 16; index += 1) {
-      schemas[`Type${index}`] = ref(`Type${index - 1}`);
-    }
-    schemas.SendReactionContent = content("reaction", "react");
-    (schemas.SendReactionContent as { properties: Record<string, unknown> }).properties.type =
-      ref("Type16");
-    expect(await lintAds0016(schemas)).toEqual([]);
+    expect(problems[0]?.message).toContain('inside "Envelope" at properties/example');
   });
 
   it("honours ignore entries by schema", async () => {
