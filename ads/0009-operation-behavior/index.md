@@ -3,12 +3,12 @@ title: "ADS-0009: Operation Behavior Marks"
 sidebarTitle: "ADS-0009 · Operation Behavior"
 description: "Every operation declares x-photon-behavior with readOnly, destructive, idempotent and openWorld, which map one to one to MCP tool annotations, so clients know how careful to be."
 ads: "0009"
-updated: "2026-12-08"
+updated: "2026-12-11"
 ---
 
 # ADS-0009: Operation Behavior Marks
 
-- **Updated**: 2026-12-08
+- **Updated**: 2026-12-11
 
 Clients read the behavior marks of an operation to decide how careful to be. A CLI decides whether to ask a person to confirm before it runs the operation. A client decides whether to retry it automatically. The MCP server decides which tool annotations to publish. A mark that calls an operation safer than it is removes a confirmation, so every operation declares its marks, and every value is checked. This standard defines the `x-photon-behavior` OpenAPI extension, what each mark means, and how the marks are checked. It is part of Photon API Design Standards and uses the keywords **MUST**, **MUST NOT**, **SHOULD**, and **MAY** as described in RFC 2119.
 
@@ -22,7 +22,7 @@ Clients read the behavior marks of an operation to decide how careful to be. A C
 - [The Idempotency-Key HTTP Header Field (draft-ietf-httpapi-idempotency-key-header-09)](https://datatracker.ietf.org/doc/html/draft-ietf-httpapi-idempotency-key-header-09) uses the header "to make non-idempotent HTTP methods such as `POST` or `PATCH` fault-tolerant". The key makes a retry safe, and the method stays non-idempotent.
 - [Smithy: Behavior traits](https://smithy.io/2.0/spec/behavior-traits.html) keeps the `idempotent` trait, which follows RFC 9110, apart from the `idempotencyToken` trait, which marks the input member that a service uses to discard replayed requests.
 - [ADS-0003: Idempotency-Key](./ads-0003) defines the `Idempotency-Key` header that lets a client retry a `POST` or `PATCH` without repeating its effect. It also says that an operation that needs keyed deduplication to be safe to retry is not idempotent.
-- [ADS-0005: Standard Resource Methods and Lifecycle](./ads-0005) requires `GET` and `HEAD` operations to be safe and free of side effects.
+- [ADS-0005: Standard Resource Methods and Lifecycle](./ads-0005) defines safe reads and a narrow exception for protocol-mandated inbound browser callbacks.
 - [Zalando RESTful API Guidelines, rule 108: MUST prepare clients to accept compatible API extensions](https://opensource.zalando.com/restful-api-guidelines/#108) asks clients to "be tolerant with unknown fields in the payload", that is, to ignore new fields.
 - [Google AIP-180: Backwards compatibility](https://google.aip.dev/180) lets an API add new fields within the same major version, as long as code written against the previous surface "must continue to be treated the same way as before".
 
@@ -89,7 +89,7 @@ x-photon-behavior:
 
 ### 4. Marks agree with the HTTP method
 
-- A `GET` or `HEAD` operation **MUST** set `readOnly: true` and `idempotent: true`. RFC 9110 defines these methods as safe and idempotent, and ADS-0005 requires them to be free of side effects.
+- A `GET` or `HEAD` operation **MUST** set `readOnly: true` and `idempotent: true`. The sole exception is an inbound `GET` browser callback that meets every [ADS-0005 callback invariant](./ads-0005#protocol-mandated-browser-callbacks-get-callback). When it completes a bound handoff it **MUST** declare `readOnly: false` and retain `idempotent: true`. Lint recognizes a callback path with a state or attempt query token (including Vercel’s `external-id`), a bodyless 302 as its only success/redirect, and required Location and Cache-Control: no-store headers. Review the implementation for token expiry, initiator binding and convergent replay.
 - An operation with `readOnly: true` **MUST NOT** set `destructive: true`.
 - A `POST` or `PATCH` operation that declares the `Idempotency-Key` header (ADS-0003) **MUST** set `idempotent: false`. If sending it again without a key has no further effect, it sets `idempotent: true` and does not declare the header, as ADS-0003 says for a merge `PATCH`.
 - A `POST` or `PATCH` operation without `Idempotency-Key` **MAY** set `idempotent: true` when sending it again has no further effect, such as a merge `PATCH`, a `POST .../cancel`, or a read-only `POST` such as a search or a preview.
@@ -305,7 +305,7 @@ The rules skip an operation marked `"x-photon-documented": false`. In the unifie
 | --- | --- | --- |
 | `photon-ads/ads-0009-behavior-declared` | `error` | Rejects an operation without `x-photon-behavior`, a value that is not an object, a missing mark, a mark that is not a boolean, and any key other than `readOnly`, `destructive`, `idempotent`, and `openWorld`. |
 | `photon-ads/ads-0009-mcp-extension` | `error` | Rejects an `x-photon-mcp` that is not an object, has no boolean `enabled`, carries a behavior mark (`readOnly` or `readOnlyHint`, and so on), or has any other key. |
-| `photon-ads/ads-0009-behavior-method` | `error` | Rejects a `GET` or `HEAD` with `readOnly: false` or `idempotent: false`, `readOnly: true` together with `destructive: true`, and a `POST` or `PATCH` that declares `Idempotency-Key` and sets `idempotent: true`. |
+| `photon-ads/ads-0009-behavior-method` | `error` | Rejects a `GET` or `HEAD` with `readOnly: false` outside the ADS-0005 callback exception, any `GET` or `HEAD` with `idempotent: false`, `readOnly: true` together with `destructive: true`, and a `POST` or `PATCH` that declares `Idempotency-Key` and sets `idempotent: true`. |
 | `photon-ads/ads-0009-behavior-review` | `warn` | Warns on a `PUT`, `PATCH`, or `DELETE` with `destructive: false` (a `PUT` or `PATCH` only when it sets `readOnly: false`), and on a `PUT` or `DELETE` with `idempotent: false`. |
 
 To record why a `DELETE` is not destructive, add an `ignore` entry with a reason:
@@ -323,6 +323,8 @@ rules:
 `photon-ads/ads-0009-mcp-extension` checks the contract side of rule 5, so it rejects every key that this standard does not define. Rules 2, 3, and 6, and the requirement on readers in rule 5, describe what an OpenAPI document cannot show, so lint does not check them.
 
 ## Changelog
+
+- **2026-12-11**: Align behavior marks for inbound browser callbacks with ADS-0005.
 
 - **2026-12-08**: Approved and published as `ADS-0009`.
 - **2026-12-08**: In the Good example, `createWebhook` declares `Idempotency-Key`, as ADS-0003 recommends for create operations, and `createWebhook` and `sendMessage` declare the idempotency problem responses that ADS-0003 requires with the key.

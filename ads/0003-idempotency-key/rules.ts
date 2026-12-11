@@ -121,6 +121,7 @@ export interface OperationEntry {
   readonly operation: UnknownRecord;
   readonly location: RedoclyLocation;
   readonly reportAt: (location: RedoclyLocation) => RedoclyLocation;
+  readonly parameters: readonly ParameterEntry[];
   readonly idempotencyKeys: readonly ParameterEntry[];
 }
 
@@ -211,6 +212,7 @@ export function collectOperations(root: UnknownRecord, ctx: RedoclyUserContext):
         operation,
         location,
         reportAt,
+        parameters: effective,
         idempotencyKeys: effective.filter((param) => isIdempotencyKeyHeader(param.node)),
       });
     }

@@ -1,5 +1,5 @@
 import { createRootRule, isUndocumentedOperation } from "../../src/openapi-utils.js";
-import { isRecord, type UnknownRecord } from "../../src/schema-utils.js";
+import { isRecord, resolveRecordWithLocation, type UnknownRecord } from "../../src/schema-utils.js";
 import type {
   AdsRuleMetadata,
   AdsRuleSeverity,
@@ -36,7 +36,7 @@ export const ADS_0009_METADATA: AdsStandardMetadata = {
     rule(
       "ads-0009-behavior-method",
       "error",
-      "Behavior marks must agree with the HTTP method: a `GET` or `HEAD` is `readOnly: true` and `idempotent: true`, `readOnly: true` never goes with `destructive: true`, and a `POST` or `PATCH` that declares `Idempotency-Key` is `idempotent: false`.",
+      "Behavior marks must agree with the HTTP method: a `GET` or `HEAD` is idempotent and read-only, with the ADS-0005 exception for protocol-mandated browser callbacks, `readOnly: true` never goes with `destructive: true`, and a `POST` or `PATCH` that declares `Idempotency-Key` is `idempotent: false`.",
     ),
     rule(
       "ads-0009-behavior-review",
@@ -194,12 +194,67 @@ export const ads0009McpExtension = operationRule((entry, ctx) => {
   }
 });
 
+// ADS-0005 also requires runtime checks for initiator binding, expiry and replay.
+// OpenAPI can verify only the observable portion of that contract.
+function isBoundBrowserCallback(entry: OperationEntry, ctx: RedoclyUserContext): boolean {
+  if (
+    entry.method !== "get" ||
+    !/\/callback(?:\/(?:[a-zA-Z0-9_-]+|\{provider\}))?$/.test(entry.pathTemplate)
+  )
+    return false;
+  if (
+    !entry.parameters.some(
+      ({ node }) =>
+        node.in === "query" &&
+        ["state", "attempt", "external-id"].some((name) => node.name === name),
+    )
+  )
+    return false;
+  const responses = entry.operation.responses;
+  if (
+    !isRecord(responses) ||
+    Object.keys(responses).some((code) => code !== "302" && !/^[45](?:\d{2}|XX)$/.test(code))
+  )
+    return false;
+  const response = resolveRecordWithLocation(
+    ctx.resolve,
+    responses["302"],
+    entry.location.child(["responses", "302"]),
+  );
+  if (!response || response.node.content !== undefined || !isRecord(response.node.headers))
+    return false;
+  const headerSchema = (name: string) => {
+    const pair = Object.entries(response.node.headers as UnknownRecord).find(
+      ([key]) => key.toLowerCase() === name,
+    );
+    if (!pair) return undefined;
+    const header = resolveRecordWithLocation(
+      ctx.resolve,
+      pair[1],
+      response.location.child(["headers", pair[0]]),
+    );
+    if (header?.node.required !== true) return undefined;
+    return resolveRecordWithLocation(
+      ctx.resolve,
+      header.node.schema,
+      header.location.child(["schema"]),
+    )?.node;
+  };
+  const cache = headerSchema("cache-control");
+  return (
+    headerSchema("location")?.type === "string" &&
+    cache?.type === "string" &&
+    (cache.const === "no-store" ||
+      (Array.isArray(cache.enum) && cache.enum.length === 1 && cache.enum[0] === "no-store"))
+  );
+}
+
 export const ads0009BehaviorMethod = operationRule((entry, ctx) => {
   const marks = readBehaviorMarks(entry.operation);
   const method = entry.method.toUpperCase();
   if (entry.method === "get" || entry.method === "head") {
     for (const mark of ["readOnly", "idempotent"] as const) {
-      if (marks[mark] === false) {
+      if (marks[mark] === false && !(mark === "readOnly" && isBoundBrowserCallback(entry, ctx))) {
         report(
           ctx,
           entry,

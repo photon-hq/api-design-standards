@@ -616,3 +616,58 @@ describe("ADS-0009 end-to-end Redocly CLI enforcement", () => {
     ]);
   });
 });
+
+it("limits the ADS-0005 callback exception to bound redirect contracts and still checks replay", async () => {
+  const headers = {
+    Location: { required: true, schema: { type: "string" } },
+    "Cache-Control": { required: true, schema: { type: "string", enum: ["no-store"] } },
+  };
+  const redirect = { description: "Return to browser", headers };
+  const callback = {
+    ...op("oauthCallback", IDEMPOTENT_SEND),
+    parameters: [{ name: "state", in: "query", schema: { type: "string" } }],
+    responses: { "302": redirect },
+  };
+  const cases = {
+    "/v1/good/callback": { get: callback },
+    "/v1/good/callback/railway": { get: callback },
+    "/v1/outbound/redirect": { get: callback },
+    "/v1/head/callback": { head: callback },
+    "/v1/unbound/callback": { get: { ...callback, parameters: [] } },
+    "/v1/data/callback": {
+      get: { ...callback, responses: { ...callback.responses, "200": { description: "data" } } },
+    },
+    "/v1/body/callback": {
+      get: {
+        ...callback,
+        responses: { "302": { ...redirect, content: { "application/json": {} } } },
+      },
+    },
+    "/v1/cache/callback": {
+      get: {
+        ...callback,
+        responses: { "302": { ...redirect, headers: { Location: headers.Location } } },
+      },
+    },
+    "/v1/location/callback": {
+      get: {
+        ...callback,
+        responses: {
+          "302": { ...redirect, headers: { "Cache-Control": headers["Cache-Control"] } },
+        },
+      },
+    },
+    "/v1/replay/callback": { get: { ...callback, "x-photon-behavior": SEND } },
+  };
+  const problems = await lintAds0009(cases);
+  expect(
+    problems
+      .filter((p) => p.rule === "ads-0009-behavior-method")
+      .map((p) => p.message.split('"')[1])
+      .sort(),
+  ).toEqual(
+    Object.keys(cases)
+      .filter((p) => !p.includes("/good/"))
+      .sort(),
+  );
+});
