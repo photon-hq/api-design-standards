@@ -350,6 +350,11 @@ describe("ADS-0015 lint", () => {
   it("counts only content schemas in a union", async () => {
     const schemas = goodSchemas();
     schemas.NullableText = { anyOf: [ref("SendTextContent"), { type: "null" }] };
+    schemas.TextUnion = {
+      properties: { type: { type: "string", const: "text" } },
+      oneOf: [ref("SendTextContent"), ref("SendTextContent")],
+    };
+    schemas.Container = { anyOf: [ref("SendReactionContent"), ref("TextUnion")] };
     expect(await lintAds0015(schemas)).toEqual([]);
   });
 

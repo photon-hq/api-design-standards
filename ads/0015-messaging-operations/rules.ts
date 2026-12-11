@@ -131,6 +131,9 @@ function declaresOperation(member: unknown, schemas: ComponentSchemas): boolean 
   if (MESSAGING_OPERATION_EXTENSION in schema) {
     return true;
   }
+  if (UNION_KEYWORDS.some((keyword) => Array.isArray(schema[keyword]))) {
+    return undefined;
+  }
   return isContentSchema(schema, schemas) ? false : undefined;
 }
 
