@@ -81,7 +81,7 @@ rules:
         method: get
         reason: Legacy wrapper endpoint
   photon-ads/ads-0002-flat-creation-secret: error
-  photon-ads/ads-0003-create-idempotency-key: warn
+  photon-ads/ads-0003-create-idempotency-key: error
   photon-ads/ads-0004-operation-resource-shape: error
   photon-ads/ads-0004-operation-status-invariants: error
   photon-ads/ads-0004-accepted-operation-headers: error
@@ -107,13 +107,13 @@ rules:
   photon-ads/ads-0009-behavior-declared: error
   photon-ads/ads-0009-mcp-extension: error
   photon-ads/ads-0009-behavior-method: error
-  photon-ads/ads-0009-behavior-review: warn
+  photon-ads/ads-0009-behavior-review: error
   photon-ads/ads-0010-problem-reason:
-    severity: warn
+    severity: error
     codes:
       - ENTITLEMENT_REQUIRED
       - PROMOTION_CODE_REJECTED
-  photon-ads/ads-0010-reason-shape: warn
+  photon-ads/ads-0010-reason-shape: error
   photon-ads/ads-0011-extension-name: error
   photon-ads/ads-0011-union-discriminator: error
   photon-ads/ads-0012-no-internal-paths: error

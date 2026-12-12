@@ -162,7 +162,7 @@ describe("ADS-0009 unit helpers", () => {
       ["photon-ads/ads-0009-behavior-declared", "error"],
       ["photon-ads/ads-0009-mcp-extension", "error"],
       ["photon-ads/ads-0009-behavior-method", "error"],
-      ["photon-ads/ads-0009-behavior-review", "warn"],
+      ["photon-ads/ads-0009-behavior-review", "error"],
     ]);
     expect(BEHAVIOR_MARKS).toEqual(["readOnly", "destructive", "idempotent", "openWorld"]);
   });
@@ -405,7 +405,7 @@ describe("ADS-0009 end-to-end Redocly CLI enforcement", () => {
     ]);
   });
 
-  it("warns on a PUT, PATCH, or DELETE that is not destructive and a PUT or DELETE that is not idempotent", async () => {
+  it("reports a PUT, PATCH, or DELETE that is not destructive and a PUT or DELETE that is not idempotent as an error", async () => {
     const problems = await lintAds0009({
       "/v1/items/{itemId}": {
         parameters: [{ name: "itemId", in: "path", required: true, schema: { type: "string" } }],
@@ -422,22 +422,22 @@ describe("ADS-0009 end-to-end Redocly CLI enforcement", () => {
     expect(problems.map((problem) => [problem.rule, problem.severity, problem.pointer])).toEqual([
       [
         "ads-0009-behavior-review",
-        "warn",
+        "error",
         "#/paths/~1v1~1items~1{itemId}/delete/x-photon-behavior/destructive",
       ],
       [
         "ads-0009-behavior-review",
-        "warn",
+        "error",
         "#/paths/~1v1~1items~1{itemId}/delete/x-photon-behavior/idempotent",
       ],
       [
         "ads-0009-behavior-review",
-        "warn",
+        "error",
         "#/paths/~1v1~1items~1{itemId}/patch/x-photon-behavior/destructive",
       ],
       [
         "ads-0009-behavior-review",
-        "warn",
+        "error",
         "#/paths/~1v1~1items~1{itemId}/put/x-photon-behavior/idempotent",
       ],
     ]);

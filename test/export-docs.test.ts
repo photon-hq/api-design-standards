@@ -230,12 +230,12 @@ describe("docs-reference export", () => {
     expect(ads0003?.ads).toBe("0003");
     expect(ads0003?.folder).toBe("0003-idempotency-key");
     expect(ads0003?.title).toBe("ADS-0003: Idempotency-Key");
-    expect(ads0003?.updated).toBe("2026-12-04");
+    expect(ads0003?.updated).toBe("2026-12-11");
     expect(ads0003?.rules).toHaveLength(8);
-    expect(ads0003?.rules.filter((rule) => rule.severity === "error")).toHaveLength(7);
+    expect(ads0003?.rules.filter((rule) => rule.severity === "error")).toHaveLength(8);
     expect(ads0003?.rules.at(-1)).toEqual({
       id: "photon-ads/ads-0003-create-idempotency-key",
-      severity: "warn",
+      severity: "error",
       summary:
         "A `POST` operation that creates a resource in a collection should declare an `Idempotency-Key` header parameter.",
     });
@@ -603,8 +603,8 @@ describe("docs-reference export", () => {
     const ads0010 = ADS_STANDARDS.find((standard) => standard.ads === "0010");
     expect(ads0010?.folder).toBe("0010-error-reasons");
     expect(ads0010?.rules.map((rule) => [rule.id, rule.severity])).toEqual([
-      ["photon-ads/ads-0010-problem-reason", "warn"],
-      ["photon-ads/ads-0010-reason-shape", "warn"],
+      ["photon-ads/ads-0010-problem-reason", "error"],
+      ["photon-ads/ads-0010-reason-shape", "error"],
     ]);
 
     const label = "ads/0010-error-reasons/index.md";
@@ -614,7 +614,7 @@ describe("docs-reference export", () => {
     expect(frontmatter?.title).toBe("ADS-0010: Error Reasons");
     expect(frontmatter?.sidebarTitle).toBe("ADS-0010 · Error Reasons");
     expect(frontmatter?.status).toBeUndefined();
-    expect(frontmatter?.updated).toBe("2026-12-07");
+    expect(frontmatter?.updated).toBe("2026-12-11");
     expect(body).toContain("## Normative Rules");
     expect(body).toContain("## Examples");
     expect(body).toContain("## Changelog");
@@ -824,7 +824,7 @@ describe("docs-reference export", () => {
       expect(ads0009?.folder).toBe("0009-operation-behavior");
       expect(ads0009?.title).toBe("ADS-0009: Operation Behavior Marks");
       expect(ads0009?.sidebarTitle).toBe("ADS-0009 · Operation Behavior");
-      expect(ads0009?.updated).toBe("2026-12-08");
+      expect(ads0009?.updated).toBe("2026-12-11");
       expect(ads0009?.rules).toEqual([
         {
           id: "photon-ads/ads-0009-behavior-declared",
@@ -846,7 +846,7 @@ describe("docs-reference export", () => {
         },
         {
           id: "photon-ads/ads-0009-behavior-review",
-          severity: "warn",
+          severity: "error",
           summary:
             "Flags a `PUT`, `PATCH`, or `DELETE` that is not `destructive: true`, and a `PUT` or `DELETE` that is not `idempotent: true`.",
         },
