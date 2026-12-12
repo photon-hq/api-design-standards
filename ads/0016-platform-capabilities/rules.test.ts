@@ -650,6 +650,69 @@ describe("ADS-0016 platform capabilities", () => {
     ]);
   });
 
+  it("checks both explicit and range success schemas even with a bodyless 200", async () => {
+    const incoming = () => received({}, mark({})).Incoming;
+    const problems = await lint(
+      doc(
+        {
+          [MESSAGE]: {
+            get: {
+              ...mark({ future: true }),
+              responses: {
+                "200": { description: "Empty" },
+                "202": { description: "Accepted", ...json(ref("Explicit")) },
+                "2XX": { description: "Other success", ...json(ref("Range")) },
+              },
+            },
+          },
+        },
+        { Explicit: incoming(), Range: incoming(), Reader: tagged("text") },
+      ),
+    );
+    expect(problems.map((p) => [p.rule, p.pointer])).toEqual([
+      [COVERAGE, "#/components/schemas/Explicit"],
+      [COVERAGE, "#/components/schemas/Range"],
+    ]);
+  });
+
+  it("retains Message wrapper fields and marks per path, without inheriting the page context", async () => {
+    const wrapper = (platform: string) => ({
+      ...ref("Shared"),
+      ...mark({ [platform]: true }),
+      properties: { platform: { const: platform } },
+    });
+    const problems = await lint(
+      doc(
+        {
+          [MESSAGE]: {
+            get: read(ref("Page")),
+            delete: mark({
+              future: [{ targetContentType: "attachment" }],
+              other: [{ targetContentType: "attachment" }],
+            }),
+          },
+        },
+        {
+          Page: {
+            properties: { platform: { const: "other" }, items: { items: ref("Message") } },
+          },
+          Message: { anyOf: [wrapper("future"), wrapper("other")] },
+          Shared: { oneOf: [ref("Incoming"), ref("Outgoing"), ref("Shared")] },
+          Incoming: {
+            properties: {
+              status: { const: "received" },
+              content: { ...tagged("text"), ...mark({}) },
+            },
+          },
+          Outgoing: {
+            properties: { status: { const: "dispatched" }, content: tagged("attachment") },
+          },
+        },
+      ),
+    );
+    expect(problems).toEqual([]);
+  });
+
   it("checks direct and nullable tagged content without granting edits on received-only types", async () => {
     const message = received(mark({ future: true }), mark({ future: [{ contentType: "text" }] }));
     const problems = await lint(

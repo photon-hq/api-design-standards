@@ -1,8 +1,8 @@
 import { extractPointerContext, HTTP_METHODS, isPointerContextIgnored } from "../../src/ignore.js";
 import {
   createRootRule,
-  extractOperationJsonResponseSchemas,
   extractRequestBodyMediaSchemas,
+  extractResponseJsonSchemas,
   isUndocumentedOperation,
   iterateRootPathItems,
   type RootRuleContext,
@@ -233,22 +233,29 @@ function checkDocument(
   }
 
   const targets = new Map<string, Set<string>>();
-  const visited = new Set<UnknownRecord>();
-  function message(site: Site) {
-    if (visited.has(site.node)) {
+  const active = new Set<UnknownRecord>();
+  function message(site: Site, ancestors: Site[] = []) {
+    if (active.has(site.node)) {
       return;
     }
-    visited.add(site.node);
-    const fields = schemas.properties(site);
+    active.add(site.node);
+    const path = [...ancestors, site];
+    const { alternatives } = schemas.read(site);
+    const fields = schemas.properties(path);
     const content = fields.get("content");
     const status = schemas.discriminator(fields.get("status"));
     const platform = schemas.discriminator(fields.get("platform"));
-    if (content && status) {
+    if (alternatives.length) {
+      for (const choice of alternatives) {
+        message(choice, path);
+      }
+    } else if (content && status) {
       const { tags } = schemas.variants(content);
       if (status === "received") {
-        const { fragments } = schemas.read(site);
+        const { fragments } = schemas.read(path);
         const branch =
-          fragments.find(({ node }) => isRecord(node.properties) && node.properties.status) ?? site;
+          fragments.findLast(({ node }) => isRecord(node.properties) && node.properties.status) ??
+          site;
         const marked = fragments.filter(({ node }) => Object.hasOwn(node, MARK));
         if (!platform) {
           invalid(
@@ -268,28 +275,28 @@ function checkDocument(
         }
         targets.set(platform, types);
       }
-      return;
-    }
-    for (const choice of schemas.read(site).alternatives) {
-      message(choice);
-    }
-    const page = fields.get("items");
-    if (page) {
-      for (const item of schemas.items(page)) {
+    } else {
+      for (const item of schemas.items(fields.get("items") ?? [])) {
         message(item);
       }
     }
+    active.delete(site.node);
   }
 
   const covered = operations(context);
   for (const op of covered) {
-    if (op.resource === "messages" && isRecord(op.node.responses)) {
-      for (const { schema, schemaLocation } of extractOperationJsonResponseSchemas(
-        op.node,
-        op.location,
+    if (op.resource !== "messages" || !isRecord(op.node.responses)) {
+      continue;
+    }
+    for (const [status, response] of Object.entries(op.node.responses)) {
+      if (!/^2(?:\d\d|XX)$/i.test(status)) {
+        continue;
+      }
+      const location = op.location.child(["responses", status]);
+      for (const { schema, schemaLocation } of extractResponseJsonSchemas(
+        response,
+        location,
         ctx.resolve,
-        Object.keys(op.node.responses).filter((status) => /^2(?:\d\d|XX)$/i.test(status)),
-        { firstMatchingOnly: false },
       )) {
         if (isRecord(schema)) {
           message({ node: schema, location: schemaLocation });
