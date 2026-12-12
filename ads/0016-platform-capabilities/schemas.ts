@@ -1,11 +1,14 @@
 import {
   computeTypeConstraint,
   getRefIntermediateHops,
+  isExplicitlyNonObjectNode,
   isRecord,
   isStrictlyNullConstraint,
+  MAX_OBJECT_VARIANTS,
   safeResolveRecord,
   type UnknownRecord,
 } from "../../src/schema-utils.js";
+import { walkSchemaVariants } from "../../src/schema-variants.js";
 import type { RedoclyLocation, RedoclyUserContext } from "../../src/types.js";
 
 export interface Site {
@@ -30,6 +33,32 @@ function members({ node, location }: Site, key: string): Site[] {
 }
 
 export function schemaReader({ resolve }: RedoclyUserContext, report: Report) {
+  function objectPaths(site: Site) {
+    const result = walkSchemaVariants<Site[]>(site.node, resolve, site.location, {
+      emptyVariant: [],
+      skipNode: (node) => isExplicitlyNonObjectNode(node),
+      initNode: (node, location) =>
+        location && /\/(?:oneOf|anyOf)\/\d+$/.test(location.pointer) ? [{ node, location }] : [],
+      extractLocal: () => [],
+      combine(left, right) {
+        if (left.length * right.length > MAX_OBJECT_VARIANTS) {
+          return { variants: [], truncated: true };
+        }
+        return {
+          variants: left.flatMap((a) => right.map((b) => [...new Set([...a, ...b])])),
+        };
+      },
+    });
+    if (result.truncated) {
+      report(
+        site.location,
+        `Platform decisions cannot be fully checked beyond ${MAX_OBJECT_VARIANTS} object variants.`,
+      );
+      return [];
+    }
+    return result.variants;
+  }
+
   function read(site: Site | Site[]) {
     const found = new Map<UnknownRecord, Site>();
     const alternatives: Site[] = [];
@@ -131,5 +160,5 @@ export function schemaReader({ resolve }: RedoclyUserContext, report: Report) {
     );
   }
 
-  return { read, properties, discriminator, variants, items };
+  return { read, properties, discriminator, variants, items, objectPaths };
 }

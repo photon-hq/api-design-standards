@@ -44,6 +44,7 @@ export const ADS_0016_METADATA: AdsStandardMetadata = {
 const MARK = "x-photon-platforms";
 const MESSAGING_PATH = /^\/v1\/projects\/\{[^/]+\}\/(users|spaces|messages)(?:\/|$)/;
 type Row = Record<string, string>;
+type ParentMatches = Map<string, { location: RedoclyLocation; platform: string; matched: boolean }>;
 interface Scope {
   optional?: boolean;
   handle?: boolean;
@@ -116,6 +117,7 @@ function intersect(
   scope: Scope,
   platforms: Set<string>,
   report: Report,
+  parentMatches: ParentMatches,
 ) {
   const map = site.node[MARK];
   const location = site.location.child(MARK);
@@ -140,8 +142,12 @@ function intersect(
           ([key, item]) => parent[key] === undefined || parent[key] === item,
         ),
       );
-      if (!matches.length) {
-        report(ruleLocation, `No parent rule permits this combination for "${platform}".`);
+      if (!parentMatches.get(ruleLocation.pointer)?.matched) {
+        parentMatches.set(ruleLocation.pointer, {
+          location: ruleLocation,
+          platform,
+          matched: matches.length > 0,
+        });
       }
       for (const parent of matches) {
         result.push({ ...parent, ...row });
@@ -206,7 +212,17 @@ function checkDocument(
   }
   const initial: Row[] = Array.from(platforms, (platform) => ({ platform }));
   const missing: RedoclyLocation[] = [];
+  const parentMatches: ParentMatches = new Map();
   let adopted = false;
+
+  function reportContradictions() {
+    for (const { location, platform, matched } of parentMatches.values()) {
+      if (!matched) {
+        invalid(location, `No parent rule permits this combination for "${platform}".`);
+      }
+    }
+    parentMatches.clear();
+  }
 
   function mark(site: Site | Site[], parents: Row[], scope: Scope = {}): Row[] {
     const uses = Array.isArray(site) ? site : [site];
@@ -226,30 +242,30 @@ function checkDocument(
         );
       }
       if (!coverage) {
-        rows = intersect(use, rows, scope, platforms, report);
+        rows = intersect(use, rows, scope, platforms, report, parentMatches);
       }
     }
     return rows;
   }
 
   const targets = new Map<string, Set<string>>();
-  const active = new Set<UnknownRecord>();
-  function message(site: Site, ancestors: Site[] = []) {
-    if (active.has(site.node)) {
+  const messageRoots = new Set<UnknownRecord>();
+  function message(site: Site) {
+    if (messageRoots.has(site.node)) {
       return;
     }
-    active.add(site.node);
-    const path = [...ancestors, site];
-    const { alternatives } = schemas.read(site);
+    messageRoots.add(site.node);
+    for (const choices of schemas.objectPaths(site)) {
+      messageBranch(site, [site, ...choices]);
+    }
+  }
+
+  function messageBranch(site: Site, path: Site[]) {
     const fields = schemas.properties(path);
     const content = fields.get("content");
     const status = schemas.discriminator(fields.get("status"));
     const platform = schemas.discriminator(fields.get("platform"));
-    if (alternatives.length) {
-      for (const choice of alternatives) {
-        message(choice, path);
-      }
-    } else if (content && status) {
+    if (content && status) {
       const { tags } = schemas.variants(content);
       if (status === "received") {
         const { fragments } = schemas.read(path);
@@ -280,7 +296,6 @@ function checkDocument(
         message(item);
       }
     }
-    active.delete(site.node);
   }
 
   const covered = operations(context);
@@ -304,6 +319,7 @@ function checkDocument(
       }
     }
   }
+  reportContradictions();
 
   function contentOptions(
     content: Site | Site[],
@@ -354,19 +370,9 @@ function checkDocument(
     const mutation = messages && (op.method === "patch" || op.method === "delete");
     const scope = mutation ? { targets } : {};
     const operationRows = mark(op, initial, scope);
-    function request(site: Site, rows: Row[], ancestors: Site[]) {
-      if (ancestors.some(({ node }) => node === site.node)) {
-        return;
-      }
-      const path = [...ancestors, site];
-      const { alternatives } = schemas.read(site);
-      if (alternatives.length) {
-        for (const alternative of alternatives) {
-          request(alternative, mark(alternative, rows, { ...scope, optional: true }), path);
-        }
-        return;
-      }
-      const fields = schemas.properties(path);
+    function request(site: Site, choices: Site[]) {
+      const rows = mark(choices, operationRows, { ...scope, optional: true });
+      const fields = schemas.properties([site, ...choices]);
       const content = messages ? fields.get("content") : undefined;
       const options = content
         ? contentOptions(content, rows, op.method === "post", scope)
@@ -412,9 +418,13 @@ function checkDocument(
     }
     for (const body of extractRequestBodyMediaSchemas(op.node, op.location, ctx.resolve)) {
       if (body.isJson && isRecord(body.schema)) {
-        request({ node: body.schema, location: body.schemaLocation }, operationRows, []);
+        const site = { node: body.schema, location: body.schemaLocation };
+        for (const choices of schemas.objectPaths(site)) {
+          request(site, choices);
+        }
       }
     }
+    reportContradictions();
   }
 
   if (coverage && adopted) {

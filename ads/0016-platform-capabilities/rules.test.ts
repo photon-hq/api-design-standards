@@ -713,6 +713,104 @@ describe("ADS-0016 platform capabilities", () => {
     expect(problems).toEqual([]);
   });
 
+  it("combines independent platform and lifecycle choices within one Message", async () => {
+    const platform = (name: string) => ({
+      ...mark({ [name]: true }),
+      properties: { platform: { const: name } },
+    });
+    const problems = await lint(
+      doc(
+        {
+          [MESSAGE]: {
+            get: read(ref("Message")),
+            delete: mark({
+              future: [{ targetContentType: "attachment" }],
+              other: [{ targetContentType: "attachment" }],
+            }),
+          },
+        },
+        {
+          Message: {
+            allOf: [
+              { oneOf: [platform("future"), platform("other")] },
+              { anyOf: [ref("Incoming"), ref("Outgoing")] },
+            ],
+          },
+          Incoming: {
+            properties: {
+              status: { const: "received" },
+              content: {
+                ...tagged("text"),
+                ...mark({ future: [{ contentType: "text" }], other: [{ contentType: "text" }] }),
+              },
+            },
+          },
+          Outgoing: {
+            properties: { status: { const: "dispatched" }, content: tagged("attachment") },
+          },
+        },
+      ),
+    );
+    expect(problems).toEqual([]);
+  });
+
+  it("intersects request choices from different allOf members without mixing siblings", async () => {
+    const problems = await lint(
+      doc(
+        { [SPACES]: { patch: write("Change") } },
+        {
+          Change: {
+            allOf: [
+              {
+                anyOf: [
+                  { ...mark({ future: [{ lineType: "shared", spaceKind: "direct" }] }) },
+                  { ...mark({ future: [{ lineType: "dedicated", spaceKind: "group" }] }) },
+                ],
+              },
+              {
+                anyOf: [
+                  {
+                    properties: {
+                      name: mark({ future: [{ lineType: "shared", spaceKind: "group" }] }),
+                      avatar: mark({ future: [{ lineType: "dedicated", spaceKind: "group" }] }),
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      ),
+    );
+    expect(problems).toEqual([
+      expect.objectContaining({
+        rule: VALID,
+        pointer: `#/components/schemas/Change/allOf/1/anyOf/0/properties/name/${MARK}/future/0`,
+        message: expect.stringContaining("No parent rule"),
+      }),
+    ]);
+  });
+
+  it("reports when the object variant budget cannot cover the request", async () => {
+    const problems = await lint(
+      doc(
+        { [USERS]: { post: write("Address") } },
+        {
+          Address: {
+            allOf: Array.from({ length: 16 }, (_, index) => ({
+              oneOf: [true, false].map((value) => ({
+                properties: { [`flag${index}`]: { const: value } },
+              })),
+            })),
+          },
+        },
+      ),
+    );
+    expect(problems).toEqual([
+      expect.objectContaining({ rule: VALID, message: expect.stringContaining("256") }),
+    ]);
+  });
+
   it("checks direct and nullable tagged content without granting edits on received-only types", async () => {
     const message = received(mark({ future: true }), mark({ future: [{ contentType: "text" }] }));
     const problems = await lint(
