@@ -27,6 +27,7 @@ import {
   propertyTypeConstraint,
   resolveRecordWithLocation,
   type SchemaFragment,
+  safeResolveRecord,
   safeResolveSchema,
   setNodeCacheEntry,
   type TrackedProperty,
@@ -74,7 +75,7 @@ export const ADS_0014_METADATA: AdsStandardMetadata = {
   rules: [
     errorRule(
       "ads-0014-no-internal-version-fields",
-      "Public schemas and parameters must not expose internal implementation, packaging, or storage version fields (`version`, `packageVersion`, `contractsVersion`, `schemaVersion`, `dbVersion`, `rowVersion`, `migrationVersion`, `entitlementsVersion`, `resourceVersion`, `profileVersion`, `organizationVersion`, `entityVersion`, `recordVersion`, `stateVersion`, `configVersion`, `lockVersion`, or their `snake_case` equivalents).",
+      "Public schemas and parameters must not expose internal implementation, packaging, or storage version fields (`version`, `packageVersion`, `contractsVersion`, `schemaVersion`, `dbVersion`, `rowVersion`, `migrationVersion`, `entitlementsVersion`, `resourceVersion`, `profileVersion`, `organizationVersion`, `entityVersion`, `recordVersion`, `stateVersion`, `configVersion`, `lockVersion`, or their `snake_case` equivalents), except for OpenTelemetry OTLP `InstrumentationScope.version`.",
     ),
     errorRule(
       "ads-0014-no-expected-version-params",
@@ -934,6 +935,134 @@ function visitUnignoredRefTargets(
   );
 }
 
+// OTLP/JSON keys are the lowerCamelCase proto field names.
+const OTLP_SCOPE_FIELDS = new Set(["name", "version", "attributes", "droppedAttributesCount"]);
+
+function isTypeOrNullable(
+  schema: unknown,
+  expected: "string" | "integer" | "array" | "object",
+  resolve: RedoclyUserContext["resolve"],
+  from: string | undefined,
+): boolean {
+  const { allowed } = computeTypeConstraint(schema, resolve, from);
+  return allowed.has(expected) && [...allowed].every((t) => t === expected || t === "null");
+}
+
+// Splits a schema name into lowercase words: `ListOtelLogsItemScope` is list, otel, logs, item, scope.
+function nameWords(name: string): string[] {
+  return name
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word.length > 0);
+}
+
+// OTLP's own message name, or a name ending in `Scope` that names OTLP as a whole word
+// (`OtlpScope`, `OtelLogScope`, `OpenTelemetryScope`).
+function isOtlpScopeName(name: string): boolean {
+  if (name === "InstrumentationScope") return true;
+  const words = nameWords(name);
+  return (
+    words.at(-1) === "scope" &&
+    words.some(
+      (word, index) =>
+        word === "otlp" ||
+        word === "otel" ||
+        word === "opentelemetry" ||
+        (word === "open" && words[index + 1] === "telemetry"),
+    )
+  );
+}
+
+// Follows a `$ref` once and returns the node with the document it lives in, so its own
+// references resolve against that document.
+function derefWithBase(
+  node: unknown,
+  resolve: RedoclyUserContext["resolve"],
+  from: string | undefined,
+): { readonly node: UnknownRecord; readonly from: string | undefined } | null {
+  if (!isRecord(node)) return null;
+  const resolved = safeResolveRecord(resolve, node, from);
+  return resolved?.node
+    ? { node: resolved.node, from: resolved.location?.source?.absoluteRef ?? from }
+    : { node, from };
+}
+
+// An array of OTLP `KeyValue` objects: exactly a string `key` and a `value`.
+function isOtlpKeyValueArray(
+  schema: unknown,
+  resolve: RedoclyUserContext["resolve"],
+  from: string | undefined,
+): boolean {
+  const array = derefWithBase(schema, resolve, from);
+  const item = array && derefWithBase(array.node.items, resolve, array.from);
+  if (!array || !item || !isTypeOrNullable(array.node, "array", resolve, array.from)) {
+    return false;
+  }
+  const properties = item.node.properties;
+  const { additionalProperties, type } = item.node;
+  return (
+    isRecord(properties) &&
+    (type === undefined || isTypeOrNullable(item.node, "object", resolve, item.from)) &&
+    (additionalProperties === undefined || additionalProperties === false) &&
+    Object.keys(properties).length === 2 &&
+    Object.hasOwn(properties, "key") &&
+    Object.hasOwn(properties, "value") &&
+    isTypeOrNullable(properties.key, "string", resolve, item.from)
+  );
+}
+
+// A schema that models OpenTelemetry OTLP InstrumentationScope
+// (`opentelemetry.proto.common.v1.InstrumentationScope`), whose wire format defines the
+// `version` field ADS-0014 permits. It must be closed to anything beyond OTLP's fields, so
+// the exception stays with OTLP payloads; any other schema needs an `ignore` entry.
+function isOtlpInstrumentationScope(
+  schema: UnknownRecord,
+  resolve: RedoclyUserContext["resolve"],
+  from: string | undefined,
+): boolean {
+  const props = schema.properties;
+  if (
+    !isRecord(props) ||
+    schema.additionalProperties !== false ||
+    schema.patternProperties !== undefined ||
+    schema.allOf !== undefined ||
+    schema.anyOf !== undefined ||
+    schema.oneOf !== undefined ||
+    (schema.type !== undefined && !isTypeOrNullable(schema, "object", resolve, from))
+  ) {
+    return false;
+  }
+  return (
+    Object.keys(props).every((key) => OTLP_SCOPE_FIELDS.has(key)) &&
+    isTypeOrNullable(props.name, "string", resolve, from) &&
+    isTypeOrNullable(props.version, "string", resolve, from) &&
+    (!Object.hasOwn(props, "droppedAttributesCount") ||
+      isTypeOrNullable(props.droppedAttributesCount, "integer", resolve, from)) &&
+    (!Object.hasOwn(props, "attributes") || isOtlpKeyValueArray(props.attributes, resolve, from))
+  );
+}
+
+// `locationKey`s of the `version` field of each root-document component schema that models
+// OTLP InstrumentationScope under an OTLP name. OpenAPI component names never need escaping.
+function otlpScopeVersionKeys(root: UnknownRecord, ctx: RedoclyUserContext): Set<string> {
+  const schemas =
+    isRecord(root.components) && isRecord(root.components.schemas) ? root.components.schemas : {};
+  const from = ctx.location.source?.absoluteRef;
+  const keys = new Set<string>();
+  for (const [name, schema] of Object.entries(schemas)) {
+    if (
+      isOtlpScopeName(name) &&
+      isRecord(schema) &&
+      isOtlpInstrumentationScope(schema, ctx.resolve, from)
+    ) {
+      keys.add(`${from ?? ""}#/components/schemas/${name}/properties/version`);
+    }
+  }
+  return keys;
+}
+
 function walkSchemaPropertyNames(
   schema: unknown,
   location: RedoclyLocation,
@@ -1015,6 +1144,7 @@ const ads0014NoInternalVersionFields: RedoclyOas3Rule = createRootRule(
     }
 
     const visited = new Set<string>();
+    const otlpScopeVersions = otlpScopeVersionKeys(root, ctx);
     iterateDocumentSchemaRoots(root, ctx, ignoreMatcher, true, (entry, context, visibility) => {
       walkSchemaPropertyNames(
         entry.schema,
@@ -1027,6 +1157,9 @@ const ads0014NoInternalVersionFields: RedoclyOas3Rule = createRootRule(
           visibility,
           visited,
           onProperty: (propName, propLoc) => {
+            if (otlpScopeVersions.has(locationKey(propLoc))) {
+              return;
+            }
             if (isForbiddenInternalVersionName(propName)) {
               reportOnce(
                 `internal-version-prop-${propName}`,

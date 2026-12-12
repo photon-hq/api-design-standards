@@ -723,6 +723,469 @@ describe("ADS-0014 Redocly lint rules", () => {
       });
       expect(findings).toEqual([]);
     });
+
+    it("exempts standard OpenTelemetry OTLP InstrumentationScope.version schemas", async () => {
+      const doc = minimalDoc({
+        components: {
+          schemas: {
+            OtlpAnyValue: {
+              anyOf: [
+                {
+                  type: "object",
+                  properties: { stringValue: { type: "string" } },
+                  additionalProperties: false,
+                },
+                {
+                  type: "object",
+                  properties: { boolValue: { type: "boolean" } },
+                  additionalProperties: false,
+                },
+              ],
+            },
+            OtlpKeyValue: {
+              type: "object",
+              properties: {
+                key: { type: "string" },
+                value: { $ref: "#/components/schemas/OtlpAnyValue" },
+              },
+              required: ["key"],
+              additionalProperties: false,
+            },
+            OtlpInstrumentationScope: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                version: { type: "string" },
+                attributes: { type: "array", items: { $ref: "#/components/schemas/OtlpKeyValue" } },
+                droppedAttributesCount: { type: "integer", minimum: 0 },
+              },
+              required: ["attributes"],
+              additionalProperties: false,
+            },
+            ListOtelLogsItemScope: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                version: { type: ["string", "null"] },
+                attributes: { type: "array", items: { $ref: "#/components/schemas/OtlpKeyValue" } },
+              },
+              required: ["name"],
+              additionalProperties: false,
+            },
+            InstrumentationScope: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                version: { type: "string" },
+                droppedAttributesCount: { type: "integer" },
+              },
+              additionalProperties: false,
+            },
+          },
+        },
+        paths: {
+          "/v1/traces": {
+            post: {
+              operationId: "ingestTraces",
+              requestBody: {
+                required: true,
+                content: {
+                  "application/json": {
+                    schema: {
+                      type: "object",
+                      properties: {
+                        scope: { $ref: "#/components/schemas/OtlpInstrumentationScope" },
+                        logScope: { $ref: "#/components/schemas/ListOtelLogsItemScope" },
+                        protoScope: { $ref: "#/components/schemas/InstrumentationScope" },
+                      },
+                    },
+                  },
+                },
+              },
+              responses: {
+                "200": jsonResponse("Accepted.", {
+                  type: "object",
+                  properties: { ok: { type: "boolean" } },
+                }),
+              },
+            },
+          },
+        },
+      });
+
+      const findings = await harness.lintDoc(doc, {
+        configPath: isolatedConfigPath,
+        rulesFilter: [RULE],
+      });
+      expect(findings).toEqual([]);
+    });
+
+    it("still flags non-OTLP, inline, open, extra-field, mistyped, or nested version fields", async () => {
+      const otlpKeyValue = {
+        type: "object",
+        properties: {
+          key: { type: "string" },
+          value: { type: "object", properties: { stringValue: { type: "string" } } },
+        },
+      };
+      const scopeFields = {
+        name: { type: "string" },
+        version: { type: "string" },
+        droppedAttributesCount: { type: "integer" },
+      };
+      const doc = minimalDoc({
+        components: {
+          schemas: {
+            MinimalScope: {
+              type: "object",
+              properties: { name: { type: "string" }, version: { type: "string" } },
+            },
+            AccessScope: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                version: { type: "string" },
+                attributes: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: { key: { type: "string" }, value: { type: "string" } },
+                  },
+                },
+              },
+            },
+            ServiceMetadata: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                version: { type: "string" },
+                droppedAttributesCount: { type: "integer" },
+              },
+            },
+            HotelScope: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                version: { type: "string" },
+                attributes: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: { key: { type: "string" }, value: { type: "string" } },
+                  },
+                },
+              },
+              additionalProperties: false,
+            },
+            OtlpSnakeCaseScope: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                version: { type: "string" },
+                dropped_attributes_count: { type: "integer" },
+              },
+              additionalProperties: false,
+            },
+            BillingInstrumentationScope: {
+              type: "object",
+              properties: scopeFields,
+              additionalProperties: false,
+            },
+            OtlpOpenByDefaultScope: { type: "object", properties: scopeFields },
+            OtlpPatternScope: {
+              type: "object",
+              properties: scopeFields,
+              patternProperties: { "^tenant": { type: "string" } },
+              additionalProperties: false,
+            },
+            AccessGrant: {
+              type: "object",
+              properties: {
+                scope: { type: "object", properties: scopeFields, additionalProperties: false },
+              },
+            },
+            ExtraFieldOtlpScope: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                version: { type: "string" },
+                droppedAttributesCount: { type: "integer" },
+                tenantId: { type: "string" },
+              },
+              additionalProperties: false,
+            },
+            IntVersionOtlpScope: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                version: { type: "integer" },
+                droppedAttributesCount: { type: "integer" },
+              },
+              additionalProperties: false,
+            },
+            OpenOtlpScope: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                version: { type: "string" },
+                droppedAttributesCount: { type: "integer" },
+              },
+              additionalProperties: true,
+            },
+            AllOfExtendedOtlpScope: {
+              allOf: [
+                {
+                  type: "object",
+                  properties: {
+                    name: { type: "string" },
+                    version: { type: "string" },
+                    droppedAttributesCount: { type: "integer" },
+                  },
+                },
+                {
+                  type: "object",
+                  properties: { tenantId: { type: "string" } },
+                },
+              ],
+            },
+            NestedVersionOtlpScope: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                version: { type: "string" },
+                droppedAttributesCount: { type: "integer" },
+                attributes: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: {
+                      key: { type: "string" },
+                      value: {
+                        type: "object",
+                        properties: {
+                          version: { type: "integer" },
+                          scope: {
+                            type: "object",
+                            properties: scopeFields,
+                            additionalProperties: false,
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+              additionalProperties: false,
+            },
+            ValidOtlpScope: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                version: { type: "string" },
+                attributes: { type: "array", items: otlpKeyValue },
+              },
+              additionalProperties: false,
+            },
+          },
+        },
+        paths: {
+          "/v1/check": {
+            get: {
+              operationId: "checkScopes",
+              responses: {
+                "200": jsonResponse("Scopes.", {
+                  type: "object",
+                  properties: {
+                    minimal: { $ref: "#/components/schemas/MinimalScope" },
+                    access: { $ref: "#/components/schemas/AccessScope" },
+                    metadata: { $ref: "#/components/schemas/ServiceMetadata" },
+                    hotel: { $ref: "#/components/schemas/HotelScope" },
+                    snakeCase: { $ref: "#/components/schemas/OtlpSnakeCaseScope" },
+                    billing: { $ref: "#/components/schemas/BillingInstrumentationScope" },
+                    openByDefault: { $ref: "#/components/schemas/OtlpOpenByDefaultScope" },
+                    pattern: { $ref: "#/components/schemas/OtlpPatternScope" },
+                    grant: { $ref: "#/components/schemas/AccessGrant" },
+                    extra: { $ref: "#/components/schemas/ExtraFieldOtlpScope" },
+                    intVersion: { $ref: "#/components/schemas/IntVersionOtlpScope" },
+                    open: { $ref: "#/components/schemas/OpenOtlpScope" },
+                    allOfExtended: { $ref: "#/components/schemas/AllOfExtendedOtlpScope" },
+                    nested: { $ref: "#/components/schemas/NestedVersionOtlpScope" },
+                    valid: { $ref: "#/components/schemas/ValidOtlpScope" },
+                    instrumentationScope: {
+                      type: "object",
+                      properties: {
+                        name: { type: "string" },
+                        version: { type: "string" },
+                        attributes: { type: "array", items: otlpKeyValue },
+                      },
+                      additionalProperties: false,
+                    },
+                    inlineScope: {
+                      anyOf: [
+                        { type: "null" },
+                        {
+                          type: "object",
+                          properties: {
+                            name: { type: "string" },
+                            version: { type: "string" },
+                            dropped_attributes_count: { type: "integer" },
+                          },
+                        },
+                      ],
+                    },
+                    wrappedScope: {
+                      anyOf: [
+                        { type: "object", properties: scopeFields, additionalProperties: false },
+                        { type: "null" },
+                      ],
+                      properties: { tenantId: { type: "string" } },
+                    },
+                  },
+                }),
+              },
+            },
+          },
+        },
+      });
+
+      const findings = await harness.lintDoc(doc, {
+        configPath: isolatedConfigPath,
+        rulesFilter: [RULE],
+      });
+      const pointers = findings.map((f) => f.pointer).sort();
+      const responseSchema =
+        "#/paths/~1v1~1check/get/responses/200/content/application~1json/schema";
+      expect(pointers).toEqual(
+        [
+          "#/components/schemas/MinimalScope/properties/version",
+          "#/components/schemas/AccessScope/properties/version",
+          "#/components/schemas/ServiceMetadata/properties/version",
+          "#/components/schemas/HotelScope/properties/version",
+          "#/components/schemas/OtlpSnakeCaseScope/properties/version",
+          "#/components/schemas/BillingInstrumentationScope/properties/version",
+          "#/components/schemas/OtlpOpenByDefaultScope/properties/version",
+          "#/components/schemas/OtlpPatternScope/properties/version",
+          "#/components/schemas/AccessGrant/properties/scope/properties/version",
+          "#/components/schemas/ExtraFieldOtlpScope/properties/version",
+          "#/components/schemas/IntVersionOtlpScope/properties/version",
+          "#/components/schemas/OpenOtlpScope/properties/version",
+          "#/components/schemas/AllOfExtendedOtlpScope/allOf/0/properties/version",
+          "#/components/schemas/NestedVersionOtlpScope/properties/attributes/items/properties/value/properties/version",
+          "#/components/schemas/NestedVersionOtlpScope/properties/attributes/items/properties/value/properties/scope/properties/version",
+          `${responseSchema}/properties/instrumentationScope/properties/version`,
+          `${responseSchema}/properties/inlineScope/anyOf/1/properties/version`,
+          `${responseSchema}/properties/wrappedScope/anyOf/0/properties/version`,
+        ].sort(),
+      );
+    });
+
+    it("resolves an OTLP scope's external attributes array against its own document", async () => {
+      await writeFile(
+        join(harness.tempDir, "otlp-attributes.yaml"),
+        stringifyYaml({
+          KeyValueArray: { type: "array", items: { $ref: "#/KeyValue" } },
+          KeyValue: {
+            type: "object",
+            properties: { key: { type: "string" }, value: { type: "string" } },
+            additionalProperties: false,
+          },
+        }),
+        "utf8",
+      );
+      const doc = minimalDoc({
+        components: {
+          schemas: {
+            OtlpScope: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                version: { type: "string" },
+                attributes: { $ref: "./otlp-attributes.yaml#/KeyValueArray" },
+              },
+              additionalProperties: false,
+            },
+          },
+        },
+        paths: {
+          "/v1/scopes": {
+            get: {
+              operationId: "getScope",
+              responses: {
+                "200": jsonResponse("Scope.", { $ref: "#/components/schemas/OtlpScope" }),
+              },
+            },
+          },
+        },
+      });
+
+      const findings = await harness.lintDoc(doc, {
+        configPath: isolatedConfigPath,
+        rulesFilter: [RULE],
+      });
+      expect(findings).toEqual([]);
+    });
+
+    it("still flags a same-named scope from another document that isn't an OTLP scope", async () => {
+      await writeFile(
+        join(harness.tempDir, "otlp-scope-collision.yaml"),
+        stringifyYaml({
+          components: {
+            schemas: {
+              OtlpScope: {
+                type: "object",
+                properties: {
+                  name: { type: "string" },
+                  version: { type: "string" },
+                  tenantId: { type: "string" },
+                },
+              },
+            },
+          },
+        }),
+        "utf8",
+      );
+      const doc = minimalDoc({
+        components: {
+          schemas: {
+            OtlpScope: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                version: { type: "string" },
+                droppedAttributesCount: { type: "integer" },
+              },
+              additionalProperties: false,
+            },
+          },
+        },
+        paths: {
+          "/v1/scopes": {
+            get: {
+              operationId: "getScopes",
+              responses: {
+                "200": jsonResponse("Scopes.", {
+                  type: "object",
+                  properties: {
+                    local: { $ref: "#/components/schemas/OtlpScope" },
+                    external: { $ref: "./otlp-scope-collision.yaml#/components/schemas/OtlpScope" },
+                  },
+                }),
+              },
+            },
+          },
+        },
+      });
+
+      // Only the external schema is reported: the local scope qualifies, and its exemption
+      // must not carry over to the same pointer in another document.
+      const findings = await harness.lintDoc(doc, {
+        configPath: isolatedConfigPath,
+        rulesFilter: [RULE],
+      });
+      expect(findings.map((f) => f.pointer)).toEqual([
+        "#/components/schemas/OtlpScope/properties/version",
+      ]);
+    });
   });
 
   describe("photon-ads/ads-0014-no-expected-version-params", () => {

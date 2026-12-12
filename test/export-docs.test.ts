@@ -541,7 +541,7 @@ describe("docs-reference export", () => {
       "ADS-0014: Optimistic Concurrency Control and Internal Version Hygiene",
     );
     expect(ads0014?.sidebarTitle).toBe("ADS-0014 · Concurrency & Versions");
-    expect(ads0014?.updated).toBe("2026-12-09");
+    expect(ads0014?.updated).toBe("2026-12-12");
     expect(ads0014?.rules).toHaveLength(4);
     expect(ads0014?.body).not.toMatch(/^---/);
     expect(ads0014?.body).not.toMatch(/^#\s+/);
