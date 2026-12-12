@@ -283,12 +283,13 @@ function checkDocument(
 
   const covered = operations(context);
   for (const op of covered) {
-    if (op.resource === "messages" && op.method === "get") {
+    if (op.resource === "messages" && isRecord(op.node.responses)) {
       for (const { schema, schemaLocation } of extractOperationJsonResponseSchemas(
         op.node,
         op.location,
         ctx.resolve,
-        ["200", "2XX"],
+        Object.keys(op.node.responses).filter((status) => /^2(?:\d\d|XX)$/i.test(status)),
+        { firstMatchingOnly: false },
       )) {
         if (isRecord(schema)) {
           message({ node: schema, location: schemaLocation });
@@ -303,16 +304,21 @@ function checkDocument(
     multipart: boolean,
     context: Scope = {},
   ) {
-    const { tags, choices } = schemas.variants(content);
-    const contexts = mark(content, parents, { ...context, optional: true, content: tags });
+    const { tags, choices, single } = schemas.variants(content);
+    const contexts = mark(content, parents, {
+      ...context,
+      optional: true,
+      content: tags,
+      text: single === "text",
+    });
     const allowed: Row[] = [];
-    for (const { choice, type, fields } of choices) {
+    const uses = single
+      ? [{ choice: undefined, type: single, fields: schemas.properties(content) }]
+      : choices;
+    for (const { choice, type, fields } of uses) {
       const scope = { ...context, content: new Set(type ? [type] : []), text: type === "text" };
-      const rows = mark(
-        choice,
-        contexts.filter((row) => !row.contentType || row.contentType === type),
-        scope,
-      );
+      const matching = contexts.filter((row) => !row.contentType || row.contentType === type);
+      const rows = choice ? mark(choice, matching, scope) : matching;
       if (type) {
         allowed.push(...rows.map((row) => ({ ...row, contentType: type })));
       }
@@ -340,12 +346,20 @@ function checkDocument(
     const messages = op.resource === "messages";
     const mutation = messages && (op.method === "patch" || op.method === "delete");
     const scope = mutation ? { targets } : {};
-    const rows = mark(op, initial, scope);
-    for (const body of extractRequestBodyMediaSchemas(op.node, op.location, ctx.resolve)) {
-      if (!body.isJson || !isRecord(body.schema)) {
-        continue;
+    const operationRows = mark(op, initial, scope);
+    function request(site: Site, rows: Row[], ancestors: Site[]) {
+      if (ancestors.some(({ node }) => node === site.node)) {
+        return;
       }
-      const fields = schemas.properties({ node: body.schema, location: body.schemaLocation });
+      const path = [...ancestors, site];
+      const { alternatives } = schemas.read(site);
+      if (alternatives.length) {
+        for (const alternative of alternatives) {
+          request(alternative, mark(alternative, rows, { ...scope, optional: true }), path);
+        }
+        return;
+      }
+      const fields = schemas.properties(path);
       const content = messages ? fields.get("content") : undefined;
       const options = content
         ? contentOptions(content, rows, op.method === "post", scope)
@@ -387,6 +401,11 @@ function checkDocument(
         } else {
           mark(field, rows, { ...scope, optional: true });
         }
+      }
+    }
+    for (const body of extractRequestBodyMediaSchemas(op.node, op.location, ctx.resolve)) {
+      if (body.isJson && isRecord(body.schema)) {
+        request({ node: body.schema, location: body.schemaLocation }, operationRows, []);
       }
     }
   }

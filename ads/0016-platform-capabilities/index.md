@@ -57,7 +57,7 @@ The extension **MUST** be a map keyed by exact values of the document's `Platfor
 | `lineType` | `shared` or `dedicated` for the acting or receiving line, not the peer. Missing line information does not imply dedicated. |
 | `handleKind` | `phone` or `email` on the User address input. |
 | `contentType` | The exact `type.const` at the relevant content use. A send option refers to the top-level send. A received content rule **MUST** specify a type from that platform's received content schema. |
-| `targetContentType` | On Message PATCH or DELETE, the original Message's content discriminator for that platform, not the replacement type or today's send permissions. |
+| `targetContentType` | On Message PATCH or DELETE, the original **outbound** Message's content discriminator for that platform, not the replacement type or today's send permissions. A received-only type is not an edit or delete target. |
 | `format` | The current text's format (`plain`, `markdown`, or `html`). A multipart item's format is local to that item. |
 
 Selectors are strings, not new HTTP fields. Publishers **MUST** use only selectors meaningful at the marked use. Consumers **MUST NOT** interpret notes or descriptions as predicates. A note can explain a limit or prerequisite, but authorization, assignment, consent, timing, composition, and delivery remain runtime checks.

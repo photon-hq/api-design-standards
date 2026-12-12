@@ -118,7 +118,11 @@ export function schemaReader({ resolve }: RedoclyUserContext, report: Report) {
       }
       return { choice, type, fields };
     });
-    return { tags, choices };
+    const single = choices.length === 0 ? discriminator(properties(site).get("type")) : undefined;
+    if (single) {
+      tags.add(single);
+    }
+    return { tags, choices, single };
   }
 
   function items(site: Site[]) {

@@ -627,4 +627,101 @@ describe("ADS-0016 platform capabilities", () => {
       }),
     ]);
   });
+
+  it("checks received branches exposed only through non-GET success responses", async () => {
+    const input = (branch: Record<string, unknown>) =>
+      doc(
+        {
+          [MESSAGES]: {
+            post: {
+              ...mark({ other: true }),
+              responses: {
+                "200": { description: "Empty" },
+                "202": { description: "Accepted", ...json(ref("Message")) },
+              },
+            },
+          },
+        },
+        received(branch, mark({ future: [{ contentType: "text" }] })),
+      );
+    expect(await lint(input(mark({ future: true })))).toEqual([]);
+    expect(await lint(input({}))).toEqual([
+      expect.objectContaining({ rule: COVERAGE, pointer: "#/components/schemas/Incoming" }),
+    ]);
+  });
+
+  it("checks direct and nullable tagged content without granting edits on received-only types", async () => {
+    const message = received(mark({ future: true }), mark({ future: [{ contentType: "text" }] }));
+    const problems = await lint(
+      doc(
+        {
+          [MESSAGE]: {
+            get: read(ref("Message")),
+            delete: mark({
+              future: [{ targetContentType: "attachment" }, { targetContentType: "text" }],
+            }),
+          },
+        },
+        {
+          ...message,
+          Reader: { anyOf: [ref("Text"), { type: "null" }] },
+          Text: tagged("text"),
+          Dispatched: {
+            properties: { ...message.Dispatched.properties, content: tagged("attachment") },
+          },
+        },
+      ),
+    );
+    expect(problems).toEqual([
+      expect.objectContaining({
+        rule: VALID,
+        pointer: `${pointer(MESSAGE, "delete")}/${MARK}/future/1/targetContentType`,
+      }),
+    ]);
+  });
+
+  it("walks request alternatives with their own contexts and shared properties", async () => {
+    const problems = await lint(
+      doc(
+        {
+          [MESSAGES]: {
+            post: write("Request", { future: true, other: true }),
+          },
+        },
+        {
+          Request: {
+            properties: { senderId: { type: "string" } },
+            oneOf: [
+              { ...ref("Send"), ...mark({ future: true }) },
+              { anyOf: [{ ...ref("OtherSend"), ...mark({ other: true }) }] },
+            ],
+          },
+          Send: {
+            properties: {
+              content: {
+                oneOf: [tagged("text"), { ...tagged("voice"), ...mark({ other: true }) }],
+              },
+            },
+          },
+          OtherSend: {
+            properties: {
+              content: { anyOf: [{ ...tagged("voice"), ...mark({ other: true }) }] },
+              parentMessageId: mark({ other: [{ contentType: "voice" }] }),
+            },
+          },
+        },
+      ),
+    );
+    expect(problems).toEqual([
+      expect.objectContaining({
+        rule: COVERAGE,
+        pointer: "#/components/schemas/Send/properties/content/oneOf/0",
+      }),
+      expect.objectContaining({
+        rule: VALID,
+        pointer: `#/components/schemas/Send/properties/content/oneOf/1/${MARK}/other`,
+        message: expect.stringContaining("No parent rule"),
+      }),
+    ]);
+  });
 });
