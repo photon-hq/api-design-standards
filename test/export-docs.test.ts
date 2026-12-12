@@ -127,7 +127,7 @@ describe("docs-reference export", () => {
       expect(first.overview.body).not.toMatch(pattern);
     }
 
-    expect(first.standards).toHaveLength(15);
+    expect(first.standards).toHaveLength(16);
     expect(first.standards.map((standard) => standard.slug)).toEqual([
       "ads-0001",
       "ads-0002",
@@ -144,6 +144,7 @@ describe("docs-reference export", () => {
       "ads-0013",
       "ads-0014",
       "ads-0015",
+      "ads-0016",
     ]);
     const ads0001 = first.standards[0];
     expect(ads0001).toBeDefined();
@@ -584,6 +585,16 @@ describe("docs-reference export", () => {
       validateMintlifyMdxSafety("ads/0015-named-schemas/index.md", ads0015?.body ?? ""),
     ).not.toThrow();
 
+    const ads0016 = first.standards[15];
+    expect(ads0016?.folder).toBe("0016-platform-capabilities");
+    expect(ads0016?.title).toBe("ADS-0016: Platform Capabilities");
+    expect(ads0016?.rules.map((rule) => rule.id)).toEqual([
+      "photon-ads/ads-0016-platforms-valid",
+      "photon-ads/ads-0016-platforms-coverage",
+    ]);
+    expect(ads0016?.body).toContain("`x-photon-platforms`");
+    expect(ads0016?.body).not.toMatch(/^##\s+Lint Rules\b/im);
+
     for (const standard of first.standards) {
       expect("status" in standard).toBe(false);
       expect(standard.body).not.toMatch(/^- \*\*Status\*\*:/m);
@@ -788,6 +799,7 @@ describe("docs-reference export", () => {
         "ads-0013",
         "ads-0014",
         "ads-0015",
+        "ads-0016",
         "ads-0099",
       ]);
       expect(exported.standards.every((standard) => !("status" in standard))).toBe(true);
@@ -817,6 +829,7 @@ describe("docs-reference export", () => {
         "ads-0013",
         "ads-0014",
         "ads-0015",
+        "ads-0016",
       ]);
 
       const ads0009 = exported.standards[8];
