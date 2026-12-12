@@ -772,6 +772,15 @@ describe("ADS-0014 Redocly lint rules", () => {
               required: ["name"],
               additionalProperties: false,
             },
+            InstrumentationScope: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                version: { type: "string" },
+                droppedAttributesCount: { type: "integer" },
+              },
+              additionalProperties: false,
+            },
           },
         },
         paths: {
@@ -787,35 +796,7 @@ describe("ADS-0014 Redocly lint rules", () => {
                       properties: {
                         scope: { $ref: "#/components/schemas/OtlpInstrumentationScope" },
                         logScope: { $ref: "#/components/schemas/ListOtelLogsItemScope" },
-                        inlineScope: {
-                          type: "object",
-                          properties: {
-                            scope: {
-                              anyOf: [
-                                { type: "null" },
-                                {
-                                  type: "object",
-                                  properties: {
-                                    name: { type: "string" },
-                                    version: { type: "string" },
-                                    dropped_attributes_count: { type: "integer" },
-                                  },
-                                },
-                              ],
-                            },
-                            instrumentationScope: {
-                              type: "object",
-                              properties: {
-                                name: { type: "string" },
-                                version: { type: "string" },
-                                attributes: {
-                                  type: "array",
-                                  items: { $ref: "#/components/schemas/OtlpKeyValue" },
-                                },
-                              },
-                            },
-                          },
-                        },
+                        protoScope: { $ref: "#/components/schemas/InstrumentationScope" },
                       },
                     },
                   },
@@ -839,13 +820,18 @@ describe("ADS-0014 Redocly lint rules", () => {
       expect(findings).toEqual([]);
     });
 
-    it("still flags non-OTLP, extra-field, open, mistyped, or nested version fields", async () => {
+    it("still flags non-OTLP, inline, open, extra-field, mistyped, or nested version fields", async () => {
       const otlpKeyValue = {
         type: "object",
         properties: {
           key: { type: "string" },
           value: { type: "object", properties: { stringValue: { type: "string" } } },
         },
+      };
+      const scopeFields = {
+        name: { type: "string" },
+        version: { type: "string" },
+        droppedAttributesCount: { type: "integer" },
       };
       const doc = minimalDoc({
         components: {
@@ -876,6 +862,43 @@ describe("ADS-0014 Redocly lint rules", () => {
                 droppedAttributesCount: { type: "integer" },
               },
             },
+            HotelScope: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                version: { type: "string" },
+                attributes: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: { key: { type: "string" }, value: { type: "string" } },
+                  },
+                },
+              },
+              additionalProperties: false,
+            },
+            OtlpSnakeCaseScope: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                version: { type: "string" },
+                dropped_attributes_count: { type: "integer" },
+              },
+              additionalProperties: false,
+            },
+            OtlpOpenByDefaultScope: { type: "object", properties: scopeFields },
+            OtlpPatternScope: {
+              type: "object",
+              properties: scopeFields,
+              patternProperties: { "^tenant": { type: "string" } },
+              additionalProperties: false,
+            },
+            AccessGrant: {
+              type: "object",
+              properties: {
+                scope: { type: "object", properties: scopeFields, additionalProperties: false },
+              },
+            },
             ExtraFieldOtlpScope: {
               type: "object",
               properties: {
@@ -884,6 +907,7 @@ describe("ADS-0014 Redocly lint rules", () => {
                 droppedAttributesCount: { type: "integer" },
                 tenantId: { type: "string" },
               },
+              additionalProperties: false,
             },
             IntVersionOtlpScope: {
               type: "object",
@@ -892,6 +916,7 @@ describe("ADS-0014 Redocly lint rules", () => {
                 version: { type: "integer" },
                 droppedAttributesCount: { type: "integer" },
               },
+              additionalProperties: false,
             },
             OpenOtlpScope: {
               type: "object",
@@ -932,12 +957,20 @@ describe("ADS-0014 Redocly lint rules", () => {
                       key: { type: "string" },
                       value: {
                         type: "object",
-                        properties: { version: { type: "integer" } },
+                        properties: {
+                          version: { type: "integer" },
+                          scope: {
+                            type: "object",
+                            properties: scopeFields,
+                            additionalProperties: false,
+                          },
+                        },
                       },
                     },
                   },
                 },
               },
+              additionalProperties: false,
             },
             ValidOtlpScope: {
               type: "object",
@@ -946,6 +979,7 @@ describe("ADS-0014 Redocly lint rules", () => {
                 version: { type: "string" },
                 attributes: { type: "array", items: otlpKeyValue },
               },
+              additionalProperties: false,
             },
           },
         },
@@ -960,12 +994,46 @@ describe("ADS-0014 Redocly lint rules", () => {
                     minimal: { $ref: "#/components/schemas/MinimalScope" },
                     access: { $ref: "#/components/schemas/AccessScope" },
                     metadata: { $ref: "#/components/schemas/ServiceMetadata" },
+                    hotel: { $ref: "#/components/schemas/HotelScope" },
+                    snakeCase: { $ref: "#/components/schemas/OtlpSnakeCaseScope" },
+                    openByDefault: { $ref: "#/components/schemas/OtlpOpenByDefaultScope" },
+                    pattern: { $ref: "#/components/schemas/OtlpPatternScope" },
+                    grant: { $ref: "#/components/schemas/AccessGrant" },
                     extra: { $ref: "#/components/schemas/ExtraFieldOtlpScope" },
                     intVersion: { $ref: "#/components/schemas/IntVersionOtlpScope" },
                     open: { $ref: "#/components/schemas/OpenOtlpScope" },
                     allOfExtended: { $ref: "#/components/schemas/AllOfExtendedOtlpScope" },
                     nested: { $ref: "#/components/schemas/NestedVersionOtlpScope" },
                     valid: { $ref: "#/components/schemas/ValidOtlpScope" },
+                    instrumentationScope: {
+                      type: "object",
+                      properties: {
+                        name: { type: "string" },
+                        version: { type: "string" },
+                        attributes: { type: "array", items: otlpKeyValue },
+                      },
+                      additionalProperties: false,
+                    },
+                    inlineScope: {
+                      anyOf: [
+                        { type: "null" },
+                        {
+                          type: "object",
+                          properties: {
+                            name: { type: "string" },
+                            version: { type: "string" },
+                            dropped_attributes_count: { type: "integer" },
+                          },
+                        },
+                      ],
+                    },
+                    wrappedScope: {
+                      anyOf: [
+                        { type: "object", properties: scopeFields, additionalProperties: false },
+                        { type: "null" },
+                      ],
+                      properties: { tenantId: { type: "string" } },
+                    },
                   },
                 }),
               },
@@ -979,16 +1047,27 @@ describe("ADS-0014 Redocly lint rules", () => {
         rulesFilter: [RULE],
       });
       const pointers = findings.map((f) => f.pointer).sort();
+      const responseSchema =
+        "#/paths/~1v1~1check/get/responses/200/content/application~1json/schema";
       expect(pointers).toEqual(
         [
           "#/components/schemas/MinimalScope/properties/version",
           "#/components/schemas/AccessScope/properties/version",
           "#/components/schemas/ServiceMetadata/properties/version",
+          "#/components/schemas/HotelScope/properties/version",
+          "#/components/schemas/OtlpSnakeCaseScope/properties/version",
+          "#/components/schemas/OtlpOpenByDefaultScope/properties/version",
+          "#/components/schemas/OtlpPatternScope/properties/version",
+          "#/components/schemas/AccessGrant/properties/scope/properties/version",
           "#/components/schemas/ExtraFieldOtlpScope/properties/version",
           "#/components/schemas/IntVersionOtlpScope/properties/version",
           "#/components/schemas/OpenOtlpScope/properties/version",
           "#/components/schemas/AllOfExtendedOtlpScope/allOf/0/properties/version",
           "#/components/schemas/NestedVersionOtlpScope/properties/attributes/items/properties/value/properties/version",
+          "#/components/schemas/NestedVersionOtlpScope/properties/attributes/items/properties/value/properties/scope/properties/version",
+          `${responseSchema}/properties/instrumentationScope/properties/version`,
+          `${responseSchema}/properties/inlineScope/anyOf/1/properties/version`,
+          `${responseSchema}/properties/wrappedScope/anyOf/0/properties/version`,
         ].sort(),
       );
     });

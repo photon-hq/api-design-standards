@@ -3,12 +3,12 @@ title: "ADS-0014: Optimistic Concurrency Control and Internal Version Hygiene"
 sidebarTitle: "ADS-0014 · Concurrency & Versions"
 description: "Standard HTTP optimistic concurrency control using ETag and If-Match with RFC 9457 precondition errors (412 and 428), opaque per-item etag fields for collections and batches, and strict exclusion of internal version fields and expectedVersion parameters from Photon public HTTP APIs."
 ads: "0014"
-updated: "2026-12-11"
+updated: "2026-12-12"
 ---
 
 # ADS-0014: Optimistic Concurrency Control and Internal Version Hygiene
 
-- **Updated**: 2026-12-11
+- **Updated**: 2026-12-12
 
 Public HTTP contracts should expose a single, coherent versioning model and a single, standard concurrency mechanism. Exposing internal package versions, contract library versions, database schema versions, or raw storage counters leaks implementation details and confuses callers with the dated **API version** governed by [`ADS-0013`](./ads-0013). Similarly, inventing ad-hoc `expectedVersion` query parameters or body fields breaks standard HTTP tooling and forces SDKs, CLIs, and AI agents into extra read round trips for routine writes. This standard prohibits internal version leakage and ad-hoc concurrency parameters, standardizes optimistic concurrency control on HTTP `ETag` and `If-Match` headers with `412 Precondition Failed` and `428 Precondition Required` problem responses, and defines the optional per-item `etag` field for collections and batch payloads. It is part of Photon API Design Standards and uses the keywords **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT**, and **MAY** as described in RFC 2119.
 
@@ -408,7 +408,7 @@ The following deterministic Redocly rules are exported by `@photon-hq/api-design
 
 ### Rule Scoping and `ignore` Support
 
-- **OpenTelemetry OTLP `InstrumentationScope.version`**: `ads-0014-no-internal-version-fields` automatically exempts `version` on schemas matching OpenTelemetry OTLP `InstrumentationScope` (a closed/non-open scope object declaring string `name`, string `version`, and OTLP `attributes` or integer `droppedAttributesCount` / `dropped_attributes_count`, with no extra properties). Other version fields and non-OTLP schemas remain checked.
+- **OpenTelemetry OTLP `InstrumentationScope.version`**: `ads-0014-no-internal-version-fields` exempts `version` on a named component schema that models OpenTelemetry OTLP `InstrumentationScope`: its name ends in `Scope` and names OTLP as a whole word (`Otlp`, `Otel`, or `OpenTelemetry`) or is `InstrumentationScope` itself; it declares `additionalProperties: false` without `patternProperties` or `allOf`/`anyOf`/`oneOf`; and its properties are a string `name` and `version`, optionally with OTLP `attributes` (`{ key, value }` items) and an integer `droppedAttributesCount`, using OTLP/JSON's lowerCamelCase keys. Inline schemas and every other shape remain checked; exempt them with an `ignore` entry.
 - **Declarative `ignore`**: All four rules accept rule-level `ignore` entries. `ads-0014-conditional-request-contract` matches by `path` and optional `method`; `ads-0014-no-internal-version-fields`, `ads-0014-no-expected-version-params`, and `ads-0014-etag-field-shape` match by `path`, optional `method`, and `schema` (for example, exempting a minimal external-protocol `{ name, version }` schema with a documented `reason`).
 - **Undocumented synthetic callback stubs (`ADS-0012` Tier 3)**: Operations marked `x-photon-documented: false` (including schemas referenced solely by synthetic stubs) are skipped across all ADS-0014 rules.
 
@@ -418,5 +418,5 @@ Single-document OpenAPI linting cannot verify runtime strong entity-tag generati
 
 ## Changelog
 
-- **2026-12-11**: Exempt OpenTelemetry OTLP `InstrumentationScope.version` directly in `ads-0014-no-internal-version-fields`.
+- **2026-12-12**: Exempt OpenTelemetry OTLP `InstrumentationScope.version` directly in `ads-0014-no-internal-version-fields`.
 - **2026-12-09**: Approved and published as `ADS-0014`.
