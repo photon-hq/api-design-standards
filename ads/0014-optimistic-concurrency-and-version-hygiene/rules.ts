@@ -958,13 +958,13 @@ function nameWords(name: string): string[] {
     .filter((word) => word.length > 0);
 }
 
-// A name ending in `Scope` that names OTLP as a whole word (`OtlpScope`, `OtelLogScope`,
-// `OpenTelemetryScope`) or is OTLP's own message name (`InstrumentationScope`).
+// OTLP's own message name, or a name ending in `Scope` that names OTLP as a whole word
+// (`OtlpScope`, `OtelLogScope`, `OpenTelemetryScope`).
 function isOtlpScopeName(name: string): boolean {
+  if (name === "InstrumentationScope") return true;
   const words = nameWords(name);
-  if (words.at(-1) !== "scope") return false;
   return (
-    words.at(-2) === "instrumentation" ||
+    words.at(-1) === "scope" &&
     words.some(
       (word, index) =>
         word === "otlp" ||
@@ -975,33 +975,41 @@ function isOtlpScopeName(name: string): boolean {
   );
 }
 
+// Follows a `$ref` once and returns the node with the document it lives in, so its own
+// references resolve against that document.
+function derefWithBase(
+  node: unknown,
+  resolve: RedoclyUserContext["resolve"],
+  from: string | undefined,
+): { readonly node: UnknownRecord; readonly from: string | undefined } | null {
+  if (!isRecord(node)) return null;
+  const resolved = safeResolveRecord(resolve, node, from);
+  return resolved?.node
+    ? { node: resolved.node, from: resolved.location?.source?.absoluteRef ?? from }
+    : { node, from };
+}
+
 // An array of OTLP `KeyValue` objects: exactly a string `key` and a `value`.
 function isOtlpKeyValueArray(
   schema: unknown,
   resolve: RedoclyUserContext["resolve"],
   from: string | undefined,
 ): boolean {
-  const array = isRecord(schema)
-    ? (safeResolveRecord(resolve, schema, from)?.node ?? schema)
-    : null;
-  const items = array?.items;
-  const item = isRecord(items) ? (safeResolveRecord(resolve, items, from)?.node ?? items) : null;
-  if (
-    !array ||
-    !item ||
-    !isRecord(item.properties) ||
-    !isTypeOrNullable(array, "array", resolve, from)
-  ) {
+  const array = derefWithBase(schema, resolve, from);
+  const item = array && derefWithBase(array.node.items, resolve, array.from);
+  if (!array || !item || !isTypeOrNullable(array.node, "array", resolve, array.from)) {
     return false;
   }
-  const { additionalProperties, properties, type } = item;
+  const properties = item.node.properties;
+  const { additionalProperties, type } = item.node;
   return (
-    (type === undefined || isTypeOrNullable(item, "object", resolve, from)) &&
+    isRecord(properties) &&
+    (type === undefined || isTypeOrNullable(item.node, "object", resolve, item.from)) &&
     (additionalProperties === undefined || additionalProperties === false) &&
     Object.keys(properties).length === 2 &&
     Object.hasOwn(properties, "key") &&
     Object.hasOwn(properties, "value") &&
-    isTypeOrNullable(properties.key, "string", resolve, from)
+    isTypeOrNullable(properties.key, "string", resolve, item.from)
   );
 }
 
@@ -1036,23 +1044,23 @@ function isOtlpInstrumentationScope(
   );
 }
 
-// Pointers to the `version` field of each component schema that models OTLP
-// InstrumentationScope under an OTLP name. OpenAPI component names never need escaping.
-function otlpScopeVersionPointers(root: UnknownRecord, ctx: RedoclyUserContext): Set<string> {
+// `locationKey`s of the `version` field of each root-document component schema that models
+// OTLP InstrumentationScope under an OTLP name. OpenAPI component names never need escaping.
+function otlpScopeVersionKeys(root: UnknownRecord, ctx: RedoclyUserContext): Set<string> {
   const schemas =
     isRecord(root.components) && isRecord(root.components.schemas) ? root.components.schemas : {};
   const from = ctx.location.source?.absoluteRef;
-  const pointers = new Set<string>();
+  const keys = new Set<string>();
   for (const [name, schema] of Object.entries(schemas)) {
     if (
       isOtlpScopeName(name) &&
       isRecord(schema) &&
       isOtlpInstrumentationScope(schema, ctx.resolve, from)
     ) {
-      pointers.add(`#/components/schemas/${name}/properties/version`);
+      keys.add(`${from ?? ""}#/components/schemas/${name}/properties/version`);
     }
   }
-  return pointers;
+  return keys;
 }
 
 function walkSchemaPropertyNames(
@@ -1136,7 +1144,7 @@ const ads0014NoInternalVersionFields: RedoclyOas3Rule = createRootRule(
     }
 
     const visited = new Set<string>();
-    const otlpScopeVersions = otlpScopeVersionPointers(root, ctx);
+    const otlpScopeVersions = otlpScopeVersionKeys(root, ctx);
     iterateDocumentSchemaRoots(root, ctx, ignoreMatcher, true, (entry, context, visibility) => {
       walkSchemaPropertyNames(
         entry.schema,
@@ -1149,7 +1157,7 @@ const ads0014NoInternalVersionFields: RedoclyOas3Rule = createRootRule(
           visibility,
           visited,
           onProperty: (propName, propLoc) => {
-            if (otlpScopeVersions.has(propLoc.pointer)) {
+            if (otlpScopeVersions.has(locationKey(propLoc))) {
               return;
             }
             if (isForbiddenInternalVersionName(propName)) {

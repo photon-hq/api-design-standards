@@ -886,6 +886,11 @@ describe("ADS-0014 Redocly lint rules", () => {
               },
               additionalProperties: false,
             },
+            BillingInstrumentationScope: {
+              type: "object",
+              properties: scopeFields,
+              additionalProperties: false,
+            },
             OtlpOpenByDefaultScope: { type: "object", properties: scopeFields },
             OtlpPatternScope: {
               type: "object",
@@ -996,6 +1001,7 @@ describe("ADS-0014 Redocly lint rules", () => {
                     metadata: { $ref: "#/components/schemas/ServiceMetadata" },
                     hotel: { $ref: "#/components/schemas/HotelScope" },
                     snakeCase: { $ref: "#/components/schemas/OtlpSnakeCaseScope" },
+                    billing: { $ref: "#/components/schemas/BillingInstrumentationScope" },
                     openByDefault: { $ref: "#/components/schemas/OtlpOpenByDefaultScope" },
                     pattern: { $ref: "#/components/schemas/OtlpPatternScope" },
                     grant: { $ref: "#/components/schemas/AccessGrant" },
@@ -1056,6 +1062,7 @@ describe("ADS-0014 Redocly lint rules", () => {
           "#/components/schemas/ServiceMetadata/properties/version",
           "#/components/schemas/HotelScope/properties/version",
           "#/components/schemas/OtlpSnakeCaseScope/properties/version",
+          "#/components/schemas/BillingInstrumentationScope/properties/version",
           "#/components/schemas/OtlpOpenByDefaultScope/properties/version",
           "#/components/schemas/OtlpPatternScope/properties/version",
           "#/components/schemas/AccessGrant/properties/scope/properties/version",
@@ -1070,6 +1077,114 @@ describe("ADS-0014 Redocly lint rules", () => {
           `${responseSchema}/properties/wrappedScope/anyOf/0/properties/version`,
         ].sort(),
       );
+    });
+
+    it("resolves an OTLP scope's external attributes array against its own document", async () => {
+      await writeFile(
+        join(harness.tempDir, "otlp-attributes.yaml"),
+        stringifyYaml({
+          KeyValueArray: { type: "array", items: { $ref: "#/KeyValue" } },
+          KeyValue: {
+            type: "object",
+            properties: { key: { type: "string" }, value: { type: "string" } },
+            additionalProperties: false,
+          },
+        }),
+        "utf8",
+      );
+      const doc = minimalDoc({
+        components: {
+          schemas: {
+            OtlpScope: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                version: { type: "string" },
+                attributes: { $ref: "./otlp-attributes.yaml#/KeyValueArray" },
+              },
+              additionalProperties: false,
+            },
+          },
+        },
+        paths: {
+          "/v1/scopes": {
+            get: {
+              operationId: "getScope",
+              responses: {
+                "200": jsonResponse("Scope.", { $ref: "#/components/schemas/OtlpScope" }),
+              },
+            },
+          },
+        },
+      });
+
+      const findings = await harness.lintDoc(doc, {
+        configPath: isolatedConfigPath,
+        rulesFilter: [RULE],
+      });
+      expect(findings).toEqual([]);
+    });
+
+    it("still flags a same-named scope from another document that isn't an OTLP scope", async () => {
+      await writeFile(
+        join(harness.tempDir, "otlp-scope-collision.yaml"),
+        stringifyYaml({
+          components: {
+            schemas: {
+              OtlpScope: {
+                type: "object",
+                properties: {
+                  name: { type: "string" },
+                  version: { type: "string" },
+                  tenantId: { type: "string" },
+                },
+              },
+            },
+          },
+        }),
+        "utf8",
+      );
+      const doc = minimalDoc({
+        components: {
+          schemas: {
+            OtlpScope: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                version: { type: "string" },
+                droppedAttributesCount: { type: "integer" },
+              },
+              additionalProperties: false,
+            },
+          },
+        },
+        paths: {
+          "/v1/scopes": {
+            get: {
+              operationId: "getScopes",
+              responses: {
+                "200": jsonResponse("Scopes.", {
+                  type: "object",
+                  properties: {
+                    local: { $ref: "#/components/schemas/OtlpScope" },
+                    external: { $ref: "./otlp-scope-collision.yaml#/components/schemas/OtlpScope" },
+                  },
+                }),
+              },
+            },
+          },
+        },
+      });
+
+      // Only the external schema is reported: the local scope qualifies, and its exemption
+      // must not carry over to the same pointer in another document.
+      const findings = await harness.lintDoc(doc, {
+        configPath: isolatedConfigPath,
+        rulesFilter: [RULE],
+      });
+      expect(findings.map((f) => f.pointer)).toEqual([
+        "#/components/schemas/OtlpScope/properties/version",
+      ]);
     });
   });
 
