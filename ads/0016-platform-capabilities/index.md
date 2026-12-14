@@ -3,12 +3,12 @@ title: "ADS-0016: Platform Capabilities"
 sidebarTitle: "ADS-0016 · Platform Capabilities"
 description: "How x-photon-platforms describes which messaging platforms support an operation, input choice, or received Message in one API version."
 ads: "0016"
-updated: "2026-12-11"
+updated: "2026-12-14"
 ---
 
 # ADS-0016: Platform Capabilities
 
-- **Updated**: 2026-12-11
+- **Updated**: 2026-12-14
 
 A client can read a sticker in a stored Message without being able to send one. Even when a platform accepts text, it might not accept text as part of a multipart Message. OpenAPI describes the values on the wire. `x-photon-platforms` answers a different question: which platforms support **this use** of a value, and under what conditions? This standard uses **MUST**, **MUST NOT**, **SHOULD**, and **MAY** as described in RFC 2119.
 
@@ -26,22 +26,26 @@ This standard covers the public Users, Spaces, and Messages operations under `/v
 
 ### 1. Publish a decision where it applies
 
-A contract publishing platform support **MUST** use `x-photon-platforms` on the following boundaries present in the selected OpenAPI document:
+Platforms can report independently. A **reporting platform** has a positive entry (`true`, a note, or a rule list) on at least one covered **operation** in the selected API version. Take the union across those operations. Neither an entry in the `Platform` enum nor a mark on a schema or field establishes reporting. A positive entry on a schema or field **MUST** refer to a reporting platform.
+
+Publishers **MAY** publish as each platform reports. If none report, the contract **MUST** omit all `x-photon-platforms` marks. Once any platform reports, the contract **MUST** mark every applicable boundary in the selected OpenAPI document:
 
 | Boundary | Where to put the mark |
 | --- | --- |
 | Operation | On each covered Operation Object, including reads, counts, participant operations, and actions. |
 | User address | On the `handle` property used to create or resolve a User. |
 | Space change | On each writable Space PATCH property and each tagged choice of the new value, such as a preset or an image. A nullable wrapper is not another choice. |
-| Message content | On each `oneOf` or `anyOf` alternative at the send, multipart item, and edit replacement uses, **including** alternatives supported nowhere. |
-| Message options | On `parentMessageId`, platform option blocks, and choices that narrow their parent, such as `sendAs`, `richMessage`, and an attachment's `metadata.caption`. A platform-named block applies only to that platform. A block whose fields all follow the block's rules needs only the block mark. |
-| Incoming Message | On the platform's Message schema with `status.const: received`, and separately on its `content` property. The platform key must match `platform.const`. The content map lists positive `contentType` rows, not every type in the reader. |
+| Message content | On each `oneOf` or `anyOf` alternative at the send, multipart item, and edit replacement uses, **including** alternatives no reporting platform supports. |
+| Message options | On shared choices such as `parentMessageId` and an attachment's `metadata.caption`. For a reporting platform, also mark its platform-named option block and choices that narrow that block, such as `sendAs` and `richMessage`. A block whose fields all follow the block's rules needs only the block mark. |
+| Incoming Message | For a reporting platform, mark its Message schema with `status.const: received`, and separately its `content` property. The platform key must match `platform.const`. The content map lists positive `contentType` rows, not every type in the reader. |
+
+For a platform that has not reported, omit the marks on its own received branch, its content, and its option block and nested options. Keep those schemas intact. **Shared** choices still require decisions, even when every reporting platform declines them.
 
 The contract **MAY** mark additional writable properties that differ by platform. Ordinary IDs and structural wrappers need no decision. A mark on a Schema Object that uses `$ref` **MUST** sit beside that `$ref` in OpenAPI 3.1 or later. Moving it to the shared target would change other uses. The extension **MUST NOT** appear on a Reference Object, a response, a path item, or as a document-wide list.
 
 The wire schema **MUST** keep its original requirements, nullability, alternatives, discriminators, and response types. The contract **MUST NOT** add a request field, capability status, or second feature catalog to express these rules. Being able to read, create, send, receive, edit, and delete are separate decisions. Acceptance of a request does not guarantee delivery.
 
-### 2. Use an exhaustive map
+### 2. Use an exhaustive map for reporting platforms
 
 The extension **MUST** be a map keyed by exact values of the document's `Platform` enum. Membership in that enum alone grants nothing. A platform value **MUST** be one of:
 
@@ -49,7 +53,7 @@ The extension **MUST** be a map keyed by exact values of the document's `Platfor
 - a nonblank string: the same, with a display note;
 - a nonempty array of rules. Each rule is an object with one or more of the selectors below and an optional nonblank string `note`. A rule matches only when **all** its selectors match. Matching **any** rule suffices.
 
-`false`, `null`, an empty array, and unknown keys are invalid. An omitted platform in a present map means **no** for this use. An empty map (`{}`) explicitly allows **no** public platforms. An absent required mark means **unknown**, not no. An unmarked structural wrapper adds no restriction.
+`false`, `null`, an empty array, and unknown keys are invalid. A present map omitting a **reporting** platform means **no** for this use. An empty map (`{}`) means no reporting platform supports this use. For a platform that has not reported, the answer is always **unknown**, even on an empty map. An absent required mark also means **unknown**, not no, and blocks publication. An unmarked structural wrapper adds no restriction.
 
 | Selector | Value and scope |
 | --- | --- |
@@ -66,7 +70,7 @@ Selectors are strings, not new HTTP fields. Publishers **MUST** use only selecto
 
 Consumers **MUST** identify the operation or receive role and property or variant path before resolving local `$ref`s. Follow `allOf`, `oneOf`, and `anyOf`, retaining each use's own mark. Match alternatives by their unique string `type.const`, not by position or component name.
 
-Start with the known context. At each boundary keep every compatible combination of one surviving context and one rule for the selected platform, preserving notes. Discard combinations that disagree on a selector. A positive child rule **MUST** be compatible with at least one complete parent combination. A child never widens its parent. For multipart content, the group must qualify and **each** item must qualify in its own content scope under the same conversation and line constraints.
+First check whether the selected platform reports for this API version. If not, stop and report that support is not documented. Otherwise start with the known context. At each boundary keep every compatible combination of one surviving context and one rule for the selected platform, preserving notes. Discard combinations that disagree on a selector. A positive child rule **MUST** be compatible with at least one complete parent combination. A child never widens its parent. For multipart content, the group must qualify and **each** item must qualify in its own content scope under the same conversation and line constraints.
 
 No surviving path means no support, even if another mark is missing. If only incomplete paths survive, report that support is not documented for this API version. Otherwise show the supported combinations, including any remaining conditions and coverage gaps. Consumers **MUST NOT** turn a partially specified context into an unconditional yes.
 
@@ -74,9 +78,32 @@ No surviving path means no support, even if another mark is missing. If only inc
 
 Publishers **MUST** verify support against the public behavior of the selected API version, with positive and negative cases. They **MUST** review new platforms, changed properties and variants before publication. For received content, compare the discriminator set with the previously reviewed set and test inclusion or deliberate exclusion of each new type: an old positive list silently omits it.
 
-Consumers **MUST** use the selected version's document alone. Discover public platforms from positive marks and candidate values from the schemas, including explicitly unsupported values. A version that predates these marks has no documented coverage; consumers **SHOULD** say so instead of borrowing another version's answers or displaying an empty table.
+Consumers **MUST** use the selected version's document alone. Discover reporting platforms from covered operations and candidate values from the schemas, including explicitly unsupported values. A version without marks has no documented coverage; consumers **SHOULD** say so instead of borrowing another version's answers or displaying an empty table.
 
 ## Examples
+
+**Good:** Suppose `Platform` also includes `telegram`, but only `sms` and `email` appear on operations in this version. The empty map says neither reporting platform supports this change. It says nothing about Telegram. The `name` field is shared, so its empty map is required too.
+
+```yaml
+paths:
+  /v1/projects/{id}/spaces/{spaceId}:
+    get:
+      x-photon-platforms: {sms: true, email: true}
+    patch:
+      x-photon-platforms: {}
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateSpaceRequest"
+components:
+  schemas:
+    UpdateSpaceRequest:
+      properties:
+        name:
+          type: [string, "null"]
+          x-photon-platforms: {}
+```
 
 **Good:** The operation permits two pairs. The property narrows them to the dedicated group. The note explains a prerequisite without introducing a selector.
 
@@ -165,10 +192,11 @@ Both rules run at `error` severity in `photon-ads/recommended`. They accept `ign
 | Rule ID | Default Severity | What it enforces |
 | --- | --- | --- |
 | `photon-ads/ads-0016-platforms-valid` | `error` | Checks placement, map keys and values, selector scope, wire discriminators, and compatibility with parent rules. |
-| `photon-ads/ads-0016-platforms-coverage` | `error` | Once a document publishes marks in scope, reports missing decisions on the boundaries in rule 1. Documents without any such marks remain valid. |
+| `photon-ads/ads-0016-platforms-coverage` | `error` | Once a document publishes marks in scope, requires all shared decisions and the received and option decisions for reporting platforms. Documents without any such marks remain valid. |
 
 Lint checks one document at a time. It cannot verify runtime behavior, compare with a previous publication, or infer which new fields narrow their parent. Those decisions require producer review.
 
 ## Changelog
 
+- **2026-12-14**: Scoped negative decisions to platforms reporting on operations in the selected API version.
 - **2026-12-11**: Defined `x-photon-platforms` for Users, Spaces, and Messages.

@@ -632,6 +632,7 @@ describe("ADS-0016 platform capabilities", () => {
     const input = (branch: Record<string, unknown>) =>
       doc(
         {
+          [USERS]: { get: mark({ future: true }) },
           [MESSAGES]: {
             post: {
               ...mark({ other: true }),
@@ -882,6 +883,163 @@ describe("ADS-0016 platform capabilities", () => {
         rule: VALID,
         pointer: `#/components/schemas/Send/properties/content/oneOf/1/${MARK}/other`,
         message: expect.stringContaining("No parent rule"),
+      }),
+    ]);
+  });
+
+  it("allows unreported platform branches and their nested options to remain unmarked", async () => {
+    const input = doc(
+      {
+        [MESSAGES]: {
+          post: write("Send", {}),
+          get: { ...read(ref("Message")), ...mark({ other: true }) },
+        },
+        [SPACES]: { patch: write("Change", {}) },
+      },
+      {
+        ...received({}, {}),
+        Send: {
+          properties: {
+            content: { anyOf: [{ ...tagged("sticker"), ...mark({}) }] },
+            parentMessageId: mark({}),
+            future: ref("Options"),
+            other: mark({}),
+          },
+        },
+        Options: { properties: { richMessage: {}, sendAs: {} } },
+        Change: { properties: { name: mark({}) } },
+      },
+    );
+    expect(await lint(input)).toEqual([]);
+  });
+
+  it("requires both received marks, the option block and nested choices for a read-only reporter", async () => {
+    for (const decision of ["Stored identities.", [{ lineType: "shared" }]]) {
+      const problems = await lint(
+        doc(
+          {
+            [MESSAGES]: {
+              post: write("Send", {}),
+              get: { ...read(ref("Message")), ...mark({ other: true }) },
+            },
+            [USERS]: { get: mark({ future: decision }) },
+          },
+          {
+            ...received({}, {}),
+            Send: { properties: { future: { anyOf: [ref("Options"), { type: "null" }] } } },
+            Options: { properties: { richMessage: {}, sendAs: {} } },
+          },
+        ),
+      );
+      expect(problems.every((p) => p.rule === COVERAGE)).toBe(true);
+      expect(problems.map((p) => p.pointer).sort()).toEqual([
+        "#/components/schemas/Incoming",
+        "#/components/schemas/Incoming/properties/content",
+        "#/components/schemas/Options/properties/richMessage",
+        "#/components/schemas/Options/properties/sendAs",
+        "#/components/schemas/Send/properties/future",
+      ]);
+    }
+  });
+
+  it("still requires every shared decision when no reporter permits the operation", async () => {
+    const problems = await lint(
+      doc(
+        {
+          [MESSAGES]: {
+            post: write("Send", {}),
+            get: { ...read(ref("Message")), ...mark({ other: true }) },
+          },
+          [MESSAGE]: { patch: write("Edit", {}) },
+          [SPACES]: { patch: write("Change", {}) },
+          [USERS]: { post: write("Address", {}) },
+        },
+        {
+          ...received({}, {}),
+          Change: { properties: { background: { oneOf: [tagged("preset")] } } },
+          Address: { properties: { handle: {} } },
+          Send: {
+            properties: {
+              content: { anyOf: [ref("Group"), ref("Attachment")] },
+              parentMessageId: {},
+              future: { properties: { richMessage: {}, sendAs: {} } },
+            },
+          },
+          Group: { properties: { type: { const: "group" }, parts: { items: ref("Part") } } },
+          Part: { anyOf: [tagged("text")] },
+          Attachment: {
+            properties: {
+              type: { const: "attachment" },
+              metadata: { properties: { caption: {} } },
+            },
+          },
+          Edit: { properties: { content: { anyOf: [tagged("text")] } } },
+        },
+      ),
+    );
+    expect(problems.every((p) => p.rule === COVERAGE)).toBe(true);
+    expect(problems.map((p) => p.pointer).sort()).toEqual([
+      "#/components/schemas/Address/properties/handle",
+      "#/components/schemas/Attachment/properties/metadata/properties/caption",
+      "#/components/schemas/Change/properties/background",
+      "#/components/schemas/Change/properties/background/oneOf/0",
+      "#/components/schemas/Edit/properties/content/anyOf/0",
+      "#/components/schemas/Part/anyOf/0",
+      "#/components/schemas/Send/properties/content/anyOf/0",
+      "#/components/schemas/Send/properties/content/anyOf/1",
+      "#/components/schemas/Send/properties/parentMessageId",
+    ]);
+  });
+
+  it("does not let a received mark or option introduce a platform absent from operation decisions", async () => {
+    const problems = await lint(
+      doc(
+        {
+          [MESSAGES]: {
+            get: { ...read(ref("Message")), ...mark({ other: true }) },
+            post: write("Send", { other: true }),
+          },
+        },
+        {
+          ...received(mark({ future: true }), mark({ future: [{ contentType: "text" }] })),
+          Send: { properties: { future: { properties: { richMessage: mark({ future: true }) } } } },
+        },
+      ),
+    );
+    expect(
+      problems.every((p) => p.rule === VALID && p.message.includes("No covered operation reports")),
+    ).toBe(true);
+    expect(problems.map((p) => p.pointer).sort()).toEqual([
+      `#/components/schemas/Incoming/properties/content/${MARK}/future/0`,
+      `#/components/schemas/Incoming/${MARK}/future`,
+      `#/components/schemas/Send/properties/future/properties/richMessage/${MARK}/future`,
+    ]);
+  });
+
+  it("does not treat malformed or unrelated operation entries as reports", async () => {
+    const problems = await lint(
+      doc(
+        {
+          [MESSAGE]: { get: { ...read(ref("Message")), ...mark({ other: true }) } },
+          [USERS]: { get: mark({ future: [{ status: "yes" }] }) },
+          "/v1/projects/{projectId}/calls": { get: mark({ future: true }) },
+        },
+        received({}, {}),
+      ),
+    );
+    expect(problems.every((p) => p.rule === VALID)).toBe(true);
+    expect(problems.map((p) => p.pointer).sort()).toEqual([
+      `${pointer("/v1/projects/{projectId}/calls", "get")}/${MARK}`,
+      `${pointer(USERS, "get")}/${MARK}/future/0/status`,
+    ]);
+  });
+
+  it("does not accept a publication made entirely of empty maps as a platform report", async () => {
+    const problems = await lint(doc({ [USERS]: { get: mark({}) }, [MESSAGES]: { get: mark({}) } }));
+    expect(problems).toEqual([
+      expect.objectContaining({
+        rule: COVERAGE,
+        message: expect.stringContaining("Omit x-photon-platforms"),
       }),
     ]);
   });

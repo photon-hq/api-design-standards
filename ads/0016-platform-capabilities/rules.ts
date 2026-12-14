@@ -36,14 +36,14 @@ export const ADS_0016_METADATA: AdsStandardMetadata = {
     ),
     errorRule(
       "ads-0016-platforms-coverage",
-      "A document publishing platform support must cover messaging operations, writable choices, content alternatives, and received Messages.",
+      "A document publishing platform support must cover every shared choice and each reporting platform's received Messages and send options.",
     ),
   ],
 };
 
 const MARK = "x-photon-platforms";
 const MESSAGING_PATH = /^\/v1\/projects\/\{[^/]+\}\/(users|spaces|messages)(?:\/|$)/;
-type Row = Record<string, string>;
+type Row = Record<string, string> & { platform: string };
 type ParentMatches = Map<string, { location: RedoclyLocation; platform: string; matched: boolean }>;
 interface Scope {
   optional?: boolean;
@@ -97,6 +97,7 @@ function readRow(
     if (key === "note") {
       if (!isText(value)) {
         report(location.child(key), "A platform rule note must be a nonblank string.");
+        return;
       }
     } else if (isText(value) && validSelector(key, value, platform, scope, raw)) {
       row[key] = value;
@@ -122,7 +123,7 @@ function intersect(
   const map = site.node[MARK];
   const location = site.location.child(MARK);
   if (!isRecord(map)) {
-    report(location, `${MARK} must be a platform map. Use {} for no public platforms.`);
+    report(location, `${MARK} must be a platform map. Use {} for no reporting platforms.`);
     return parents;
   }
   const result: Row[] = [];
@@ -211,6 +212,7 @@ function checkDocument(
     }
   }
   const initial: Row[] = Array.from(platforms, (platform) => ({ platform }));
+  const reporters = new Set<string>();
   const missing: RedoclyLocation[] = [];
   const parentMatches: ParentMatches = new Map();
   let adopted = false;
@@ -218,7 +220,10 @@ function checkDocument(
   function reportContradictions() {
     for (const { location, platform, matched } of parentMatches.values()) {
       if (!matched) {
-        invalid(location, `No parent rule permits this combination for "${platform}".`);
+        const detail = reporters.has(platform)
+          ? ""
+          : " No covered operation reports this platform.";
+        invalid(location, `No parent rule permits this combination for "${platform}".${detail}`);
       }
     }
     parentMatches.clear();
@@ -241,14 +246,18 @@ function checkDocument(
           `${MARK} beside a schema $ref requires OpenAPI 3.1 or later.`,
         );
       }
-      if (!coverage) {
-        rows = intersect(use, rows, scope, platforms, report, parentMatches);
-      }
+      rows = intersect(use, rows, scope, platforms, invalid, parentMatches);
     }
     return rows;
   }
 
   const targets = new Map<string, Set<string>>();
+  const received: Array<{
+    branch: Site | Site[];
+    platform: string | undefined;
+    content: Site[];
+    tags: Set<string>;
+  }> = [];
   const messageRoots = new Set<UnknownRecord>();
   function message(site: Site) {
     if (messageRoots.has(site.node)) {
@@ -279,11 +288,7 @@ function checkDocument(
             "A received Message must identify its platform with platform.const.",
           );
         }
-        const rows = mark(
-          marked.length ? marked : branch,
-          initial.filter((row) => row.platform === platform),
-        );
-        mark(content, rows, { incoming: true, content: tags });
+        received.push({ branch: marked.length ? marked : branch, platform, content, tags });
       } else if (platform) {
         const types = targets.get(platform) ?? new Set<string>();
         for (const tag of tags) {
@@ -318,6 +323,28 @@ function checkDocument(
         }
       }
     }
+  }
+  const decisions = covered.map((op) => {
+    const messages = op.resource === "messages";
+    const mutation = messages && (op.method === "patch" || op.method === "delete");
+    const scope = mutation ? { targets } : {};
+    const rows = mark(op, initial, scope);
+    if (isRecord(op.node[MARK])) {
+      for (const row of rows) {
+        reporters.add(row.platform);
+      }
+    }
+    return { op, messages, scope, rows };
+  });
+  const reportingRows = initial.filter((row) => reporters.has(row.platform));
+  for (const { branch, platform, content, tags } of received) {
+    const optional = platform !== undefined && platforms.has(platform) && !reporters.has(platform);
+    const rows = mark(
+      branch,
+      reportingRows.filter((row) => row.platform === platform),
+      { optional },
+    );
+    mark(content, rows, { incoming: true, content: tags, optional });
   }
   reportContradictions();
 
@@ -365,11 +392,8 @@ function checkDocument(
     return { tags, allowed };
   }
 
-  for (const op of covered) {
-    const messages = op.resource === "messages";
-    const mutation = messages && (op.method === "patch" || op.method === "delete");
-    const scope = mutation ? { targets } : {};
-    const operationRows = mark(op, initial, scope);
+  for (const { op, messages, scope, rows } of decisions) {
+    const operationRows = isRecord(op.node[MARK]) ? rows : reportingRows;
     function request(site: Site, choices: Site[]) {
       const rows = mark(choices, operationRows, { ...scope, optional: true });
       const fields = schemas.properties([site, ...choices]);
@@ -398,7 +422,8 @@ function checkDocument(
           op.method === "post" &&
           (name === "parentMessageId" || platforms.has(name))
         ) {
-          const scope = { content: options?.tags ?? new Set<string>() };
+          const optional = platforms.has(name) && !reporters.has(name);
+          const scope = { content: options?.tags ?? new Set<string>(), optional };
           const allowed = options?.allowed ?? rows;
           const parents = mark(
             field,
@@ -408,7 +433,7 @@ function checkDocument(
           for (const [key, option] of schemas.properties(field)) {
             mark(option, parents, {
               ...scope,
-              optional: key !== "sendAs" && key !== "richMessage",
+              optional: optional || (key !== "sendAs" && key !== "richMessage"),
             });
           }
         } else {
@@ -428,8 +453,18 @@ function checkDocument(
   }
 
   if (coverage && adopted) {
+    const [first] = covered;
+    if (
+      first &&
+      covered.every(({ node }) => isRecord(node[MARK]) && Object.keys(node[MARK]).length === 0)
+    ) {
+      report(
+        first.location.child(MARK),
+        `Omit ${MARK} when no covered operation reports a platform.`,
+      );
+    }
     for (const location of missing) {
-      report(location, `Missing ${MARK} decision. Use {} for no public platforms.`);
+      report(location, `Missing ${MARK} decision. Use {} for no reporting platforms.`);
     }
   }
   for (const location of hosts.values()) {
