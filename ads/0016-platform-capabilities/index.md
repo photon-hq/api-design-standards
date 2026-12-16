@@ -3,12 +3,12 @@ title: "ADS-0016: Platform Capabilities"
 sidebarTitle: "ADS-0016 · Platform Capabilities"
 description: "How x-photon-platforms describes which messaging platforms support an operation, input choice, or received Message in one API version."
 ads: "0016"
-updated: "2026-12-11"
+updated: "2026-12-16"
 ---
 
 # ADS-0016: Platform Capabilities
 
-- **Updated**: 2026-12-11
+- **Updated**: 2026-12-16
 
 A client can read a sticker in a stored Message without being able to send one. Even when a platform accepts text, it might not accept text as part of a multipart Message. OpenAPI describes the values on the wire. `x-photon-platforms` answers a different question: which platforms support **this use** of a value, and under what conditions? This standard uses **MUST**, **MUST NOT**, **SHOULD**, and **MAY** as described in RFC 2119.
 
@@ -58,7 +58,7 @@ The extension **MUST** be a map keyed by exact values of the document's `Platfor
 | `handleKind` | `phone` or `email` on the User address input. |
 | `contentType` | The exact `type.const` at the relevant content use. A send option refers to the top-level send. A received content rule **MUST** specify a type from that platform's received content schema. |
 | `targetContentType` | On Message PATCH or DELETE, the original **outbound** Message's content discriminator for that platform, not the replacement type or today's send permissions. A received-only type is not an edit or delete target. |
-| `format` | The current text's format (`plain`, `markdown`, or `html`). A multipart item's format is local to that item. |
+| `format` | The current text's format (`plain`, `markdown`, `xml`, or `html`). A multipart item's format is local to that item. |
 
 Selectors are strings, not new HTTP fields. Publishers **MUST** use only selectors meaningful at the marked use. Consumers **MUST NOT** interpret notes or descriptions as predicates. A note can explain a limit or prerequisite, but authorization, assignment, consent, timing, composition, and delivery remain runtime checks.
 
