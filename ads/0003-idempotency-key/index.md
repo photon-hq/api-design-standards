@@ -3,12 +3,12 @@ title: "ADS-0003: Idempotency-Key"
 sidebarTitle: "ADS-0003 · Idempotency-Key"
 description: "Where Photon public HTTP APIs accept the Idempotency-Key request header, its format, scope, and retry semantics, and the problem responses it requires."
 ads: "0003"
-updated: "2026-12-04"
+updated: "2026-12-11"
 ---
 
 # ADS-0003: Idempotency-Key
 
-- **Updated**: 2026-12-04
+- **Updated**: 2026-12-11
 
 The `Idempotency-Key` request header lets a client retry a non-idempotent request without repeating its side effect. Methods that HTTP already defines as idempotent do not need it, and a key that every request must carry makes plain retries fail. This standard defines which operations may declare `Idempotency-Key`, the key format, how servers scope and deduplicate keyed requests, and the responses clients can rely on. It is part of Photon API Design Standards and uses the keywords **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT**, and **MAY** as described in RFC 2119.
 
@@ -237,7 +237,7 @@ paths:
 
 ## Lint Rules
 
-The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS-0003 with the following deterministic OpenAPI 3 rules. They find the header by a case-insensitive name match and check every operation-level and path-level declaration. An operation-level parameter overrides a path-level one only when its name matches exactly, as OpenAPI defines. The rules follow `$ref` parameters, path items, responses, and schemas, and look through `oneOf`, `anyOf`, and `allOf` problem schemas. A problem counts when its component schema name or its `code` constant matches. The rules do not accept `ignore` entries: an operation that violates this standard fails lint until it is fixed.
+The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS-0003 with the following deterministic OpenAPI 3 rules. They find the header by a case-insensitive name match and check every operation-level and path-level declaration. An operation-level parameter overrides a path-level one only when its name matches exactly, as OpenAPI defines. The rules follow `$ref` parameters, path items, responses, and schemas, and look through `oneOf`, `anyOf`, and `allOf` problem schemas. A problem counts when its component schema name or its `code` constant matches. `photon-ads/ads-0003-create-idempotency-key` accepts rule-level `ignore` entries by `path` and optional `method`. The other rules do not accept `ignore` entries: an operation that violates them fails lint until it is fixed.
 
 | Rule ID | Default Severity | What it enforces |
 | --- | --- | --- |
@@ -248,14 +248,25 @@ The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS
 | `photon-ads/ads-0003-idempotency-no-required-problem` | `error` | Rejects any operation response whose schema references `IdempotencyKeyRequiredProblem` or the `IDEMPOTENCY_KEY_REQUIRED` code. |
 | `photon-ads/ads-0003-idempotent-replayed-header` | `error` | Rejects an `Idempotent-Replayed` response header on any operation that is not a `POST` or `PATCH` operation declaring `Idempotency-Key`. It does not require the header. |
 | `photon-ads/ads-0003-idempotency-problems` | `error` | On `POST` and `PATCH` operations that declare `Idempotency-Key`, requires `application/problem+json` responses for `400` `IdempotencyKeyInvalidProblem`, `409` `IdempotencyRequestInProgressProblem` with a `Retry-After` header, `422` `IdempotencyKeyReusedProblem`, and `503` `IdempotencyUnavailableProblem`, and rejects `IdempotencyConflictProblem` on `409` and `422`. |
-| `photon-ads/ads-0003-create-idempotency-key` | `warn` | Reports a `POST` operation that creates a resource in a collection and declares no `Idempotency-Key` header parameter. It finds create operations with the same test as `photon-ads/ads-0005-standard-status-codes`. |
+| `photon-ads/ads-0003-create-idempotency-key` | `error` | Reports a `POST` operation that creates a resource in a collection and declares no `Idempotency-Key` header parameter. It finds create operations with the same test as `photon-ads/ads-0005-standard-status-codes`. |
 
-`photon-ads/ads-0003-create-idempotency-key` is a warning, not an error, because rule 1 recommends the key on create operations but does not require it. A create operation without the key does not fail lint.
+The lint reports `photon-ads/ads-0003-create-idempotency-key` as an error. Rule 1 says that a create operation **SHOULD** declare the key, so a create operation that is a deliberate exception records why in an `ignore` entry. An example is a create-or-get by a natural identity, where a retry returns the resource that the first request created instead of creating a duplicate:
+
+```yaml
+rules:
+  photon-ads/ads-0003-create-idempotency-key:
+    severity: error
+    ignore:
+      - path: /v1/projects/{projectId}/contacts
+        method: post
+        reason: Creates or returns the contact for the given handle, so a retry returns the same contact and creates no duplicate.
+```
 
 Lint cannot tell an idempotent `PATCH` operation from a non-idempotent one, so the rules allow an optional `Idempotency-Key` on every `PATCH` operation. Rules 3, 5, 6, and 7 and the runtime parts of rule 4 describe server behavior that an OpenAPI document cannot show, so lint does not check them.
 
 ## Changelog
 
+- **2026-12-11**: A create operation without `Idempotency-Key` is a lint error instead of a warning, and a create operation that is a deliberate exception records why in an `ignore` entry.
 - **2026-12-04**: Added that a create operation should declare `Idempotency-Key`, with a lint warning when it does not.
 - **2026-11-30**: Approved and published as `ADS-0003`.
 - **2026-11-30**: Added the fingerprint-before-in-flight precedence, one-time secret, and crash recovery rules, and added `TRACE` to the methods that must not declare `Idempotency-Key`.

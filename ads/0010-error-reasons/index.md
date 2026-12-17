@@ -3,12 +3,12 @@ title: "ADS-0010: Error Reasons"
 sidebarTitle: "ADS-0010 · Error Reasons"
 description: "When one error code covers several fixes, the problem carries a separate machine-readable reason, so a client can choose the fix without parsing detail."
 ads: "0010"
-updated: "2026-12-07"
+updated: "2026-12-11"
 ---
 
 # ADS-0010: Error Reasons
 
-- **Updated**: 2026-12-07
+- **Updated**: 2026-12-11
 
 Photon errors are RFC 9457 problem details with a stable `code`. Some codes cover more than one fix. For example, `ENTITLEMENT_REQUIRED` can mean that the organization needs a payment card, a plan upgrade, or to pay an overdue balance. The code alone does not tell a client which fix to offer, and `detail` is text for people, not for programs. This standard adds a separate `reason` member that names the cause, defines its format, and says how clients read it. It is part of Photon API Design Standards and uses the keywords **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT**, and **MAY** as described in RFC 2119.
 
@@ -211,19 +211,19 @@ if (problem.detail?.includes("payment card")) {
 
 ## Lint Rules
 
-The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) checks ADS-0010 with the following deterministic OpenAPI 3 rules. Both rules run at `warn` severity in `photon-ads/recommended`. They read the schema of every `4xx`, `5xx`, `4XX`, `5XX`, and `default` response of every operation, for `application/problem+json` and other JSON media types. Like the `ADS-0001`–`ADS-0008` rules, they skip synthetic third-party callback stubs (`ADS-0012`): operations marked `"x-photon-documented": false` under the exact lowercase `/v1/internal/` prefix with at least one non-empty suffix segment, and PathItems whose declared operations are all such stubs. They follow `$ref`, merge `allOf`, and check each `oneOf` and `anyOf` branch as its own problem, up to 256 distinct object variants per response schema. A schema past that bound is reported as not fully checked, rather than its remaining branches being skipped silently. A problem that several operations share is reported once, at the `code` or `reason` property to change. Both rules accept rule-level `ignore` entries: `path` with an optional `method`, and `schema` for a component problem schema.
+The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) checks ADS-0010 with the following deterministic OpenAPI 3 rules. Both rules run at `error` severity in `photon-ads/recommended`. They read the schema of every `4xx`, `5xx`, `4XX`, `5XX`, and `default` response of every operation, for `application/problem+json` and other JSON media types. Like the `ADS-0001`–`ADS-0008` rules, they skip synthetic third-party callback stubs (`ADS-0012`): operations marked `"x-photon-documented": false` under the exact lowercase `/v1/internal/` prefix with at least one non-empty suffix segment, and PathItems whose declared operations are all such stubs. They follow `$ref`, merge `allOf`, and check each `oneOf` and `anyOf` branch as its own problem, up to 256 distinct object variants per response schema. A schema past that bound is reported as not fully checked, rather than its remaining branches being skipped silently. A problem that several operations share is reported once, at the `code` or `reason` property to change. Both rules accept rule-level `ignore` entries: `path` with an optional `method`, and `schema` for a component problem schema. A problem schema that is a deliberate exception records why in an entry with a `reason`.
 
 | Rule ID | Default Severity | What it enforces |
 | --- | --- | --- |
-| `photon-ads/ads-0010-problem-reason` | `warn` | When a problem's `code` is a `const` or single-value `enum` listed in the rule's `codes` option, requires a top-level `reason` property that is listed in `required`. The `codes` option is empty by default, so the rule reports nothing until it is configured. |
-| `photon-ads/ads-0010-reason-shape` | `warn` | For a problem that declares a top-level `reason`, requires `reason` in `required`, a non-nullable string, `enum` and `const` values that match `^[a-z][a-z0-9_]*$` with at most 63 characters, `minLength: 1` when the string has no `enum` or `const`, and a `code` property on the problem. A `reason` without an `enum` passes only when its own schema, or every `anyOf` and `oneOf` branch, directly or through `allOf` or `$ref`, declares a `minLength` of at least 1, a non-empty `const`, or an `enum` without an empty string. `pattern` and `format` do not count. |
+| `photon-ads/ads-0010-problem-reason` | `error` | When a problem's `code` is a `const` or single-value `enum` listed in the rule's `codes` option, requires a top-level `reason` property that is listed in `required`. The `codes` option is empty by default, so the rule reports nothing until it is configured. |
+| `photon-ads/ads-0010-reason-shape` | `error` | For a problem that declares a top-level `reason`, requires `reason` in `required`, a non-nullable string, `enum` and `const` values that match `^[a-z][a-z0-9_]*$` with at most 63 characters, `minLength: 1` when the string has no `enum` or `const`, and a `code` property on the problem. A `reason` without an `enum` passes only when its own schema, or every `anyOf` and `oneOf` branch, directly or through `allOf` or `$ref`, declares a `minLength` of at least 1, a non-empty `const`, or an `enum` without an empty string. `pattern` and `format` do not count. |
 
 Set the codes that cover several fixes (rule 1) with the `codes` option:
 
 ```yaml
 rules:
   photon-ads/ads-0010-problem-reason:
-    severity: warn
+    severity: error
     codes:
       - ENTITLEMENT_REQUIRED
       - PROMOTION_CODE_REJECTED
@@ -233,4 +233,5 @@ When a listed code has a `reason` that is not in `required`, both rules report i
 
 ## Changelog
 
+- **2026-12-11**: The lint reports both checks as errors instead of warnings, so a problem schema that is a deliberate exception records why in an `ignore` entry.
 - **2026-12-07**: Approved and published as `ADS-0010`.

@@ -212,7 +212,7 @@ afterAll(async () => {
 });
 
 describe("ADS-0010 unit helpers", () => {
-  it("exposes metadata for both ADS-0010 rules at warn severity", () => {
+  it("exposes metadata for both ADS-0010 rules at error severity", () => {
     expect(ADS_0010_METADATA.ads).toBe("0010");
     expect(ADS_0010_METADATA.slug).toBe("ads-0010");
     expect(ADS_0010_METADATA.folder).toBe("0010-error-reasons");
@@ -220,7 +220,7 @@ describe("ADS-0010 unit helpers", () => {
       "photon-ads/ads-0010-problem-reason",
       "photon-ads/ads-0010-reason-shape",
     ]);
-    expect(ADS_0010_METADATA.rules.every((rule) => rule.severity === "warn")).toBe(true);
+    expect(ADS_0010_METADATA.rules.every((rule) => rule.severity === "error")).toBe(true);
   });
 
   it("accepts lowercase snake_case reason values up to 63 characters", () => {

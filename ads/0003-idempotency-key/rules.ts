@@ -64,7 +64,6 @@ export const ADS_0003_METADATA: AdsStandardMetadata = {
     adsRule(
       "ads-0003-create-idempotency-key",
       "A `POST` operation that creates a resource in a collection should declare an `Idempotency-Key` header parameter.",
-      "warn",
     ),
   ],
 };
@@ -456,7 +455,7 @@ export const ads0003IdempotencyProblems = operationRule((entry, ctx) => {
   }
 });
 
-export const ads0003CreateIdempotencyKey = createRootRule(({ root, ctx }) => {
+export const ads0003CreateIdempotencyKey = createRootRule(({ root, ctx, ignoreMatcher }) => {
   const { entries, byStructuralKey } = collectIndexedPaths(root, ctx);
   const createPaths = new Set(
     entries
@@ -467,7 +466,8 @@ export const ads0003CreateIdempotencyKey = createRootRule(({ root, ctx }) => {
     if (
       entry.method === "post" &&
       entry.idempotencyKeys.length === 0 &&
-      createPaths.has(entry.pathTemplate)
+      createPaths.has(entry.pathTemplate) &&
+      !ignoreMatcher.isIgnored({ path: entry.pathTemplate, method: entry.method })
     ) {
       ctx.report({
         message: `${label(entry)} creates a resource in a collection but does not declare "Idempotency-Key". Declare an optional "Idempotency-Key" header so a client can retry the create without creating a duplicate (ADS-0003).`,
