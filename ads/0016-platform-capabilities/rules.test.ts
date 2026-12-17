@@ -181,6 +181,7 @@ describe("ADS-0016 platform capabilities", () => {
             future: [
               { contentType: "message.update", note: "Inbound edit." },
               { contentType: "text", format: "plain" },
+              { contentType: "text", format: "xml" },
             ],
           }),
         ),

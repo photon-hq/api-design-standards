@@ -70,7 +70,8 @@ function validSelector(
       return scope.handle && (value === "phone" || value === "email");
     case "format":
       return (
-        (scope.text || raw.contentType === "text") && ["plain", "markdown", "html"].includes(value)
+        (scope.text || raw.contentType === "text") &&
+        ["plain", "markdown", "xml", "html"].includes(value)
       );
     case "contentType":
       return scope.content?.has(value);
