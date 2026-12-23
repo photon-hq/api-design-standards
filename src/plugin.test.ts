@@ -1,15 +1,18 @@
 import { describe, expect, it } from "vitest";
 import photonAdsPlugin, {
+  ADS_DOCUMENT_PROFILES,
   ADS_RULES,
   ADS_STANDARDS,
   type Ads0012NoInternalPathsOptions,
   type Ads0012SurfaceBoundariesOptions,
+  type AdsDocumentProfile,
   type AdsIgnoreEntry,
   type AdsRuleConfig,
   type AdsRuleOptions,
   createPhotonAdsPlugin,
   getRecommendedRulesConfig,
   getRuleById,
+  getRulesConfigForProfile,
   getStandardByNumber,
   PLUGIN_ID,
 } from "./index.js";
@@ -266,5 +269,50 @@ describe("photon-ads Redocly plugin exports", () => {
       "ads-0016-platforms-coverage",
       "ads-0016-platforms-valid",
     ]);
+  });
+});
+
+describe("document profiles", () => {
+  const recommended = getRecommendedRulesConfig();
+  // `recommended` is pinned rule by rule above, so each map here is exact.
+  const expected: Record<AdsDocumentProfile, Record<string, string>> = {
+    service: recommended,
+    "external-info": {
+      ...recommended,
+      "photon-ads/ads-0013-dated-info-version": "off",
+      "photon-ads/ads-0013-x-photon-versions-valid": "off",
+    },
+    schemas: {
+      ...recommended,
+      "photon-ads/ads-0013-dated-info-version": "off",
+      "photon-ads/ads-0013-x-photon-versions-valid": "off",
+      "photon-ads/ads-0013-webhook-api-version": "off",
+      "photon-ads/ads-0016-platforms-valid": "off",
+    },
+  };
+
+  it("lists every profile", () => {
+    expect(ADS_DOCUMENT_PROFILES).toEqual(["service", "external-info", "schemas"]);
+  });
+
+  it.each(ADS_DOCUMENT_PROFILES)("pins the rule map of %s", (profile) => {
+    const rules = getRulesConfigForProfile(profile);
+    expect(rules).toEqual(expected[profile]);
+    expect(Object.keys(rules)).toHaveLength(64);
+  });
+
+  it("registers recommended and every profile as plugin configs", () => {
+    expect(createPhotonAdsPlugin().configs).toEqual({
+      recommended: { rules: recommended },
+      service: { rules: expected.service },
+      "external-info": { rules: expected["external-info"] },
+      schemas: { rules: expected.schemas },
+    });
+  });
+
+  it("returns a new map on every call", () => {
+    getRulesConfigForProfile("service")["photon-ads/ads-0001-resource-primary-id"] = "off";
+    expect(getRulesConfigForProfile("service")).toEqual(recommended);
+    expect(getRecommendedRulesConfig()).toEqual(recommended);
   });
 });

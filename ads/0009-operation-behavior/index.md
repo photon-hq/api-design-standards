@@ -3,12 +3,12 @@ title: "ADS-0009: Operation Behavior Marks"
 sidebarTitle: "ADS-0009 · Operation Behavior"
 description: "Every operation declares x-photon-behavior with readOnly, destructive, idempotent and openWorld, which map one to one to MCP tool annotations, so clients know how careful to be."
 ads: "0009"
-updated: "2026-12-11"
+updated: "2026-12-23"
 ---
 
 # ADS-0009: Operation Behavior Marks
 
-- **Updated**: 2026-12-11
+- **Updated**: 2026-12-23
 
 Clients read the behavior marks of an operation to decide how careful to be. A CLI decides whether to ask a person to confirm before it runs the operation. A client decides whether to retry it automatically. The MCP server decides which tool annotations to publish. A mark that calls an operation safer than it is removes a confirmation, so every operation declares its marks, and every value is checked. This standard defines the `x-photon-behavior` OpenAPI extension, what each mark means, and how the marks are checked. It is part of Photon API Design Standards and uses the keywords **MUST**, **MUST NOT**, **SHOULD**, and **MAY** as described in RFC 2119.
 
@@ -93,10 +93,10 @@ x-photon-behavior:
 - An operation with `readOnly: true` **MUST NOT** set `destructive: true`.
 - A `POST` or `PATCH` operation that declares the `Idempotency-Key` header (ADS-0003) **MUST** set `idempotent: false`. If sending it again without a key has no further effect, it sets `idempotent: true` and does not declare the header, as ADS-0003 says for a merge `PATCH`.
 - A `POST` or `PATCH` operation without `Idempotency-Key` **MAY** set `idempotent: true` when sending it again has no further effect, such as a merge `PATCH`, a `POST .../cancel`, or a read-only `POST` such as a search or a preview.
-- A `PUT`, `PATCH`, or `DELETE` operation that changes something **SHOULD** set `destructive: true`, because it can overwrite or remove existing state.
-- A `PUT` or `DELETE` operation **SHOULD** set `idempotent: true`, because RFC 9110 defines these methods as idempotent.
+- A `PUT`, `PATCH`, or `DELETE` operation that changes something **MUST** set `destructive: true`, because it can overwrite or remove existing state.
+- A `PUT` or `DELETE` operation **MUST** set `idempotent: true`, because RFC 9110 defines these methods as idempotent. An operation whose repetition has a further effect **MUST** be a `POST`.
 
-The lint reports the last two items as errors. An operation that is a deliberate exception records why in an `ignore` entry: one that only adds something the caller can remove through the API, such as a `PATCH` that only appends an item the caller can delete, a `DELETE` that changes no stored state, such as one that stops a typing indicator, or a `PUT` or `DELETE` whose repetition has a further effect.
+The last two items hold even when an operation does less than its method allows. A `PATCH` that only appends an item, or a `DELETE` that only stops a typing indicator, sets `destructive: true`: a mark that is too cautious costs at most one confirmation. To offer an append as `destructive: false`, model it as a `POST` that creates the item.
 
 ### 5. `x-photon-mcp` only says whether the MCP server offers the operation
 
@@ -297,7 +297,7 @@ paths:
 
 ## Lint Rules
 
-The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS-0009 with the following deterministic OpenAPI 3 rules. They check every operation under `paths`, follow `$ref` path items and parameters, and skip `webhooks` and `callbacks`. They find `Idempotency-Key` by a case-insensitive name match at the operation level and the path level, as ADS-0003 does. A rule checks only the marks that are present and boolean, so `photon-ads/ads-0009-behavior-declared` alone reports a missing or malformed `x-photon-behavior`. All four rules accept rule-level `ignore` entries by `path` and optional `method`.
+The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS-0009 with the following deterministic OpenAPI 3 rules. They check every operation under `paths`, follow `$ref` path items and parameters, and skip `webhooks` and `callbacks`. They find `Idempotency-Key` by a case-insensitive name match at the operation level and the path level, as ADS-0003 does. A rule checks only the marks that are present and boolean, so `photon-ads/ads-0009-behavior-declared` alone reports a missing or malformed `x-photon-behavior`.
 
 The rules skip an operation marked `"x-photon-documented": false`. In the unified verification document of `ADS-0012` rule 4, that marker stands for a routed endpoint without a published definition, so the operation has no marks to check. `photon-ads/ads-0012-surface-boundaries` reports the endpoint unless it is a third-party callback under `/v1/internal/`, and the definition that documents it declares its marks under rule 1.
 
@@ -308,22 +308,11 @@ The rules skip an operation marked `"x-photon-documented": false`. In the unifie
 | `photon-ads/ads-0009-behavior-method` | `error` | Rejects a `GET` or `HEAD` with `readOnly: false` or `idempotent: false`, `readOnly: true` together with `destructive: true`, and a `POST` or `PATCH` that declares `Idempotency-Key` and sets `idempotent: true`. |
 | `photon-ads/ads-0009-behavior-review` | `error` | Reports a `PUT`, `PATCH`, or `DELETE` with `destructive: false` (a `PUT` or `PATCH` only when it sets `readOnly: false`), and a `PUT` or `DELETE` with `idempotent: false`. |
 
-To record why a `DELETE` is not destructive, add an `ignore` entry with a reason:
-
-```yaml
-rules:
-  photon-ads/ads-0009-behavior-review:
-    severity: error
-    ignore:
-      - path: /v1/projects/{projectId}/spaces/{spaceId}/typing
-        method: delete
-        reason: Stops a typing indicator and changes no stored state.
-```
-
 `photon-ads/ads-0009-mcp-extension` checks the contract side of rule 5, so it rejects every key that this standard does not define. Rules 2, 3, and 6, and the requirement on readers in rule 5, describe what an OpenAPI document cannot show, so lint does not check them.
 
 ## Changelog
 
+- **2026-12-23**: A `PUT`, `PATCH`, or `DELETE` that changes something **MUST** set `destructive: true`, and a `PUT` or `DELETE` **MUST** set `idempotent: true`, without exceptions recorded outside the contract. An operation whose repetition has a further effect is a `POST`. This replaces the `ignore` entries described on 2026-12-11.
 - **2026-12-11**: The lint reports a `PUT`, `PATCH`, or `DELETE` that is not `destructive: true`, and a `PUT` or `DELETE` that is not `idempotent: true`, as errors instead of warnings. An operation that is a deliberate exception records why in an `ignore` entry.
 - **2026-12-08**: Approved and published as `ADS-0009`.
 - **2026-12-08**: In the Good example, `createWebhook` declares `Idempotency-Key`, as ADS-0003 recommends for create operations, and `createWebhook` and `sendMessage` declare the idempotency problem responses that ADS-0003 requires with the key.

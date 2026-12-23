@@ -442,13 +442,13 @@ describe("ADS-0009 end-to-end Redocly CLI enforcement", () => {
       ],
     ]);
     expect(problems.map((problem) => problem.message)).toContain(
-      'PATCH "/v1/items/{itemId}" sets "destructive: false", but a PATCH can overwrite existing values. Set "destructive: true", or add an ignore entry whose reason says why the operation only adds what the caller can remove (ADS-0009).',
+      'PATCH "/v1/items/{itemId}" sets "destructive: false", but a PATCH can overwrite existing values. Set "destructive: true" (ADS-0009).',
     );
     expect(problems.map((problem) => problem.message)).toContain(
-      'DELETE "/v1/items/{itemId}" sets "destructive: false", but a DELETE removes existing state. Set "destructive: true", or add an ignore entry whose reason says why the operation changes no stored state (ADS-0009).',
+      'DELETE "/v1/items/{itemId}" sets "destructive: false", but a DELETE removes existing state. Set "destructive: true" (ADS-0009).',
     );
     expect(problems.map((problem) => problem.message)).toContain(
-      'PUT "/v1/items/{itemId}" sets "idempotent: false", but RFC 9110 defines PUT as idempotent. Set "idempotent: true", or add an ignore entry whose reason says why repeating it has a further effect (ADS-0009).',
+      'PUT "/v1/items/{itemId}" sets "idempotent: false", but RFC 9110 defines PUT as idempotent. Set "idempotent: true", or use POST if repeating the operation has a further effect (ADS-0009).',
     );
   });
 

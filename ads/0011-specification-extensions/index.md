@@ -3,12 +3,12 @@ title: "ADS-0011: Specification Extensions"
 sidebarTitle: "ADS-0011 · Extensions"
 description: "When OpenAPI has a field for a fact, the contract uses the field. A Photon extension starts with x-photon- and is named for what it describes."
 ads: "0011"
-updated: "2026-12-07"
+updated: "2026-12-23"
 ---
 
 # ADS-0011: Specification Extensions
 
-- **Updated**: 2026-12-07
+- **Updated**: 2026-12-23
 
 Code generators, documentation renderers, and linters understand the fields that OpenAPI defines. A specification extension is understood only by the tools that know it. A fact that a contract states only in an extension is lost to every other tool. An extension with a generic or unprefixed name cannot be traced to its definition, and it cannot be kept apart from another tool's extension with the same name. This standard defines when a contract uses an OpenAPI field instead of an extension, how Photon names its own extensions, and which tool extensions a contract may use. It is part of Photon API Design Standards and uses the keywords **MUST**, **MUST NOT**, and **MAY** as described in RFC 2119.
 
@@ -68,7 +68,7 @@ When an extension on a `oneOf` or `anyOf` schema names the union's discriminatin
 
 ### 5. Existing extensions
 
-A contract **MAY** keep an existing extension that breaks these rules with an `ignore` entry for its path, path and method, or component schema. Each such entry **MUST** give a `reason`. An `ignore` entry cannot match an extension anywhere else, such as under `info` or `components.parameters`, so such an extension **MUST** be renamed or removed before the contract adopts ADS-0011.
+An existing extension that breaks these rules **MUST** be renamed or removed before the contract adopts ADS-0011.
 
 ## Examples
 
@@ -176,7 +176,7 @@ components:
 
 ## Lint Rules
 
-The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS-0011 with the following deterministic OpenAPI 3 rules. Both rules run at `error` severity in `photon-ads/recommended`. They check the keys of every OpenAPI object that allows specification extensions, at any depth, including schemas and the fields beside a `$ref`. A key that starts with `x-` in any letter case counts as an extension. The keys of maps that the API author names are not extensions: schema property names, header names, paths, response codes, media types, component names, webhook names, `discriminator.mapping`, OAuth `scopes`, and server `variables`. The rules do not look inside example payloads (an `example` value, the items of a schema's `examples`, or the `value` of an Example Object), inside `default`, `const`, and `enum` values, or inside the value of an extension. The name rule still checks the extensions of each Example Object under `examples`, and the union rule reads the `discriminator` member of an extension value (rule 4). Both rules support declarative rule-level `ignore` entries: `path` and optional `method` for an extension under `paths`, and `schema` for an extension under `components.schemas`.
+The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS-0011 with the following deterministic OpenAPI 3 rules. Both rules run at `error` severity in `photon-ads/recommended`. They check the keys of every OpenAPI object that allows specification extensions, at any depth, including schemas and the fields beside a `$ref`. A key that starts with `x-` in any letter case counts as an extension. The keys of maps that the API author names are not extensions: schema property names, header names, paths, response codes, media types, component names, webhook names, `discriminator.mapping`, OAuth `scopes`, and server `variables`. The rules do not look inside example payloads (an `example` value, the items of a schema's `examples`, or the `value` of an Example Object), inside `default`, `const`, and `enum` values, or inside the value of an extension. The name rule still checks the extensions of each Example Object under `examples`, and the union rule reads the `discriminator` member of an extension value (rule 4).
 
 | Rule ID | Default Severity | What it enforces |
 | --- | --- | --- |
@@ -189,4 +189,5 @@ Lint cannot tell whether OpenAPI has a field for the fact that an extension stat
 
 ## Changelog
 
+- **2026-12-23**: An existing extension that breaks these rules is renamed or removed wherever it appears, instead of kept with an `ignore` entry.
 - **2026-12-07**: Approved and published as `ADS-0011`.

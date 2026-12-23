@@ -701,7 +701,7 @@ components:
 
 ## Lint Rules
 
-The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS-0007 using a two-tier model with seven deterministic OpenAPI 3 rules. All seven rules run at `error` severity in `photon-ads/recommended` and support declarative rule-level `ignore` entries (`path`, optional `method`, and optional `schema`).
+The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS-0007 using a two-tier model with seven deterministic OpenAPI 3 rules. All seven rules run at `error` severity in `photon-ads/recommended`.
 
 - **Tier 1 (zero-annotation structural rules)**: `photon-ads/ads-0007-response-representation-consistency`, `photon-ads/ads-0007-collection-slice-subset`, and `photon-ads/ads-0007-mutation-input-symmetry` operate automatically on OpenAPI path topology without requiring `x-photon-resource`. Direct child routes (`.../{resourceId}`) and hoisted canonical routes (stripping one or more leading `/<scope>/{<scopeParam>}` pairs after any version prefix and confirming schema overlap) are resolved automatically.
 - **Tier 2 (`x-photon-resource` rules)**: `photon-ads/ads-0007-canonical-resource-annotated`, `photon-ads/ads-0007-resource-annotation-valid`, `photon-ads/ads-0007-derived-schema-compatibility`, and `photon-ads/ads-0007-no-polymorphic-expand` require canonical `x-photon-resource: { type }` annotations on addressable single-resource and mutable singleton `GET 200` component schemas, validate every `x-photon-resource` annotation, enforce strict role contracts (`slice`, `create`, `patch`, `replace`) against the referenced canonical component schema, and reject `string | Object` expand unions over annotated resources.

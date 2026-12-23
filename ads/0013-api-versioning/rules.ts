@@ -57,7 +57,7 @@ export const ADS_0013_METADATA: AdsStandardMetadata = {
     ),
     errorRule(
       "ads-0013-operation-version-header",
-      "Every non-ignored operation must declare exactly one `Photon-Version` header parameter with exact canonical casing and `required: true`.",
+      "Every public operation must declare exactly one `Photon-Version` header parameter with exact canonical casing and `required: true`.",
     ),
     errorRule(
       "ads-0013-version-response-header",

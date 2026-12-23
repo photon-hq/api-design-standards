@@ -44,7 +44,7 @@ export interface LintHarness {
     specPath: string,
     rulesFilter?: readonly string[],
   ): Array<{ readonly rule: string; readonly pointer?: string; readonly message: string }>;
-  writeConfig(rules: Record<string, unknown>): Promise<string>;
+  writeConfig(rules: Record<string, unknown>, preset?: string): Promise<string>;
 }
 
 export function runRedoclyLint(
@@ -110,14 +110,14 @@ export async function createLintHarness(prefix: string): Promise<LintHarness> {
         options?.rulesFilter,
       );
     },
-    async writeConfig(rules) {
+    async writeConfig(rules, preset = "photon-ads/recommended") {
       configCounter += 1;
       const configPath = join(tempDir, `redocly-${configCounter}.yaml`);
       await writeFile(
         configPath,
         stringifyYaml({
           plugins: [PLUGIN_DIST],
-          extends: ["recommended", "photon-ads/recommended"],
+          extends: ["recommended", preset],
           rules: {
             "security-defined": "off",
             "operation-4xx-response": "off",

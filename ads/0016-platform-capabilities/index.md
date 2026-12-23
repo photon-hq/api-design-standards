@@ -160,7 +160,7 @@ ReceivedTelegramMessage:
 
 ## Lint Rules
 
-Both rules run at `error` severity in `photon-ads/recommended`. They accept `ignore` entries by `path` and optional `method`, or by component `schema`.
+Both rules run at `error` severity in `photon-ads/recommended`. `photon-ads/schemas` turns `photon-ads/ads-0016-platforms-valid` off, because a mark on a component schema can be placed only from the operation that uses the schema.
 
 | Rule ID | Default Severity | What it enforces |
 | --- | --- | --- |
