@@ -3,12 +3,12 @@ title: "ADS-0003: Idempotency-Key"
 sidebarTitle: "ADS-0003 · Idempotency-Key"
 description: "Where Photon public HTTP APIs accept the Idempotency-Key request header, its format, scope, and retry semantics, and the problem responses it requires."
 ads: "0003"
-updated: "2026-12-11"
+updated: "2026-12-23"
 ---
 
 # ADS-0003: Idempotency-Key
 
-- **Updated**: 2026-12-11
+- **Updated**: 2026-12-23
 
 The `Idempotency-Key` request header lets a client retry a non-idempotent request without repeating its side effect. Methods that HTTP already defines as idempotent do not need it, and a key that every request must carry makes plain retries fail. This standard defines which operations may declare `Idempotency-Key`, the key format, how servers scope and deduplicate keyed requests, and the responses clients can rely on. It is part of Photon API Design Standards and uses the keywords **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT**, and **MAY** as described in RFC 2119.
 
@@ -24,7 +24,7 @@ The `Idempotency-Key` request header lets a client retry a non-idempotent reques
 
 A `POST` operation, or a `PATCH` operation whose effect is not idempotent, **MAY** declare an `Idempotency-Key` header parameter.
 
-- A create operation (a `POST` on a collection, the "Create resource" method in `ADS-0005`) **SHOULD** declare `Idempotency-Key`. A create is not idempotent, so a client that retries after a timeout or a lost response creates a duplicate unless the request carries a key. Rule 4 asks generated SDKs to generate a key only for an operation that declares `Idempotency-Key`, so their retries of a create without the header carry no key.
+- A create operation (a `POST` on a collection, the "Create resource" method in `ADS-0005`) **SHOULD** declare `Idempotency-Key`, unless it is marked `idempotent: true` in `x-photon-behavior` (`ADS-0009`). A create is not idempotent, so a client that retries after a timeout or a lost response creates a duplicate unless the request carries a key. A create that is idempotent without a key, such as a create-or-get by a natural identity whose repeat has no further effect, needs no key, and `ADS-0009` forbids marking an operation that declares the key as idempotent. Rule 4 asks generated SDKs to generate a key only for an operation that declares `Idempotency-Key`, so their retries of a create without the header carry no key.
 - The `Idempotency-Key` header **MUST** be optional. An operation **MUST NOT** declare it with `required: true`, and a server **MUST NOT** reject a request because the header is absent.
 - The `IdempotencyKeyRequiredProblem` problem (code `IDEMPOTENCY_KEY_REQUIRED`) **MUST NOT** appear in an API contract.
 - A `PATCH` operation whose effect is already idempotent (for example, a merge patch that sets fields to given values) **SHOULD NOT** declare `Idempotency-Key`.
@@ -248,9 +248,9 @@ The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS
 | `photon-ads/ads-0003-idempotency-no-required-problem` | `error` | Rejects any operation response whose schema references `IdempotencyKeyRequiredProblem` or the `IDEMPOTENCY_KEY_REQUIRED` code. |
 | `photon-ads/ads-0003-idempotent-replayed-header` | `error` | Rejects an `Idempotent-Replayed` response header on any operation that is not a `POST` or `PATCH` operation declaring `Idempotency-Key`. It does not require the header. |
 | `photon-ads/ads-0003-idempotency-problems` | `error` | On `POST` and `PATCH` operations that declare `Idempotency-Key`, requires `application/problem+json` responses for `400` `IdempotencyKeyInvalidProblem`, `409` `IdempotencyRequestInProgressProblem` with a `Retry-After` header, `422` `IdempotencyKeyReusedProblem`, and `503` `IdempotencyUnavailableProblem`, and rejects `IdempotencyConflictProblem` on `409` and `422`. |
-| `photon-ads/ads-0003-create-idempotency-key` | `error` | Reports a `POST` operation that creates a resource in a collection and declares no `Idempotency-Key` header parameter. It finds create operations with the same test as `photon-ads/ads-0005-standard-status-codes`. |
+| `photon-ads/ads-0003-create-idempotency-key` | `error` | Reports a `POST` operation that creates a resource in a collection, declares no `Idempotency-Key` header parameter, and is not marked `idempotent: true` in `x-photon-behavior`. It finds create operations with the same test as `photon-ads/ads-0005-standard-status-codes`. |
 
-The lint reports `photon-ads/ads-0003-create-idempotency-key` as an error. Rule 1 says that a create operation **SHOULD** declare the key, so a create operation that is a deliberate exception records why in an `ignore` entry. An example is a create-or-get by a natural identity, where a retry returns the resource that the first request created instead of creating a duplicate:
+The lint reports `photon-ads/ads-0003-create-idempotency-key` as an error. Rule 1 says that a create operation **SHOULD** declare the key. A create marked `idempotent: true` in `x-photon-behavior` is not reported, because repeating it without a key has no further effect (`ADS-0009`), and `photon-ads/ads-0009-behavior-method` reports an operation that sets that mark and declares the key. Any other create operation that is a deliberate exception records why in an `ignore` entry. An example is a create-or-get by a natural identity, where a retry returns the resource that the first request created instead of creating a duplicate:
 
 ```yaml
 rules:
@@ -266,6 +266,7 @@ Lint cannot tell an idempotent `PATCH` operation from a non-idempotent one, so t
 
 ## Changelog
 
+- **2026-12-23**: A create operation marked `idempotent: true` in `x-photon-behavior` needs no `Idempotency-Key`, and the lint does not report it.
 - **2026-12-11**: A create operation without `Idempotency-Key` is a lint error instead of a warning, and a create operation that is a deliberate exception records why in an `ignore` entry.
 - **2026-12-04**: Added that a create operation should declare `Idempotency-Key`, with a lint warning when it does not.
 - **2026-11-30**: Approved and published as `ADS-0003`.

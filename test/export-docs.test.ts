@@ -231,7 +231,7 @@ describe("docs-reference export", () => {
     expect(ads0003?.ads).toBe("0003");
     expect(ads0003?.folder).toBe("0003-idempotency-key");
     expect(ads0003?.title).toBe("ADS-0003: Idempotency-Key");
-    expect(ads0003?.updated).toBe("2026-12-11");
+    expect(ads0003?.updated).toBe("2026-12-23");
     expect(ads0003?.rules).toHaveLength(8);
     expect(ads0003?.rules.filter((rule) => rule.severity === "error")).toHaveLength(8);
     expect(ads0003?.rules.at(-1)).toEqual({
