@@ -443,10 +443,12 @@ describe("ADS-0005 Redocly CLI end-to-end linting", () => {
     const ads0005Config = await writeRedoclyConfig(
       isolateFromAds0013(
         isolateFromAds0015({
+          "photon-ads/ads-0003-create-idempotency-key": "off",
           "photon-ads/ads-0006-standard-pagination-params": "off",
           "photon-ads/ads-0006-page-size-bounds": "off",
           "photon-ads/ads-0006-pagination-response-shape": "off",
           "photon-ads/ads-0007-canonical-resource-annotated": "off",
+          "photon-ads/ads-0009-behavior-review": "off",
         }),
       ),
     );

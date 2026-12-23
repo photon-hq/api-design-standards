@@ -35,10 +35,10 @@ import type {
 import { PLUGIN_ID } from "../0001-resource-identifiers/rules.js";
 import { propertyStringLiterals } from "../0004-long-running-operations/rules.js";
 
-const warnRule = (name: string, summary: string): AdsRuleMetadata => ({
+const rule = (name: string, summary: string): AdsRuleMetadata => ({
   name,
   id: `${PLUGIN_ID}/${name}`,
-  severity: "warn",
+  severity: "error",
   summary,
 });
 
@@ -47,11 +47,11 @@ export const ADS_0010_METADATA: AdsStandardMetadata = {
   slug: "ads-0010",
   folder: "0010-error-reasons",
   rules: [
-    warnRule(
+    rule(
       "ads-0010-problem-reason",
       "A problem whose `code` is listed in the rule's `codes` option must declare a top-level `reason` property and list it in `required`.",
     ),
-    warnRule(
+    rule(
       "ads-0010-reason-shape",
       "A problem's top-level `reason` must be required and a non-nullable string, with `enum` and `const` values in lowercase `snake_case` of at most 63 characters, or `minLength: 1` when it has neither, and the problem must declare `code`.",
     ),
