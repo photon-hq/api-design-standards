@@ -324,6 +324,12 @@ describe("ADS-0013 dated document and version schema rules", () => {
           ),
         ],
         [
+          "has a path item $ref that does not resolve beside a stub",
+          stubDoc({
+            "/v1/widgets": { $ref: "#/components/pathItems/Missing", get: stub() },
+          }),
+        ],
+        [
           "marks an operation with a value other than false",
           stubDoc({ "/v1/widgets": { get: { ...stub(), "x-photon-documented": "false" } } }),
         ],

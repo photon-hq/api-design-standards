@@ -165,9 +165,15 @@ export function isUndocumentedStubOnlyDocument(
   if (root["x-photon-versions"] !== undefined || root.webhooks !== undefined) {
     return false;
   }
+  const paths = isRecord(root.paths) ? root.paths : {};
   let hasOperation = false;
-  for (const { pathItem } of iterateRootPathItems(root, ctx, { skipSyntheticInternal: false })) {
-    if (!pathItem) {
+  for (const { pathItem, pathTemplate, pathFromRef } of iterateRootPathItems(root, ctx, {
+    skipSyntheticInternal: false,
+  })) {
+    const rawPathItem = paths[pathTemplate];
+    const hasUnresolvedRef =
+      isRecord(rawPathItem) && rawPathItem.$ref !== undefined && !pathFromRef;
+    if (!pathItem || hasUnresolvedRef) {
       return false;
     }
     const additional = isRecord(pathItem.additionalOperations) ? pathItem.additionalOperations : {};

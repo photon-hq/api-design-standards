@@ -67,7 +67,7 @@ A finding is resolved in one of two places, never in a list of exceptions beside
 - **The contract is wrong**: fix it in the service that owns it.
 - **The contract is right and the exception holds for any API**: the rule recognizes it from the contract itself, either from a declared fact, such as `x-photon-async` on a `202` response (ADS-0004), or from a standard shape, such as the OpenTelemetry `InstrumentationScope` (ADS-0014). If a rule misses such a case, [open an issue](https://github.com/photon-hq/api-design-standards/issues/new).
 
-Rules still accept the `ignore` option, so entries that a configuration already has keep working. Do not add new ones. The create rule of [ADS-0003](./ads/0003-idempotency-key/index.md) is the one place where a standard still describes an entry.
+Rules still accept the `ignore` option, so entries that a configuration already has keep working. Do not add new ones, except for the create rule of [ADS-0003](./ads/0003-idempotency-key/index.md), the one place where a standard still asks for an entry.
 
 ### Configure individual rules
 
