@@ -452,6 +452,24 @@ describe("ADS-0009 end-to-end Redocly CLI enforcement", () => {
     );
   });
 
+  it("tells a DELETE marked read-only to set readOnly: false, whatever destructive says", async () => {
+    const problems = await lintAds0009({
+      "/v1/items": { delete: op("clearItems", behavior(true, true, true, false)) },
+      "/v1/typing": { delete: op("stopTyping", READ) },
+      "/v1/drafts": { delete: op("clearDrafts", REMOVE) },
+    });
+    expect(problems.map((problem) => [problem.rule, problem.message])).toEqual([
+      [
+        "ads-0009-behavior-method",
+        'DELETE "/v1/items" sets "readOnly: true", but a DELETE is never read-only. Set "readOnly: false", or use another method if the operation changes nothing (ADS-0009).',
+      ],
+      [
+        "ads-0009-behavior-review",
+        'DELETE "/v1/typing" sets "readOnly: true" and "destructive: false", but a DELETE is never read-only. Set "readOnly: false" and "destructive: true", or use another method if the operation changes nothing (ADS-0009).',
+      ],
+    ]);
+  });
+
   it("follows $ref path items and reports at the path that uses them", async () => {
     const problems = await lintAds0009(
       {
