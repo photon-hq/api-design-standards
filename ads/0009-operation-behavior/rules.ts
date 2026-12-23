@@ -214,7 +214,9 @@ export const ads0009BehaviorMethod = operationRule((entry, ctx) => {
       ctx,
       entry,
       at(entry, BEHAVIOR_EXTENSION, "destructive"),
-      'sets "readOnly: true" and "destructive: true". A read-only operation changes nothing, so set "destructive: false"',
+      entry.method === "delete"
+        ? 'sets "readOnly: true", but a DELETE is never read-only. Set "readOnly: false", or use another method if the operation changes nothing'
+        : 'sets "readOnly: true" and "destructive: true". A read-only operation changes nothing, so set "destructive: false"',
     );
   }
   if (
@@ -239,7 +241,9 @@ export const ads0009BehaviorReview = operationRule((entry, ctx) => {
       ctx,
       entry,
       at(entry, BEHAVIOR_EXTENSION, "destructive"),
-      'sets "destructive: false", but a DELETE removes existing state. Set "destructive: true", or add an ignore entry whose reason says why the operation changes no stored state',
+      marks.readOnly === true
+        ? 'sets "readOnly: true" and "destructive: false", but a DELETE is never read-only. Set "readOnly: false" and "destructive: true", or use another method if the operation changes nothing'
+        : 'sets "destructive: false", but a DELETE removes existing state. Set "destructive: true"',
     );
   }
   if (
@@ -251,7 +255,7 @@ export const ads0009BehaviorReview = operationRule((entry, ctx) => {
       ctx,
       entry,
       at(entry, BEHAVIOR_EXTENSION, "destructive"),
-      `sets "destructive: false", but a ${method} can overwrite existing values. Set "destructive: true", or add an ignore entry whose reason says why the operation only adds what the caller can remove`,
+      `sets "destructive: false", but a ${method} can overwrite existing values. Set "destructive: true"`,
     );
   }
   if ((entry.method === "put" || entry.method === "delete") && marks.idempotent === false) {
@@ -259,7 +263,7 @@ export const ads0009BehaviorReview = operationRule((entry, ctx) => {
       ctx,
       entry,
       at(entry, BEHAVIOR_EXTENSION, "idempotent"),
-      `sets "idempotent: false", but RFC 9110 defines ${method} as idempotent. Set "idempotent: true", or add an ignore entry whose reason says why repeating it has a further effect`,
+      `sets "idempotent: false", but RFC 9110 defines ${method} as idempotent. Set "idempotent: true", or use POST if repeating the operation has a further effect`,
     );
   }
 });

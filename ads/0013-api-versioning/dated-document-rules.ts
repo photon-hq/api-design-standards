@@ -8,6 +8,7 @@ import {
   collectVersionedOperations,
   isBrowserSessionOnlyDocument,
   isHeaderNamed,
+  isUndocumentedStubOnlyDocument,
   isValidCalendarDate,
   operationLabel,
   resolveOperationResponses,
@@ -20,9 +21,13 @@ const LIFECYCLE_RANK: Readonly<Record<string, number>> = {
   preview: 2,
 };
 
+function hasNoDatedContract(root: UnknownRecord, ctx: RedoclyUserContext): boolean {
+  return isBrowserSessionOnlyDocument(root, ctx) || isUndocumentedStubOnlyDocument(root, ctx);
+}
+
 export const ads0013DatedInfoVersion: RedoclyOas3Rule = createRootRule(
   ({ root, ctx, reportOnce }) => {
-    if (isBrowserSessionOnlyDocument(root, ctx)) {
+    if (hasNoDatedContract(root, ctx)) {
       return;
     }
     const info = root.info;
@@ -48,7 +53,7 @@ export const ads0013DatedInfoVersion: RedoclyOas3Rule = createRootRule(
 
 export const ads0013XPhotonVersionsValid: RedoclyOas3Rule = createRootRule(
   ({ root, ctx, reportOnce }) => {
-    if (isBrowserSessionOnlyDocument(root, ctx)) {
+    if (hasNoDatedContract(root, ctx)) {
       return;
     }
     const raw = root["x-photon-versions"];

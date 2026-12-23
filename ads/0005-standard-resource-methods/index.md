@@ -508,7 +508,7 @@ paths:
 
 ## Lint Rules
 
-The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS-0005 with the following deterministic OpenAPI 3 rules. All five rules run at `error` severity in `photon-ads/recommended` and support declarative rule-level `ignore` entries (`path` and optional `method`, plus optional `schema` on `photon-ads/ads-0005-patch-merge-semantics`).
+The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS-0005 with the following deterministic OpenAPI 3 rules. All five rules run at `error` severity in `photon-ads/recommended`.
 
 **Collection-envelope and hoisted-route heuristic**: `photon-ads/ads-0005-addressable-resource-read` classifies a `GET` endpoint on a non-parameterized path as an addressable collection only when its `200` (or fallback `2XX`) JSON response resolves to an object without a top-level `id`, containing exactly one top-level array property whose item object schema declares a scalar `id`, with all other top-level properties limited to standard collection/pagination metadata (`nextPageToken`, `prevPageToken`, `previousPageToken`, `cursor`, `nextCursor`, `hasMore`, `totalCount`, `total`, `count`, `limit`, `pageSize`, `page`, `pageInfo`, and related pagination fields). Non-resource lookup lists without `id` and composite summaries are excluded automatically. Hoisted canonical `GET` routes are matched by stripping one or more leading `/<scope>/{<scopeParam>}` pairs immediately after any leading version prefix (`v1`, `v2`, etc.) and checking schema compatibility (matching component `$ref` or compatible `id` type, required list-item property subset, and non-`id` property overlap).
 
