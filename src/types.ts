@@ -27,15 +27,6 @@ export type AdsRuleConfig =
       readonly severity: AdsRuleSeverity;
     } & AdsRuleOptions);
 
-/**
- * What an OpenAPI document is, which decides the rules that apply to it:
- * - `service`: one service's full contract, whose `info` the service owns.
- * - `external-info`: operations whose `info` another tool wrote, such as an
- *   aggregated contract or a document assembled around a service's operations.
- * - `schemas`: component schemas without the operations that use them.
- */
-export type AdsDocumentProfile = "service" | "external-info" | "schemas";
-
 export interface AdsRuleMetadata {
   readonly name: string;
   readonly id: string;

@@ -79,7 +79,7 @@ async function lintAds0011(
   }
   const configPath = await writeTempFile("redocly", {
     plugins: [PLUGIN_DIST],
-    extends: ["recommended", "photon-ads/service"],
+    extends: ["recommended", "photon-ads/recommended"],
     rules: {
       "security-defined": "off",
       "no-server-example.com": "off",

@@ -42,9 +42,9 @@ async function writeTempFile(name: string, content: string): Promise<string> {
 }
 
 /**
- * Lints the valid fixture after `change` with `photon-ads/service`. The
+ * Lints the valid fixture after `change` with `photon-ads/recommended`. The
  * rule settings add options and ignore entries but no severity, so every rule
- * runs at its default severity.
+ * runs at its recommended severity.
  */
 async function lint(
   change: (spec: unknown) => void,
@@ -57,7 +57,7 @@ async function lint(
     "redocly",
     stringifyYaml({
       plugins: [PLUGIN_DIST],
-      extends: ["recommended", "photon-ads/service"],
+      extends: ["recommended", "photon-ads/recommended"],
       rules: { "security-defined": "off", "no-server-example.com": "off", ...rules },
     }),
   );
@@ -88,7 +88,7 @@ const WEBHOOK_PATH = "/v1/projects/{projectId}/webhooks/{webhookId}";
 const PROBLEM = "PreconditionFailedProblem";
 
 beforeAll(async () => {
-  tempDir = await mkdtemp(join(tmpdir(), "photon-ads-service-"));
+  tempDir = await mkdtemp(join(tmpdir(), "photon-ads-recommended-"));
   fixture = await readFile(VALID_FIXTURE, "utf8");
 });
 
@@ -98,7 +98,7 @@ afterAll(async () => {
   }
 });
 
-describe("photon-ads/service reports the review, create-key and error-reason rules as errors", () => {
+describe("photon-ads/recommended reports the review, create-key and error-reason rules as errors", () => {
   it("passes the valid fixture unchanged", async () => {
     expect(await lint(unchanged)).toEqual({ exitCode: 0, problems: [] });
   });

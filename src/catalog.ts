@@ -14,12 +14,7 @@ import { ADS_0013_METADATA } from "../ads/0013-api-versioning/rules.js";
 import { ADS_0014_METADATA } from "../ads/0014-optimistic-concurrency-and-version-hygiene/rules.js";
 import { ADS_0015_METADATA } from "../ads/0015-named-schemas/rules.js";
 import { ADS_0016_METADATA } from "../ads/0016-platform-capabilities/rules.js";
-import type {
-  AdsDocumentProfile,
-  AdsRuleMetadata,
-  AdsRuleSeverity,
-  AdsStandardMetadata,
-} from "./types.js";
+import type { AdsRuleMetadata, AdsRuleSeverity, AdsStandardMetadata } from "./types.js";
 
 export { PLUGIN_ID };
 
@@ -46,35 +41,6 @@ export const ADS_RULES: readonly AdsRuleMetadata[] = ADS_STANDARDS.flatMap(
   (standard) => standard.rules,
 );
 
-export const ADS_DOCUMENT_PROFILES: readonly AdsDocumentProfile[] = [
-  "service",
-  "external-info",
-  "schemas",
-];
-
-const SERVICE_INFO_RULE_IDS = [
-  `${PLUGIN_ID}/ads-0013-dated-info-version`,
-  `${PLUGIN_ID}/ads-0013-x-photon-versions-valid`,
-];
-
-/**
- * The rules each profile turns off, because the document cannot hold what they
- * check. A rule that finds nothing to check stays on, and so does a new rule.
- *
- * Without operations, `ads-0016-platforms-valid` reports every mark as
- * misplaced, and a schema carried as a webhook body so that lint reaches it is
- * not the event envelope that `ads-0013-webhook-api-version` checks.
- */
-const PROFILE_RULES_OFF: Readonly<Record<AdsDocumentProfile, readonly string[]>> = {
-  service: [],
-  "external-info": SERVICE_INFO_RULE_IDS,
-  schemas: [
-    ...SERVICE_INFO_RULE_IDS,
-    `${PLUGIN_ID}/ads-0013-webhook-api-version`,
-    `${PLUGIN_ID}/ads-0016-platforms-valid`,
-  ],
-};
-
 export function getStandardByNumber(ads: string): AdsStandardMetadata | undefined {
   return ADS_STANDARDS.find((standard) => standard.ads === ads);
 }
@@ -83,12 +49,10 @@ export function getRuleById(ruleId: string): AdsRuleMetadata | undefined {
   return ADS_RULES.find((rule) => rule.id === ruleId);
 }
 
-export function getRulesConfigForProfile(
-  profile: AdsDocumentProfile,
-): Record<string, AdsRuleSeverity> {
+export function getRecommendedRulesConfig(): Record<string, AdsRuleSeverity> {
   const config: Record<string, AdsRuleSeverity> = {};
   for (const rule of ADS_RULES) {
-    config[rule.id] = PROFILE_RULES_OFF[profile].includes(rule.id) ? "off" : rule.severity;
+    config[rule.id] = rule.severity;
   }
   return config;
 }

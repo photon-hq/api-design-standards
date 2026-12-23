@@ -381,7 +381,7 @@ export async function buildDocsReference(
   const standardsCatalog = options.standardsCatalog ?? ADS_STANDARDS;
   const plugin = options.plugin ?? createPhotonAdsPlugin();
   const pluginRuleNames = new Set(Object.keys(plugin.rules.oas3));
-  const pluginServiceRuleIds = new Set(Object.keys(plugin.configs?.service?.rules ?? {}));
+  const pluginRecommendedRuleIds = new Set(Object.keys(plugin.configs?.recommended?.rules ?? {}));
   const seenRuleNames = new Set<string>();
   const standards: DocsReferenceStandard[] = [];
 
@@ -467,8 +467,8 @@ export async function buildDocsReference(
         `Rule "${rule.name}" in catalog for ads/${folder} is not exported by the Redocly plugin.`,
       );
       assertCondition(
-        pluginServiceRuleIds.has(rule.id),
-        `Rule "${rule.id}" in catalog for ads/${folder} is missing from photon-ads/service.`,
+        pluginRecommendedRuleIds.has(rule.id),
+        `Rule "${rule.id}" in catalog for ads/${folder} is missing from photon-ads/recommended.`,
       );
       assertCondition(
         documentedRuleIds.has(rule.id),

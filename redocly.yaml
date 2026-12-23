@@ -3,7 +3,7 @@ plugins:
 
 extends:
   - recommended
-  - photon-ads/service
+  - photon-ads/recommended
 
 rules:
   security-defined: off

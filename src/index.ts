@@ -1,9 +1,8 @@
 export {
-  ADS_DOCUMENT_PROFILES,
   ADS_RULES,
   ADS_STANDARDS,
+  getRecommendedRulesConfig,
   getRuleById,
-  getRulesConfigForProfile,
   getStandardByNumber,
   PLUGIN_ID,
 } from "./catalog.js";
@@ -11,7 +10,6 @@ export { createPhotonAdsPlugin, default } from "./plugin.js";
 export type {
   Ads0012NoInternalPathsOptions,
   Ads0012SurfaceBoundariesOptions,
-  AdsDocumentProfile,
   AdsIgnoreEntry,
   AdsRuleConfig,
   AdsRuleMetadata,

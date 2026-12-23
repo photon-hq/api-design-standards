@@ -23,7 +23,7 @@ For a worked design and a repeatable review exercise, see [Design and review exa
 ## Review an implementation
 
 1. Pin base and head. Compare public method/path pairs in both revisions and enumerate additions, changes and removals. For a removal or rename, trace the old operation from the base, identify affected callers and check the versioning or migration path. Obtain the **complete generated OpenAPI document** from the service's normal build or CI artifact and reconcile the contract diff with the route diff. If extraction produces multiple documents, identify the public one and check relevant environment variants. Keep referenced components, shared responses and read counterparts intact.
-2. Run the repository's [Redocly configuration](https://github.com/photon-hq/api-design-standards#using-the-redocly-plugin) or the consuming service's equivalent with the document profile that matches, which is `photon-ads/service` for one service's full contract. For example, with the CLI installed in the current workspace:
+2. Run the repository's [Redocly configuration](https://github.com/photon-hq/api-design-standards#using-the-redocly-plugin) or the consuming service's equivalent with `photon-ads/recommended`. For example, with the CLI installed in the current workspace:
 
    ```sh
    pnpm exec redocly lint openapi.json --config redocly.yaml --format=json --max-problems=10000 > lint-report.json

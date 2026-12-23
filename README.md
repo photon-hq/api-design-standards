@@ -49,7 +49,7 @@ Install `@photon-hq/api-design-standards` alongside `@redocly/cli` (v2):
 pnpm add -D @photon-hq/api-design-standards @redocly/cli
 ```
 
-Register the `photon-ads` plugin and extend the profile for your kind of document in your `redocly.yaml`. For one service's full contract, that is `photon-ads/service`:
+Register the `photon-ads` plugin and extend `photon-ads/recommended` in your `redocly.yaml`:
 
 ```yaml
 plugins:
@@ -57,36 +57,7 @@ plugins:
 
 extends:
   - recommended
-  - photon-ads/service
-```
-
-### Choose a document profile
-
-Extend the profile that matches the document you lint, instead of turning rules off one by one. `recommended` in these examples is Redocly's own ruleset; this plugin has only the three profiles below.
-
-| Configuration | Document | Rules turned off |
-| --- | --- | --- |
-| `photon-ads/service` | One service's full contract, whose `info` the service owns. | None |
-| `photon-ads/external-info` | Operations whose `info` object another tool wrote: a contract aggregated from several services, or a document assembled around one service's operations. | `ads-0013-dated-info-version`, `ads-0013-x-photon-versions-valid` |
-| `photon-ads/schemas` | Component schemas without the operations that use them, such as a shared schema package. | The two rules above, `ads-0013-webhook-api-version`, `ads-0016-platforms-valid` |
-
-```yaml
-extends:
-  - recommended
-  - photon-ads/external-info
-```
-
-Every other rule stays an error in every profile. A rule that checks operations finds nothing to report in a document that has none.
-
-- **`external-info`**: when `info.version` is a date, the remaining ADS-0013 rules still read it as the document's API version.
-- **`schemas`**: the ADS-0015 rules check only the schemas that an operation reaches. To check a schema package with them, list each published schema as the request body of an entry under `webhooks`. A document that describes real webhook events uses `photon-ads/service`.
-
-The same rules are available from TypeScript. `ADS_DOCUMENT_PROFILES` lists the profile names:
-
-```ts
-import { getRulesConfigForProfile } from "@photon-hq/api-design-standards";
-
-const rules = getRulesConfigForProfile("external-info");
+  - photon-ads/recommended
 ```
 
 ### Exceptions belong in the standard or the contract
@@ -96,11 +67,11 @@ A finding is resolved in one of two places, never in a list of exceptions beside
 - **The contract is wrong**: fix it in the service that owns it.
 - **The contract is right and the exception holds for any API**: the rule recognizes it from the contract itself, either from a declared fact, such as `x-photon-async` on a `202` response (ADS-0004), or from a standard shape, such as the OpenTelemetry `InstrumentationScope` (ADS-0014). If a rule misses such a case, [open an issue](https://github.com/photon-hq/api-design-standards/issues/new).
 
-Rules still accept the `ignore` option, so entries that a configuration already has keep working. Do not add new ones. A configuration that extends `photon-ads/recommended`, which no longer exists, must extend `photon-ads/service` instead. The create rule of [ADS-0003](./ads/0003-idempotency-key/index.md) is the one place where a standard still describes an entry.
+Rules still accept the `ignore` option, so entries that a configuration already has keep working. Do not add new ones. The create rule of [ADS-0003](./ads/0003-idempotency-key/index.md) is the one place where a standard still describes an entry.
 
 ### Configure individual rules
 
-You can set the severity or the options of a rule under `rules:`:
+You can set the severity or the options of a rule under `rules:`. Turn a rule off only for a document that a standard says it does not apply to, such as an aggregated document whose `info` another tool owns ([ADS-0013](./ads/0013-api-versioning/index.md)):
 
 ```yaml
 rules:
@@ -286,7 +257,7 @@ When authoring a standard pull request:
 
 1. Create the next sequential folder under `ads/<num>-<slug>/`.
 2. Add `index.md` with YAML frontmatter (`title`, `sidebarTitle`, `description`, `ads`, `updated`), RFC 2119 normative guidance, concrete Good/Bad examples, and a Lint Rules table.
-3. Implement deterministic Redocly rules in `rules.ts`, register them in `src/catalog.ts` and `src/plugin.ts`, and cover valid, invalid, and edge cases in `rules.test.ts`. Recognize a valid exception from the contract, and decide whether each document profile in `src/catalog.ts` can satisfy the rule.
+3. Implement deterministic Redocly rules in `rules.ts`, register them in `src/catalog.ts` and `src/plugin.ts`, and cover valid, invalid, and edge cases in `rules.test.ts`. Recognize a valid exception from the contract.
 4. Ensure `pnpm check` passes cleanly, including `docs:export` parity checks and Mintlify MDX safety validation.
 
 ## License

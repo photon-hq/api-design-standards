@@ -200,7 +200,7 @@ components:
 
 ## Lint Rules
 
-The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS-0015 with the following deterministic OpenAPI 3 rules. All three run at `error` severity in `photon-ads/service`.
+The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS-0015 with the following deterministic OpenAPI 3 rules. All three run at `error` severity in `photon-ads/recommended`.
 
 | Rule ID | Default Severity | What it enforces |
 | --- | --- | --- |

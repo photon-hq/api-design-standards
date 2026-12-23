@@ -259,5 +259,102 @@ describe("ADS-0013 dated document and version schema rules", () => {
       expect(headerFindings.some((f) => f.rule === "ads-0013-dated-info-version")).toBe(true);
       expect(headerFindings.some((f) => f.rule === "ads-0013-x-photon-versions-valid")).toBe(true);
     });
+
+    describe("documents that contain only x-photon-documented: false stubs", () => {
+      const INFO_RULES = ["ads-0013-dated-info-version", "ads-0013-x-photon-versions-valid"];
+      const stub = () => ({ security: [], "x-photon-documented": false });
+      const documented = () => ({
+        operationId: "getWidget",
+        summary: "Get widget",
+        responses: { "204": { description: "No content." } },
+      });
+      const stubDoc = (
+        paths: Record<string, unknown>,
+        fields: Record<string, unknown> = {},
+      ): Record<string, unknown> => ({
+        openapi: "3.1.0",
+        info: { title: "Extracted API", version: "0.0.0" },
+        paths,
+        ...fields,
+      });
+      const reported = async (doc: Record<string, unknown>) =>
+        (await harness.lintDoc(doc, { rulesFilter: INFO_RULES })).map(({ rule }) => rule);
+
+      it("skips both info rules when every operation is a stub", async () => {
+        expect(
+          await reported(
+            stubDoc({ "/v1/widgets": { get: stub(), post: stub() }, "/status": { get: stub() } }),
+          ),
+        ).toEqual([]);
+        expect(
+          await reported(stubDoc({ "/v1/internal/provider/callback": { post: stub() } })),
+        ).toEqual([]);
+        expect(
+          await reported(
+            stubDoc(
+              { "/v1/widgets": { $ref: "#/components/pathItems/Widgets" } },
+              { components: { pathItems: { Widgets: { get: stub() } } } },
+            ),
+          ),
+        ).toEqual([]);
+      });
+
+      it.each<[string, Record<string, unknown>]>([
+        ["has no paths entries", stubDoc({})],
+        ["has a path without operations", stubDoc({ "/v1/widgets": {} })],
+        [
+          "has one documented operation beside a stub",
+          stubDoc({ "/v1/widgets": { get: documented(), post: stub() } }),
+        ],
+        [
+          "has one documented path beside a stub callback",
+          stubDoc({
+            "/v1/internal/provider/callback": { post: stub() },
+            "/v1/widgets": { get: documented() },
+          }),
+        ],
+        [
+          "documents an operation through a path item $ref",
+          stubDoc(
+            {
+              "/v1/gadgets": { get: stub() },
+              "/v1/widgets": { $ref: "#/components/pathItems/Widgets" },
+            },
+            { components: { pathItems: { Widgets: { get: documented() } } } },
+          ),
+        ],
+        [
+          "marks an operation with a value other than false",
+          stubDoc({ "/v1/widgets": { get: { ...stub(), "x-photon-documented": "false" } } }),
+        ],
+        [
+          "declares webhooks",
+          stubDoc(
+            { "/v1/widgets": { get: stub() } },
+            { webhooks: { "widget.created": { post: documented() } } },
+          ),
+        ],
+      ])("still reports both info rules when the document %s", async (_case, doc) => {
+        expect(await reported(doc)).toEqual(INFO_RULES);
+      });
+
+      it("still reports both info rules for a documented OpenAPI 3.2 operation beside a stub", async () => {
+        for (const extra of [
+          { query: documented() },
+          { additionalOperations: { COPY: documented() } },
+        ]) {
+          const doc = stubDoc({ "/v1/widgets": { get: stub(), ...extra } }, { openapi: "3.2.0" });
+          expect(await reported(doc)).toEqual(INFO_RULES);
+        }
+      });
+
+      it("still checks info when a stub-only document declares x-photon-versions", async () => {
+        const doc = stubDoc(
+          { "/v1/widgets": { get: stub() } },
+          { "x-photon-versions": [{ version: "2026-07-01", lifecycle: "latest" }] },
+        );
+        expect(await reported(doc)).toEqual(["ads-0013-dated-info-version"]);
+      });
+    });
   });
 });
