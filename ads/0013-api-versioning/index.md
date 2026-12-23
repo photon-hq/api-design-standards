@@ -223,7 +223,7 @@ Vary: Photon-Version
 
 ## Lint Rules
 
-The following deterministic Redocly rules are exported by `@photon-hq/api-design-standards` and enabled at `error` severity in `photon-ads/recommended`:
+The following deterministic Redocly rules are exported by `@photon-hq/api-design-standards` and enabled at `error` severity in `photon-ads/service`:
 
 | Rule ID | Severity | Description |
 | --- | --- | --- |
@@ -238,7 +238,7 @@ The following deterministic Redocly rules are exported by `@photon-hq/api-design
 
 ### Scope Notes for Aggregated, Dashboard-Scoped, and Synthetic Stub Operations
 
-- **Aggregated multi-service documents**: `photon-ads/ads-0013-dated-info-version` and `photon-ads/ads-0013-x-photon-versions-valid` validate dated documents served directly by services. To lint a document whose `info` object another tool owns, such as an aggregated multi-service document, extend `photon-ads/external-info` instead of `photon-ads/recommended`: it turns those two rules off, and the other six rules apply to both kinds of document. `photon-ads/schemas`, for component schemas without operations, also turns off `photon-ads/ads-0013-webhook-api-version`.
+- **Aggregated multi-service documents**: `photon-ads/ads-0013-dated-info-version` and `photon-ads/ads-0013-x-photon-versions-valid` validate dated documents served directly by services. To lint a document whose `info` object another tool owns, such as an aggregated multi-service document, extend `photon-ads/external-info` instead of `photon-ads/service`: it turns those two rules off, and the other six rules apply to both kinds of document. `photon-ads/schemas`, for component schemas without operations, also turns off `photon-ads/ads-0013-webhook-api-version`.
 - **Dashboard-scoped (browser-session-only) surfaces (`ADS-0012` §2.2)**: An operation whose effective OpenAPI `security` permits only cookie-based `apiKey` schemes (`type: apiKey`, `in: cookie` resolved in `components.securitySchemes`) is browser-session-only and outside the programmatic Public API surface. `ads-0013-operation-version-header` does not require `Photon-Version` on such an operation unless it opts into versioning (if it declares `Photon-Version`, canonical naming, uniqueness, `required: true`, schema, echo, and error rules still apply). A document containing exclusively unversioned browser-session-only operations (and no root `x-photon-versions` or `webhooks`) is likewise exempt from `ads-0013-dated-info-version` and `ads-0013-x-photon-versions-valid`. `ads-0013-no-legacy-version-header` always applies. Anonymous, bearer, OAuth, header/query API key, and unresolved security schemes fail closed and remain in scope.
 - **Undocumented synthetic callback stubs (`ADS-0012` Tier 3)**: Operations marked `x-photon-documented: false` (synthetic stubs generated for undocumented internal callback routes in unified OpenAPI bundles) are skipped by operation-level ADS-0013 rules so only `ads-0012-surface-boundaries` reports undocumented non-internal routes without secondary versioning noise.
 

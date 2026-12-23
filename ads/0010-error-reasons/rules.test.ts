@@ -63,7 +63,7 @@ async function writeRedoclyConfig(rules: Record<string, unknown>): Promise<strin
     configPath,
     stringifyYaml({
       plugins: [PLUGIN_DIST],
-      extends: ["recommended", "photon-ads/recommended"],
+      extends: ["recommended", "photon-ads/service"],
       rules: { "security-defined": "off", "no-server-example.com": "off", ...rules },
     }),
     "utf8",

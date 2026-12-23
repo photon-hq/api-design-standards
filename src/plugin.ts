@@ -14,28 +14,18 @@ import { ads0013Rules } from "../ads/0013-api-versioning/rules.js";
 import { ads0014Rules } from "../ads/0014-optimistic-concurrency-and-version-hygiene/rules.js";
 import { ads0015Rules } from "../ads/0015-named-schemas/rules.js";
 import { ads0016Rules } from "../ads/0016-platform-capabilities/rules.js";
-import {
-  ADS_DOCUMENT_PROFILES,
-  getRecommendedRulesConfig,
-  getRulesConfigForProfile,
-  PLUGIN_ID,
-} from "./catalog.js";
+import { ADS_DOCUMENT_PROFILES, getRulesConfigForProfile, PLUGIN_ID } from "./catalog.js";
 import type { RedoclyPlugin } from "./types.js";
 
 export function createPhotonAdsPlugin(): RedoclyPlugin {
   return {
     id: PLUGIN_ID,
-    configs: {
-      recommended: {
-        rules: getRecommendedRulesConfig(),
-      },
-      ...Object.fromEntries(
-        ADS_DOCUMENT_PROFILES.map((profile) => [
-          profile,
-          { rules: getRulesConfigForProfile(profile) },
-        ]),
-      ),
-    },
+    configs: Object.fromEntries(
+      ADS_DOCUMENT_PROFILES.map((profile) => [
+        profile,
+        { rules: getRulesConfigForProfile(profile) },
+      ]),
+    ),
     rules: {
       oas3: {
         ...ads0001Rules,

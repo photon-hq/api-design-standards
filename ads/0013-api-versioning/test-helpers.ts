@@ -110,7 +110,7 @@ export async function createLintHarness(prefix: string): Promise<LintHarness> {
         options?.rulesFilter,
       );
     },
-    async writeConfig(rules, preset = "photon-ads/recommended") {
+    async writeConfig(rules, preset = "photon-ads/service") {
       configCounter += 1;
       const configPath = join(tempDir, `redocly-${configCounter}.yaml`);
       await writeFile(

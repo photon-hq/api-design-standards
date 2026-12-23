@@ -397,7 +397,7 @@ paths:
 
 ## Lint Rules
 
-The following deterministic Redocly rules are exported by `@photon-hq/api-design-standards` and enabled at `error` severity in `photon-ads/recommended`:
+The following deterministic Redocly rules are exported by `@photon-hq/api-design-standards` and enabled at `error` severity in `photon-ads/service`:
 
 | Rule ID | Severity | Description |
 | --- | --- | --- |

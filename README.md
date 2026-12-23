@@ -49,7 +49,7 @@ Install `@photon-hq/api-design-standards` alongside `@redocly/cli` (v2):
 pnpm add -D @photon-hq/api-design-standards @redocly/cli
 ```
 
-Register the `photon-ads` plugin and extend `photon-ads/recommended` in your `redocly.yaml`:
+Register the `photon-ads` plugin and extend the profile for your kind of document in your `redocly.yaml`. For one service's full contract, that is `photon-ads/service`:
 
 ```yaml
 plugins:
@@ -57,16 +57,16 @@ plugins:
 
 extends:
   - recommended
-  - photon-ads/recommended
+  - photon-ads/service
 ```
 
 ### Choose a document profile
 
-`photon-ads/recommended` is for one service's full contract. For another kind of document, extend the profile that matches it instead of turning rules off one by one:
+Extend the profile that matches the document you lint, instead of turning rules off one by one. `recommended` in these examples is Redocly's own ruleset; this plugin has only the three profiles below.
 
 | Configuration | Document | Rules turned off |
 | --- | --- | --- |
-| `photon-ads/service` | One service's full contract, whose `info` the service owns. Same as `photon-ads/recommended`. | None |
+| `photon-ads/service` | One service's full contract, whose `info` the service owns. | None |
 | `photon-ads/external-info` | Operations whose `info` object another tool wrote: a contract aggregated from several services, or a document assembled around one service's operations. | `ads-0013-dated-info-version`, `ads-0013-x-photon-versions-valid` |
 | `photon-ads/schemas` | Component schemas without the operations that use them, such as a shared schema package. | The two rules above, `ads-0013-webhook-api-version`, `ads-0016-platforms-valid` |
 

@@ -377,7 +377,7 @@ paths:
 
 ## Lint Rules
 
-The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS-0006 with the following deterministic OpenAPI 3 rules. All three rules run at `error` severity in `photon-ads/recommended`, resolve `$ref` Path Items, Parameters, Responses, and Schemas (including `allOf`/`oneOf`/`anyOf` compositions), and skip migration parameters and properties explicitly marked `deprecated: true`.
+The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS-0006 with the following deterministic OpenAPI 3 rules. All three rules run at `error` severity in `photon-ads/service`, resolve `$ref` Path Items, Parameters, Responses, and Schemas (including `allOf`/`oneOf`/`anyOf` compositions), and skip migration parameters and properties explicitly marked `deprecated: true`.
 
 | Rule ID | Default Severity | What it enforces |
 | --- | --- | --- |

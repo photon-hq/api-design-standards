@@ -10,7 +10,6 @@ import photonAdsPlugin, {
   type AdsRuleConfig,
   type AdsRuleOptions,
   createPhotonAdsPlugin,
-  getRecommendedRulesConfig,
   getRuleById,
   getRulesConfigForProfile,
   getStandardByNumber,
@@ -104,8 +103,8 @@ describe("photon-ads Redocly plugin exports", () => {
     expect(getRuleById("photon-ads/ads-0016-platforms-coverage")?.severity).toBe("error");
     expect(getRuleById("photon-ads/does-not-exist")).toBeUndefined();
 
-    const recommended = getRecommendedRulesConfig();
-    expect(recommended).toEqual({
+    const service = getRulesConfigForProfile("service");
+    expect(service).toEqual({
       "photon-ads/ads-0001-resource-primary-id": "error",
       "photon-ads/ads-0001-path-param-naming": "error",
       "photon-ads/ads-0001-path-param-consistency": "error",
@@ -202,7 +201,7 @@ describe("photon-ads Redocly plugin exports", () => {
     const fromFactory = createPhotonAdsPlugin();
     expect(fromDefault.id).toBe("photon-ads");
     expect(fromFactory.id).toBe("photon-ads");
-    expect(fromDefault.configs?.recommended?.rules).toEqual(recommended);
+    expect(fromDefault.configs?.service?.rules).toEqual(service);
     expect(Object.keys(fromDefault.rules.oas3).sort()).toEqual([
       "ads-0001-path-param-consistency",
       "ads-0001-path-param-naming",
@@ -273,17 +272,17 @@ describe("photon-ads Redocly plugin exports", () => {
 });
 
 describe("document profiles", () => {
-  const recommended = getRecommendedRulesConfig();
-  // `recommended` is pinned rule by rule above, so each map here is exact.
+  const service = getRulesConfigForProfile("service");
+  // `service` is pinned rule by rule above, so each map here is exact.
   const expected: Record<AdsDocumentProfile, Record<string, string>> = {
-    service: recommended,
+    service,
     "external-info": {
-      ...recommended,
+      ...service,
       "photon-ads/ads-0013-dated-info-version": "off",
       "photon-ads/ads-0013-x-photon-versions-valid": "off",
     },
     schemas: {
-      ...recommended,
+      ...service,
       "photon-ads/ads-0013-dated-info-version": "off",
       "photon-ads/ads-0013-x-photon-versions-valid": "off",
       "photon-ads/ads-0013-webhook-api-version": "off",
@@ -301,10 +300,9 @@ describe("document profiles", () => {
     expect(Object.keys(rules)).toHaveLength(64);
   });
 
-  it("registers recommended and every profile as plugin configs", () => {
+  it("registers exactly the profiles as plugin configs", () => {
     expect(createPhotonAdsPlugin().configs).toEqual({
-      recommended: { rules: recommended },
-      service: { rules: expected.service },
+      service: { rules: service },
       "external-info": { rules: expected["external-info"] },
       schemas: { rules: expected.schemas },
     });
@@ -312,7 +310,6 @@ describe("document profiles", () => {
 
   it("returns a new map on every call", () => {
     getRulesConfigForProfile("service")["photon-ads/ads-0001-resource-primary-id"] = "off";
-    expect(getRulesConfigForProfile("service")).toEqual(recommended);
-    expect(getRecommendedRulesConfig()).toEqual(recommended);
+    expect(getRulesConfigForProfile("service")).toEqual(service);
   });
 });

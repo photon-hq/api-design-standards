@@ -2,7 +2,6 @@ export {
   ADS_DOCUMENT_PROFILES,
   ADS_RULES,
   ADS_STANDARDS,
-  getRecommendedRulesConfig,
   getRuleById,
   getRulesConfigForProfile,
   getStandardByNumber,

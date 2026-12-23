@@ -406,7 +406,7 @@ paths:
 
 ## Lint Rules
 
-The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS-0012 with the following deterministic OpenAPI 3 rules. All three rules run at `error` severity in `photon-ads/recommended`.
+The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS-0012 with the following deterministic OpenAPI 3 rules. All three rules run at `error` severity in `photon-ads/service`.
 
 | Rule ID | Default Severity | What it enforces |
 | --- | --- | --- |

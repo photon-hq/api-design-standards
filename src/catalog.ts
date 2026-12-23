@@ -83,20 +83,12 @@ export function getRuleById(ruleId: string): AdsRuleMetadata | undefined {
   return ADS_RULES.find((rule) => rule.id === ruleId);
 }
 
-export function getRecommendedRulesConfig(): Record<string, AdsRuleSeverity> {
-  const config: Record<string, AdsRuleSeverity> = {};
-  for (const rule of ADS_RULES) {
-    config[rule.id] = rule.severity;
-  }
-  return config;
-}
-
 export function getRulesConfigForProfile(
   profile: AdsDocumentProfile,
 ): Record<string, AdsRuleSeverity> {
-  const config = getRecommendedRulesConfig();
-  for (const ruleId of PROFILE_RULES_OFF[profile]) {
-    config[ruleId] = "off";
+  const config: Record<string, AdsRuleSeverity> = {};
+  for (const rule of ADS_RULES) {
+    config[rule.id] = PROFILE_RULES_OFF[profile].includes(rule.id) ? "off" : rule.severity;
   }
   return config;
 }

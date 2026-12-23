@@ -216,7 +216,7 @@ components:
 
 ## Lint Rules
 
-The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS-0008 with the following deterministic OpenAPI 3 rules. Both rules run at `error` severity in `photon-ads/recommended`. They check every operation under `paths`, follow `$ref` Path Items, Parameters, Request Bodies, and Schemas, and treat a description that contains only whitespace as missing.
+The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS-0008 with the following deterministic OpenAPI 3 rules. Both rules run at `error` severity in `photon-ads/service`. They check every operation under `paths`, follow `$ref` Path Items, Parameters, Request Bodies, and Schemas, and treat a description that contains only whitespace as missing.
 
 | Rule ID | Default Severity | What it enforces |
 | --- | --- | --- |

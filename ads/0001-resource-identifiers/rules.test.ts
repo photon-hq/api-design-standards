@@ -226,7 +226,7 @@ describe("ADS-0001 end-to-end Redocly CLI enforcement", () => {
     const consumerConfig = join(consumerDir, "redocly.yaml");
     await writeFile(
       consumerConfig,
-      'plugins:\n  - "@photon-hq/api-design-standards/redocly"\nextends:\n  - photon-ads/recommended\n',
+      'plugins:\n  - "@photon-hq/api-design-standards/redocly"\nextends:\n  - photon-ads/service\n',
       "utf8",
     );
 
