@@ -17,8 +17,8 @@ import photonAdsPlugin, {
 describe("photon-ads Redocly plugin exports", () => {
   it("exports plugin metadata, catalog helpers, ignore types, and Redocly plugin factory", () => {
     expect(PLUGIN_ID).toBe("photon-ads");
-    expect(ADS_STANDARDS).toHaveLength(15);
-    expect(ADS_RULES).toHaveLength(62);
+    expect(ADS_STANDARDS).toHaveLength(16);
+    expect(ADS_RULES).toHaveLength(64);
 
     expect(getStandardByNumber("0001")?.folder).toBe("0001-resource-identifiers");
     expect(getStandardByNumber("0002")?.folder).toBe("0002-top-level-json-response");
@@ -37,6 +37,7 @@ describe("photon-ads Redocly plugin exports", () => {
       "0014-optimistic-concurrency-and-version-hygiene",
     );
     expect(getStandardByNumber("0015")?.folder).toBe("0015-named-schemas");
+    expect(getStandardByNumber("0016")?.folder).toBe("0016-platform-capabilities");
     expect(getStandardByNumber("9999")).toBeUndefined();
 
     expect(getRuleById("photon-ads/ads-0001-resource-primary-id")?.severity).toBe("error");
@@ -96,6 +97,8 @@ describe("photon-ads Redocly plugin exports", () => {
     expect(getRuleById("photon-ads/ads-0015-no-unnamed-schemas")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0015-component-name")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0015-no-unresolved-references")?.severity).toBe("error");
+    expect(getRuleById("photon-ads/ads-0016-platforms-valid")?.severity).toBe("error");
+    expect(getRuleById("photon-ads/ads-0016-platforms-coverage")?.severity).toBe("error");
     expect(getRuleById("photon-ads/does-not-exist")).toBeUndefined();
 
     const recommended = getRecommendedRulesConfig();
@@ -162,6 +165,8 @@ describe("photon-ads Redocly plugin exports", () => {
       "photon-ads/ads-0015-no-unnamed-schemas": "error",
       "photon-ads/ads-0015-component-name": "error",
       "photon-ads/ads-0015-no-unresolved-references": "error",
+      "photon-ads/ads-0016-platforms-valid": "error",
+      "photon-ads/ads-0016-platforms-coverage": "error",
     });
 
     const ignoreEntry: AdsIgnoreEntry = {
@@ -258,6 +263,8 @@ describe("photon-ads Redocly plugin exports", () => {
       "ads-0015-component-name",
       "ads-0015-no-unnamed-schemas",
       "ads-0015-no-unresolved-references",
+      "ads-0016-platforms-coverage",
+      "ads-0016-platforms-valid",
     ]);
   });
 });

@@ -134,7 +134,7 @@ function resolveRefTarget(
   return merged;
 }
 
-function createExtensionHostRule(
+export function createExtensionHostRule(
   check: (host: ExtensionHost, report: HostReporter) => void,
 ): RedoclyOas3Rule {
   return (options = {}) => {

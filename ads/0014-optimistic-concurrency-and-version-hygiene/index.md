@@ -3,12 +3,12 @@ title: "ADS-0014: Optimistic Concurrency Control and Internal Version Hygiene"
 sidebarTitle: "ADS-0014 · Concurrency & Versions"
 description: "Standard HTTP optimistic concurrency control using ETag and If-Match with RFC 9457 precondition errors (412 and 428), opaque per-item etag fields for collections and batches, and strict exclusion of internal version fields and expectedVersion parameters from Photon public HTTP APIs."
 ads: "0014"
-updated: "2026-12-09"
+updated: "2026-12-12"
 ---
 
 # ADS-0014: Optimistic Concurrency Control and Internal Version Hygiene
 
-- **Updated**: 2026-12-09
+- **Updated**: 2026-12-12
 
 Public HTTP contracts should expose a single, coherent versioning model and a single, standard concurrency mechanism. Exposing internal package versions, contract library versions, database schema versions, or raw storage counters leaks implementation details and confuses callers with the dated **API version** governed by [`ADS-0013`](./ads-0013). Similarly, inventing ad-hoc `expectedVersion` query parameters or body fields breaks standard HTTP tooling and forces SDKs, CLIs, and AI agents into extra read round trips for routine writes. This standard prohibits internal version leakage and ad-hoc concurrency parameters, standardizes optimistic concurrency control on HTTP `ETag` and `If-Match` headers with `412 Precondition Failed` and `428 Precondition Required` problem responses, and defines the optional per-item `etag` field for collections and batch payloads. It is part of Photon API Design Standards and uses the keywords **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT**, and **MAY** as described in RFC 2119.
 
@@ -401,14 +401,15 @@ The following deterministic Redocly rules are exported by `@photon-hq/api-design
 
 | Rule ID | Severity | Description |
 | --- | --- | --- |
-| `photon-ads/ads-0014-no-internal-version-fields` | `error` | Forbids internal implementation, packaging, and storage version property and parameter names (`version`, `packageVersion`, `contractsVersion`, `schemaVersion`, `dbVersion`, `rowVersion`, `migrationVersion`, `entitlementsVersion`, `resourceVersion`, `profileVersion`, `organizationVersion`, `entityVersion`, `recordVersion`, `stateVersion`, `configVersion`, `lockVersion`, and their `snake_case` equivalents) while explicitly allowing `ADS-0013` fields (`apiVersion`, `apiVersions`, `supportedVersions`, `Photon-Version`), `info.version`, `x-*` extensions, and example, enum, const, and default values. |
+| `photon-ads/ads-0014-no-internal-version-fields` | `error` | Forbids internal implementation, packaging, and storage version property and parameter names (`version`, `packageVersion`, `contractsVersion`, `schemaVersion`, `dbVersion`, `rowVersion`, `migrationVersion`, `entitlementsVersion`, `resourceVersion`, `profileVersion`, `organizationVersion`, `entityVersion`, `recordVersion`, `stateVersion`, `configVersion`, `lockVersion`, and their `snake_case` equivalents) while explicitly allowing `ADS-0013` fields (`apiVersion`, `apiVersions`, `supportedVersions`, `Photon-Version`), `info.version`, `x-*` extensions, example/enum/const/default values, and OpenTelemetry OTLP `InstrumentationScope.version` schemas. |
 | `photon-ads/ads-0014-no-expected-version-params` | `error` | Forbids `expectedVersion` and `expected*Version` (camelCase, `snake_case`, or kebab-case) across all parameters and request-body or component schemas, directing authors to `If-Match` or per-item `etag`. |
 | `photon-ads/ads-0014-conditional-request-contract` | `error` | Requires exact canonical casing (`If-Match`, `ETag`) and non-nullable `string` schemas on any declared `If-Match` request header parameter or `ETag` response header, and for operations accepting `If-Match`, requires `412` (`PRECONDITION_FAILED`), `428` (`PRECONDITION_REQUIRED`) when `If-Match` has `required: true`, and a canonical `ETag` header on the operation's `200`/`201` JSON responses and the same path's `GET` `200` response. |
 | `photon-ads/ads-0014-etag-field-shape` | `error` | Requires every entity-tag schema property matching `/^e[_-]?tag$/i` to use exact lowercase `etag`, a non-nullable `type: string` schema, and `minLength: 1` when no `enum` or `const` is declared. |
 
 ### Rule Scoping and `ignore` Support
 
-- **Declarative `ignore`**: All four rules accept rule-level `ignore` entries. `ads-0014-conditional-request-contract` matches by `path` and optional `method`; `ads-0014-no-internal-version-fields`, `ads-0014-no-expected-version-params`, and `ads-0014-etag-field-shape` match by `path`, optional `method`, and `schema` (for example, exempting an external OpenTelemetry OTLP instrumentation scope schema with `schema: OtlpScope` and a documented `reason`).
+- **OpenTelemetry OTLP `InstrumentationScope.version`**: `ads-0014-no-internal-version-fields` exempts `version` on a named component schema of the linted document that models OpenTelemetry OTLP `InstrumentationScope`: its name ends in `Scope` and names OTLP as a whole word (`Otlp`, `Otel`, or `OpenTelemetry`) or is `InstrumentationScope` itself; it declares `additionalProperties: false` without `patternProperties` or `allOf`/`anyOf`/`oneOf`; and its properties are a string `name` and `version`, optionally with OTLP `attributes` (`{ key, value }` items) and an integer `droppedAttributesCount`, using OTLP/JSON's lowerCamelCase keys. Inline schemas and every other shape remain checked; exempt them with an `ignore` entry.
+- **Declarative `ignore`**: All four rules accept rule-level `ignore` entries. `ads-0014-conditional-request-contract` matches by `path` and optional `method`; `ads-0014-no-internal-version-fields`, `ads-0014-no-expected-version-params`, and `ads-0014-etag-field-shape` match by `path`, optional `method`, and `schema` (for example, exempting a minimal external-protocol `{ name, version }` schema with a documented `reason`).
 - **Undocumented synthetic callback stubs (`ADS-0012` Tier 3)**: Operations marked `x-photon-documented: false` (including schemas referenced solely by synthetic stubs) are skipped across all ADS-0014 rules.
 
 ### Behavior Not Lintable on a Single OpenAPI Document
@@ -417,4 +418,5 @@ Single-document OpenAPI linting cannot verify runtime strong entity-tag generati
 
 ## Changelog
 
+- **2026-12-12**: Exempt OpenTelemetry OTLP `InstrumentationScope.version` directly in `ads-0014-no-internal-version-fields`.
 - **2026-12-09**: Approved and published as `ADS-0014`.
