@@ -93,8 +93,8 @@ x-photon-behavior:
 - An operation with `readOnly: true` **MUST NOT** set `destructive: true`.
 - A `POST` or `PATCH` operation that declares the `Idempotency-Key` header (ADS-0003) **MUST** set `idempotent: false`. If sending it again without a key has no further effect, it sets `idempotent: true` and does not declare the header, as ADS-0003 says for a merge `PATCH`.
 - A `POST` or `PATCH` operation without `Idempotency-Key` **MAY** set `idempotent: true` when sending it again has no further effect, such as a merge `PATCH`, a `POST .../cancel`, or a read-only `POST` such as a search or a preview.
-- A `PUT`, `PATCH`, or `DELETE` operation that changes something **MUST** set `destructive: true`, because it can overwrite or remove existing state.
-- A `PUT` or `DELETE` operation **MUST** set `idempotent: true`, because RFC 9110 defines these methods as idempotent. An operation whose repetition has a further effect **MUST** be a `POST`.
+- A `DELETE` operation, and a `PUT` or `PATCH` operation that changes something, **MUST** set `destructive: true`, because it can overwrite or remove existing state. A `DELETE` is never read-only: an operation that changes nothing uses another method.
+- A `PUT` or `DELETE` operation **MUST** set `idempotent: true`, because RFC 9110 defines these methods as idempotent. When repeating it would have a further effect, the operation **MUST** be a `POST` instead.
 
 The last two items hold even when an operation does less than its method allows. A `PATCH` that only appends an item, or a `DELETE` that only stops a typing indicator, sets `destructive: true`: a mark that is too cautious costs at most one confirmation. To offer an append as `destructive: false`, model it as a `POST` that creates the item.
 
@@ -312,7 +312,7 @@ The rules skip an operation marked `"x-photon-documented": false`. In the unifie
 
 ## Changelog
 
-- **2026-12-23**: A `PUT`, `PATCH`, or `DELETE` that changes something **MUST** set `destructive: true`, and a `PUT` or `DELETE` **MUST** set `idempotent: true`, without exceptions recorded outside the contract. An operation whose repetition has a further effect is a `POST`. This replaces the `ignore` entries described on 2026-12-11.
+- **2026-12-23**: A `DELETE`, and a `PUT` or `PATCH` that changes something, **MUST** set `destructive: true`, and a `PUT` or `DELETE` **MUST** set `idempotent: true`, without exceptions recorded outside the contract. A `PUT` or `DELETE` whose repetition would have a further effect becomes a `POST`. This replaces the `ignore` entries described on 2026-12-11.
 - **2026-12-11**: The lint reports a `PUT`, `PATCH`, or `DELETE` that is not `destructive: true`, and a `PUT` or `DELETE` that is not `idempotent: true`, as errors instead of warnings. An operation that is a deliberate exception records why in an `ignore` entry.
 - **2026-12-08**: Approved and published as `ADS-0009`.
 - **2026-12-08**: In the Good example, `createWebhook` declares `Idempotency-Key`, as ADS-0003 recommends for create operations, and `createWebhook` and `sendMessage` declare the idempotency problem responses that ADS-0003 requires with the key.
