@@ -3,12 +3,12 @@ title: "ADS-0013: API Versioning"
 sidebarTitle: "ADS-0013 · API Versioning"
 description: "Dated API version identifiers, lifecycle states, compatibility guarantees, HTTP header selection and echo, dated OpenAPI documents, and event channel bindings across Photon APIs."
 ads: "0013"
-updated: "2026-12-09"
+updated: "2026-12-23"
 ---
 
 # ADS-0013: API Versioning
 
-- **Updated**: 2026-12-09
+- **Updated**: 2026-12-23
 
 ## Summary
 
@@ -228,10 +228,10 @@ The following deterministic Redocly rules are exported by `@photon-hq/api-design
 | Rule ID | Severity | Description |
 | --- | --- | --- |
 | `photon-ads/ads-0013-no-legacy-version-header` | `error` | Forbids `X-Photon-Version` (case-insensitive) in any header parameter or response header. |
-| `photon-ads/ads-0013-dated-info-version` | `error` | Requires `info.version` on a dated service OpenAPI document to be a valid calendar date in `YYYY-MM-DD` format (skipped for unversioned browser-session-only Dashboard documents per `ADS-0012` §2.2). |
-| `photon-ads/ads-0013-x-photon-versions-valid` | `error` | Requires root `x-photon-versions` on a dated service OpenAPI document to be a non-empty, unique, ascending list of active `{ version, lifecycle }` entries (`maintain`, `latest`, `preview`) in monotonic lifecycle order containing `info.version` (skipped for unversioned browser-session-only Dashboard documents per `ADS-0012` §2.2). |
+| `photon-ads/ads-0013-dated-info-version` | `error` | Requires `info.version` on a dated service OpenAPI document to be a valid calendar date in `YYYY-MM-DD` format (skipped for unversioned browser-session-only Dashboard documents per `ADS-0012` §2.2, and for documents that contain only undocumented stubs). |
+| `photon-ads/ads-0013-x-photon-versions-valid` | `error` | Requires root `x-photon-versions` on a dated service OpenAPI document to be a non-empty, unique, ascending list of active `{ version, lifecycle }` entries (`maintain`, `latest`, `preview`) in monotonic lifecycle order containing `info.version` (skipped for unversioned browser-session-only Dashboard documents per `ADS-0012` §2.2, and for documents that contain only undocumented stubs). |
 | `photon-ads/ads-0013-photon-version-schema` | `error` | Requires every `Photon-Version` header parameter and response header to use a string schema constrained to one valid `YYYY-MM-DD` date, consistent across the document and matching `info.version` when `info.version` is a date. |
-| `photon-ads/ads-0013-operation-version-header` | `error` | Requires every non-ignored public operation (and any browser-session-only operation that opts into versioning) to declare exactly one `Photon-Version` header parameter with exact canonical casing and `required: true`. |
+| `photon-ads/ads-0013-operation-version-header` | `error` | Requires every public operation (and any browser-session-only operation that opts into versioning) to declare exactly one `Photon-Version` header parameter with exact canonical casing and `required: true`. |
 | `photon-ads/ads-0013-version-response-header` | `error` | Requires every versioned operation to declare a `Photon-Version` response header on all `2xx` and `304` responses, and forbids it on responses whose every problem branch is `INVALID_API_VERSION` or `RETIRED_API_VERSION`. |
 | `photon-ads/ads-0013-version-error-problems` | `error` | Requires every versioned operation to declare `400` (`INVALID_API_VERSION` with `supportedVersions`), `410` (`RETIRED_API_VERSION` with `supportedVersions`), and `502` (`UPSTREAM_FAILURE`) `application/problem+json` responses. |
 | `photon-ads/ads-0013-webhook-api-version` | `error` | Forbids `Photon-Version` and `X-Photon-Version` request headers on root `webhooks` operations and requires webhook envelope `apiVersion` fields to constrain to the document's single `YYYY-MM-DD` API version. |
@@ -240,7 +240,7 @@ The following deterministic Redocly rules are exported by `@photon-hq/api-design
 
 - **Aggregated multi-service documents**: `photon-ads/ads-0013-dated-info-version` and `photon-ads/ads-0013-x-photon-versions-valid` validate dated documents served directly by services. Consumers linting an aggregated multi-service document whose `info` object is owned by an aggregator should explicitly disable those two rules in `redocly.yaml` with that reason; all remaining six rules apply directly to both service documents and aggregated documents.
 - **Dashboard-scoped (browser-session-only) surfaces (`ADS-0012` §2.2)**: An operation whose effective OpenAPI `security` permits only cookie-based `apiKey` schemes (`type: apiKey`, `in: cookie` resolved in `components.securitySchemes`) is browser-session-only and outside the programmatic Public API surface. `ads-0013-operation-version-header` does not require `Photon-Version` on such an operation unless it opts into versioning (if it declares `Photon-Version`, canonical naming, uniqueness, `required: true`, schema, echo, and error rules still apply). A document containing exclusively unversioned browser-session-only operations (and no root `x-photon-versions` or `webhooks`) is likewise exempt from `ads-0013-dated-info-version` and `ads-0013-x-photon-versions-valid`. `ads-0013-no-legacy-version-header` always applies. Anonymous, bearer, OAuth, header/query API key, and unresolved security schemes fail closed and remain in scope.
-- **Undocumented synthetic callback stubs (`ADS-0012` Tier 3)**: Operations marked `x-photon-documented: false` (synthetic stubs generated for undocumented internal callback routes in unified OpenAPI bundles) are skipped by operation-level ADS-0013 rules so only `ads-0012-surface-boundaries` reports undocumented non-internal routes without secondary versioning noise.
+- **Undocumented synthetic callback stubs (`ADS-0012` Tier 3)**: Operations marked `x-photon-documented: false` (synthetic stubs generated for undocumented internal callback routes in unified OpenAPI bundles) are skipped by operation-level ADS-0013 rules so only `ads-0012-surface-boundaries` reports undocumented non-internal routes without secondary versioning noise. A document that contains only such stubs has no published contract to date, so it is also exempt from `ads-0013-dated-info-version` and `ads-0013-x-photon-versions-valid`. The exemption requires at least one operation under `paths`, `x-photon-documented: false` on every operation there, and no root `x-photon-versions` or `webhooks`. A document with no operations, or with a single documented one, remains in scope.
 
 ### Behavior Not Lintable on a Single OpenAPI Document
 
@@ -251,3 +251,4 @@ Single-document OpenAPI linting cannot verify cross-commit contract freezing (`m
 - **2026-12-05**: Approved and published as `ADS-0013`.
 - **2026-12-09**: Clarified how external standard event protocols (such as MCP Events) interact with API versioning across Scope and Rules 23–25 and 28: subscription control-plane APIs bind an explicit `YYYY-MM-DD` `apiVersion` recorded in delivery telemetry, outbound deliveries emit the external protocol's native envelope without wrapping the Photon event envelope, injecting `apiVersion`, or sending `Photon-Version`, event identity independence includes external protocol identifiers (such as `EventOccurrence.eventId`), ephemeral TTL-bounded subscriptions without a disabled state allow in-place `apiVersion` refresh only while projected `payloadSchema` contracts remain backward-compatible, and API version retirement refuses or lets expire remaining external-protocol event subscriptions without silent rebinding.
 - **2026-12-11**: Established the shared catalog as the sole owner of retirement details, specified retirement fields by lifecycle, and defined `On` and `At` suffixes for date-only and timestamp fields in ADS-0013. Rule 18's `x-photon-versions` shape is unchanged.
+- **2026-12-23**: The lint no longer requires a dated `info.version` or root `x-photon-versions` in a document that contains only operations marked `x-photon-documented: false`, because such a document has no published contract.

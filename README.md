@@ -60,27 +60,26 @@ extends:
   - photon-ads/recommended
 ```
 
-You can also override individual rule severities or add declarative rule-level `ignore` entries under `rules:`:
+### Exceptions belong in the standard or the contract
+
+A finding is resolved in one of two places, never in a list of exceptions beside the linter:
+
+- **The contract is wrong**: fix it in the service that owns it.
+- **The contract is right and the exception holds for any API**: the rule recognizes it from the contract itself, either from a declared fact, such as `x-photon-async` on a `202` response (ADS-0004), or from a standard shape, such as the OpenTelemetry `InstrumentationScope` (ADS-0014). If a rule misses such a case, [open an issue](https://github.com/photon-hq/api-design-standards/issues/new).
+
+Rules still accept the `ignore` option, so entries that a configuration already has keep working. Do not add new ones, except for the create rule of [ADS-0003](./ads/0003-idempotency-key/index.md), the one place where a standard still asks for an entry.
+
+### Configure individual rules
+
+You can set the severity or the options of a rule under `rules:`. Turn a rule off only for a document that a standard says it does not apply to, such as an aggregated document whose `info` another tool owns ([ADS-0013](./ads/0013-api-versioning/index.md)):
 
 ```yaml
 rules:
-  photon-ads/ads-0001-resource-primary-id:
-    severity: error
-    ignore:
-      - schema: LegacyProject
-        reason: Existing v1 schema pending deprecation
-      - path: /v1/legacy/items/{itemId}
-        method: get
-        reason: Existing response shape preserved for backward compatibility
+  photon-ads/ads-0001-resource-primary-id: error
   photon-ads/ads-0001-path-param-naming: error
   photon-ads/ads-0001-path-param-consistency: error
   photon-ads/ads-0002-top-level-json-object: error
-  photon-ads/ads-0002-no-single-resource-wrapper:
-    severity: error
-    ignore:
-      - path: /v1/legacy/items/{itemId}
-        method: get
-        reason: Legacy wrapper endpoint
+  photon-ads/ads-0002-no-single-resource-wrapper: error
   photon-ads/ads-0002-flat-creation-secret: error
   photon-ads/ads-0003-create-idempotency-key: error
   photon-ads/ads-0004-operation-resource-shape: error
@@ -141,12 +140,7 @@ rules:
 
 `photon-ads/ads-0010-problem-reason` also takes a `codes` list: the problem codes that cover several fixes, so their problems must carry a `reason` (ADS-0010). The list is empty by default.
 
-Each `ignore` entry accepts `path`, `method`, `schema`, and an optional `reason` string:
-
-- `path`: Exact OpenAPI path template (trailing slash trimmed except `/`). Omitting `method` matches all methods (and path-level parameters) on that path.
-- `method`: Case-insensitive HTTP method (`get`, `post`, `patch`, `put`, `delete`, etc.) narrowing a `path` or `schema` match where operation context applies. Component schema diagnostics (under `components.schemas`) have no HTTP method context, so suppressing them requires a schema-only `ignore` entry.
-- `schema`: Component schema name under `components.schemas` (used by `photon-ads/ads-0001-resource-primary-id`, `photon-ads/ads-0004-operation-resource-shape`, `photon-ads/ads-0004-operation-status-invariants`, `photon-ads/ads-0005-patch-merge-semantics`, `photon-ads/ads-0006-pagination-response-shape`, `photon-ads/ads-0007-*`, `photon-ads/ads-0008-request-body-property-description`, `photon-ads/ads-0010-*`, `photon-ads/ads-0011-*`, `photon-ads/ads-0014-no-internal-version-fields`, `photon-ads/ads-0014-no-expected-version-params`, `photon-ads/ads-0014-etag-field-shape`, `photon-ads/ads-0015-*`, and `photon-ads/ads-0016-*`).
-- `reason`: Optional human-readable explanation for reviewers.
+### Run the linter
 
 Run Redocly against your OpenAPI 3 specification:
 
@@ -263,7 +257,7 @@ When authoring a standard pull request:
 
 1. Create the next sequential folder under `ads/<num>-<slug>/`.
 2. Add `index.md` with YAML frontmatter (`title`, `sidebarTitle`, `description`, `ads`, `updated`), RFC 2119 normative guidance, concrete Good/Bad examples, and a Lint Rules table.
-3. Implement deterministic Redocly rules in `rules.ts`, register them in `src/catalog.ts` and `src/plugin.ts`, and cover valid, invalid, and edge cases in `rules.test.ts`.
+3. Implement deterministic Redocly rules in `rules.ts`, register them in `src/catalog.ts` and `src/plugin.ts`, and cover valid, invalid, and edge cases in `rules.test.ts`. Recognize a valid exception from the contract.
 4. Ensure `pnpm check` passes cleanly, including `docs:export` parity checks and Mintlify MDX safety validation.
 
 ## License

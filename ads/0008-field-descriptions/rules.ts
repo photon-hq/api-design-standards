@@ -302,7 +302,7 @@ const requestBodyPropertyDescriptionRule: RedoclyOas3Rule = createRootRule(
             reportOnce(
               "variant-cap-exceeded",
               media.schemaLocation,
-              `${method.toUpperCase()} "${pathTemplate}" request body (${media.mediaType}) exceeds the ${MAX_OBJECT_VARIANTS}-variant union analysis cap, so its fields could not all be checked. Simplify the schema, or review its field descriptions and record an "ignore" entry with a reason (ADS-0008).`,
+              `${method.toUpperCase()} "${pathTemplate}" request body (${media.mediaType}) exceeds the ${MAX_OBJECT_VARIANTS}-variant union analysis cap, so its fields could not all be checked. Simplify the schema so that all of them can be checked (ADS-0008).`,
             );
           }
           for (const variant of variants) {

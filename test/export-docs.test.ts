@@ -519,7 +519,7 @@ describe("docs-reference export", () => {
     expect(ads0013?.folder).toBe("0013-api-versioning");
     expect(ads0013?.title).toBe("ADS-0013: API Versioning");
     expect(ads0013?.sidebarTitle).toBe("ADS-0013 · API Versioning");
-    expect(ads0013?.updated).toBe("2026-12-09");
+    expect(ads0013?.updated).toBe("2026-12-23");
     expect(ads0013?.rules).toHaveLength(8);
     expect(ads0013?.body).not.toMatch(/^---/);
     expect(ads0013?.body).not.toMatch(/^#\s+/);
@@ -541,7 +541,7 @@ describe("docs-reference export", () => {
       "ADS-0014: Optimistic Concurrency Control and Internal Version Hygiene",
     );
     expect(ads0014?.sidebarTitle).toBe("ADS-0014 · Concurrency & Versions");
-    expect(ads0014?.updated).toBe("2026-12-12");
+    expect(ads0014?.updated).toBe("2026-12-23");
     expect(ads0014?.rules).toHaveLength(4);
     expect(ads0014?.body).not.toMatch(/^---/);
     expect(ads0014?.body).not.toMatch(/^#\s+/);
@@ -566,7 +566,7 @@ describe("docs-reference export", () => {
     expect(ads0015?.folder).toBe("0015-named-schemas");
     expect(ads0015?.title).toBe("ADS-0015: Named Schemas");
     expect(ads0015?.sidebarTitle).toBe("ADS-0015 · Named Schemas");
-    expect(ads0015?.updated).toBe("2026-12-10");
+    expect(ads0015?.updated).toBe("2026-12-23");
     expect(ads0015?.rules.map((rule) => rule.id)).toEqual([
       "photon-ads/ads-0015-no-unnamed-schemas",
       "photon-ads/ads-0015-component-name",
@@ -625,7 +625,7 @@ describe("docs-reference export", () => {
     expect(frontmatter?.title).toBe("ADS-0010: Error Reasons");
     expect(frontmatter?.sidebarTitle).toBe("ADS-0010 · Error Reasons");
     expect(frontmatter?.status).toBeUndefined();
-    expect(frontmatter?.updated).toBe("2026-12-11");
+    expect(frontmatter?.updated).toBe("2026-12-23");
     expect(body).toContain("## Normative Rules");
     expect(body).toContain("## Examples");
     expect(body).toContain("## Changelog");
@@ -837,7 +837,7 @@ describe("docs-reference export", () => {
       expect(ads0009?.folder).toBe("0009-operation-behavior");
       expect(ads0009?.title).toBe("ADS-0009: Operation Behavior Marks");
       expect(ads0009?.sidebarTitle).toBe("ADS-0009 · Operation Behavior");
-      expect(ads0009?.updated).toBe("2026-12-11");
+      expect(ads0009?.updated).toBe("2026-12-23");
       expect(ads0009?.rules).toEqual([
         {
           id: "photon-ads/ads-0009-behavior-declared",

@@ -160,7 +160,7 @@ ReceivedTelegramMessage:
 
 ## Lint Rules
 
-Both rules run at `error` severity in `photon-ads/recommended`. They accept `ignore` entries by `path` and optional `method`, or by component `schema`.
+Both rules run at `error` severity in `photon-ads/recommended`.
 
 | Rule ID | Default Severity | What it enforces |
 | --- | --- | --- |

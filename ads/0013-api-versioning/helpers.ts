@@ -151,6 +151,45 @@ export function isBrowserSessionOnlyDocument(
   );
 }
 
+/**
+ * Returns true only when a document contains at least one operation under root
+ * `paths`, every operation there is marked `"x-photon-documented": false`, and
+ * the document declares neither root `x-photon-versions` nor root `webhooks`
+ * (a verification document with no published contract, ADS-0012 rule 4). A path
+ * item or an operation that cannot be read returns false (fail closed).
+ */
+export function isUndocumentedStubOnlyDocument(
+  root: UnknownRecord,
+  ctx: RedoclyUserContext,
+): boolean {
+  if (root["x-photon-versions"] !== undefined || root.webhooks !== undefined) {
+    return false;
+  }
+  const paths = isRecord(root.paths) ? root.paths : {};
+  let hasOperation = false;
+  for (const { pathItem, pathTemplate, pathFromRef } of iterateRootPathItems(root, ctx, {
+    skipSyntheticInternal: false,
+  })) {
+    const rawPathItem = paths[pathTemplate];
+    const hasUnresolvedRef =
+      isRecord(rawPathItem) && rawPathItem.$ref !== undefined && !pathFromRef;
+    if (!pathItem || hasUnresolvedRef) {
+      return false;
+    }
+    const additional = isRecord(pathItem.additionalOperations) ? pathItem.additionalOperations : {};
+    const operations = [
+      ...HTTP_METHODS.map((method) => pathItem[method]),
+      pathItem.query,
+      ...Object.values(additional),
+    ].filter((operation) => operation !== undefined);
+    if (!operations.every(isUndocumentedOperation)) {
+      return false;
+    }
+    hasOperation ||= operations.length > 0;
+  }
+  return hasOperation;
+}
+
 export function operationLabel(entry: Pick<OperationEntry, "method" | "pathTemplate">): string {
   return `${entry.method.toUpperCase()} "${entry.pathTemplate}"`;
 }

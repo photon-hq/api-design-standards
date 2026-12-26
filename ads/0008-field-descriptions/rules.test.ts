@@ -707,7 +707,7 @@ describe("ADS-0008 end-to-end Redocly CLI enforcement", () => {
         rule: PROPERTY_RULE,
         pointer: "#/paths/~1v1~1things/post/requestBody/content/application~1json/schema",
         message:
-          'POST "/v1/things" request body (application/json) exceeds the 256-variant union analysis cap, so its fields could not all be checked. Simplify the schema, or review its field descriptions and record an "ignore" entry with a reason (ADS-0008).',
+          'POST "/v1/things" request body (application/json) exceeds the 256-variant union analysis cap, so its fields could not all be checked. Simplify the schema so that all of them can be checked (ADS-0008).',
       },
     ]);
   });

@@ -1016,7 +1016,7 @@ function isOtlpKeyValueArray(
 // A schema that models OpenTelemetry OTLP InstrumentationScope
 // (`opentelemetry.proto.common.v1.InstrumentationScope`), whose wire format defines the
 // `version` field ADS-0014 permits. It must be closed to anything beyond OTLP's fields, so
-// the exception stays with OTLP payloads; any other schema needs an `ignore` entry.
+// the exception stays with OTLP payloads.
 function isOtlpInstrumentationScope(
   schema: UnknownRecord,
   resolve: RedoclyUserContext["resolve"],

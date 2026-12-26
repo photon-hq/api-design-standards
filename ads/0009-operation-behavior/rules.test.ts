@@ -442,14 +442,32 @@ describe("ADS-0009 end-to-end Redocly CLI enforcement", () => {
       ],
     ]);
     expect(problems.map((problem) => problem.message)).toContain(
-      'PATCH "/v1/items/{itemId}" sets "destructive: false", but a PATCH can overwrite existing values. Set "destructive: true", or add an ignore entry whose reason says why the operation only adds what the caller can remove (ADS-0009).',
+      'PATCH "/v1/items/{itemId}" sets "destructive: false", but a PATCH can overwrite existing values. Set "destructive: true" (ADS-0009).',
     );
     expect(problems.map((problem) => problem.message)).toContain(
-      'DELETE "/v1/items/{itemId}" sets "destructive: false", but a DELETE removes existing state. Set "destructive: true", or add an ignore entry whose reason says why the operation changes no stored state (ADS-0009).',
+      'DELETE "/v1/items/{itemId}" sets "destructive: false", but a DELETE removes existing state. Set "destructive: true" (ADS-0009).',
     );
     expect(problems.map((problem) => problem.message)).toContain(
-      'PUT "/v1/items/{itemId}" sets "idempotent: false", but RFC 9110 defines PUT as idempotent. Set "idempotent: true", or add an ignore entry whose reason says why repeating it has a further effect (ADS-0009).',
+      'PUT "/v1/items/{itemId}" sets "idempotent: false", but RFC 9110 defines PUT as idempotent. Set "idempotent: true", or use POST if repeating the operation has a further effect (ADS-0009).',
     );
+  });
+
+  it("tells a DELETE marked read-only to set readOnly: false, whatever destructive says", async () => {
+    const problems = await lintAds0009({
+      "/v1/items": { delete: op("clearItems", behavior(true, true, true, false)) },
+      "/v1/typing": { delete: op("stopTyping", READ) },
+      "/v1/drafts": { delete: op("clearDrafts", REMOVE) },
+    });
+    expect(problems.map((problem) => [problem.rule, problem.message])).toEqual([
+      [
+        "ads-0009-behavior-method",
+        'DELETE "/v1/items" sets "readOnly: true", but a DELETE is never read-only. Set "readOnly: false", or use another method if the operation changes nothing (ADS-0009).',
+      ],
+      [
+        "ads-0009-behavior-review",
+        'DELETE "/v1/typing" sets "readOnly: true" and "destructive: false", but a DELETE is never read-only. Set "readOnly: false" and "destructive: true", or use another method if the operation changes nothing (ADS-0009).',
+      ],
+    ]);
   });
 
   it("follows $ref path items and reports at the path that uses them", async () => {
