@@ -250,7 +250,7 @@ The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS
 | `photon-ads/ads-0003-idempotency-problems` | `error` | On `POST` and `PATCH` operations that declare `Idempotency-Key`, requires `application/problem+json` responses for `400` `IdempotencyKeyInvalidProblem`, `409` `IdempotencyRequestInProgressProblem` with a `Retry-After` header, `422` `IdempotencyKeyReusedProblem`, and `503` `IdempotencyUnavailableProblem`, and rejects `IdempotencyConflictProblem` on `409` and `422`. |
 | `photon-ads/ads-0003-create-idempotency-key` | `error` | Reports a `POST` operation that creates a resource in a collection, declares no `Idempotency-Key` header parameter, and is not marked `idempotent: true` in `x-photon-behavior`. It finds create operations with the same test as `photon-ads/ads-0005-standard-status-codes`. |
 
-The lint reports `photon-ads/ads-0003-create-idempotency-key` as an error. Rule 1 says that a create operation **SHOULD** declare the key. A create marked `idempotent: true` in `x-photon-behavior` is not reported, because repeating it without a key has no further effect (`ADS-0009`), and `photon-ads/ads-0009-behavior-method` reports an operation that sets that mark and declares the key. Any other create operation that is a deliberate exception records why in an `ignore` entry. An example is a create-or-get by a natural identity, where a retry returns the resource that the first request created instead of creating a duplicate:
+The lint reports `photon-ads/ads-0003-create-idempotency-key` as an error. Rule 1 says that a create operation **SHOULD** declare the key. A create marked `idempotent: true` in `x-photon-behavior` is not reported, because repeating it without a key has no further effect (`ADS-0009`), and `photon-ads/ads-0009-behavior-method` reports an operation that sets that mark and declares the key. A create-or-get by a natural identity whose repeat has no further effect sets that mark and needs no `ignore` entry. An `ignore` entry is only for a deliberate exception that the mark does not cover: a create that creates no duplicate on a retry, but whose repeat still has a further effect, so it stays `idempotent: false`. An example is a create-or-get by a natural identity that refreshes the resource from a provider on every call:
 
 ```yaml
 rules:
@@ -259,7 +259,7 @@ rules:
     ignore:
       - path: /v1/projects/{projectId}/contacts
         method: post
-        reason: Creates or returns the contact for the given handle, so a retry returns the same contact and creates no duplicate.
+        reason: Creates or returns the contact for the given handle, so a retry returns the same contact and creates no duplicate. Each call refreshes the contact from the provider, so it is not idempotent.
 ```
 
 Lint cannot tell an idempotent `PATCH` operation from a non-idempotent one, so the rules allow an optional `Idempotency-Key` on every `PATCH` operation. Rules 3, 5, 6, and 7 and the runtime parts of rule 4 describe server behavior that an OpenAPI document cannot show, so lint does not check them.
