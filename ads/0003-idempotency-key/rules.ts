@@ -467,6 +467,10 @@ export const ads0003CreateIdempotencyKey = createRootRule(({ root, ctx, ignoreMa
       entry.method === "post" &&
       entry.idempotencyKeys.length === 0 &&
       createPaths.has(entry.pathTemplate) &&
+      !(
+        isRecord(entry.operation["x-photon-behavior"]) &&
+        entry.operation["x-photon-behavior"].idempotent === true
+      ) &&
       !ignoreMatcher.isIgnored({ path: entry.pathTemplate, method: entry.method })
     ) {
       ctx.report({

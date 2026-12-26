@@ -298,6 +298,7 @@ describe("ADS-0003 end-to-end Redocly CLI enforcement", () => {
       get: op(`get-${param}`),
       ...extra,
     });
+    const BEHAVIOR = { readOnly: false, destructive: false, openWorld: false };
     const created = (operationId: string, parameters?: unknown[]) => ({
       ...op(operationId, parameters),
       responses: { "201": { description: "Created." } },
@@ -353,6 +354,20 @@ describe("ADS-0003 end-to-end Redocly CLI enforcement", () => {
           "/v1/doohickeys/{doohickeyId}": itemRoute("doohickeyId"),
           "/v1/things": { $ref: "#/components/pathItems/Things" },
           "/v1/things/{thingId}": itemRoute("thingId"),
+          "/v1/sprockets": {
+            post: {
+              ...created("createOrGetSprocket"),
+              "x-photon-behavior": { ...BEHAVIOR, idempotent: true },
+            },
+          },
+          "/v1/sprockets/{sprocketId}": itemRoute("sprocketId"),
+          "/v1/cogs": {
+            post: {
+              ...created("createCog"),
+              "x-photon-behavior": { ...BEHAVIOR, idempotent: false },
+            },
+          },
+          "/v1/cogs/{cogId}": itemRoute("cogId"),
         },
         {
           parameters: { IdempotencyKey: keyParam("Idempotency-Key") },
@@ -361,6 +376,7 @@ describe("ADS-0003 end-to-end Redocly CLI enforcement", () => {
         ["ads-0003-create-idempotency-key"],
       ),
     ).toEqual([
+      { rule: "ads-0003-create-idempotency-key", pointer: "#/paths/~1v1~1cogs/post" },
       { rule: "ads-0003-create-idempotency-key", pointer: "#/paths/~1v1~1gadgets/post" },
       { rule: "ads-0003-create-idempotency-key", pointer: "#/paths/~1v1~1things" },
     ]);
