@@ -1353,7 +1353,7 @@ function isObjectOnlyOrUnconstrainedTypeConstraint(tc: TypeConstraint): boolean 
   return true;
 }
 
-export interface CollectionSignalOptions {
+interface CollectionSignalOptions {
   /** Accept an envelope only if something besides its single array says that it is a list. */
   readonly requireCollectionSignal?: boolean;
   /** The metadata keys that count as that signal. Defaults to every collection metadata key. */
