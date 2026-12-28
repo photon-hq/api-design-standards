@@ -210,7 +210,7 @@ x-photon-response:
 **`resource`**: The schema **MUST** resolve to one of the following:
 
 - A named component that declares canonical `x-photon-resource: { type }` or `x-photon-resource: { role: "slice", canonical }`. The `create`, `patch`, and `replace` roles describe request bodies and are not allowed. A `GET` that defines the canonical representation still needs the canonical form (§6).
-- A `oneOf` or `anyOf` union in which every non-null branch resolves to such a component.
+- A `oneOf` or `anyOf` union, with or without `type: object`, in which every non-null branch resolves to such a component.
 - An `allOf` that contains a canonical component and only narrows it, such as an `Operation` whose `status` is always `pending`.
 - For `POST 200`/`201` and `PUT 201` only, a canonical component plus flat one-time secret fields (§3). The schema with the secret **MUST NOT** declare `x-photon-resource`, because the secret is not a field of `C`. It either extends the canonical component with `allOf`, or repeats every field of `C` beside the secret on an endpoint that has a canonical `GET`. A union whose branches each add a secret to a variant of `C` is allowed. Secret fields are strings named `secret` or `token`, or with a name ending in `Secret` or `Token`, and may be null for a replayed request.
 
@@ -226,7 +226,7 @@ x-photon-response:
 3. The `200` or `201` response of a `POST`, `PATCH`, or `PUT` that §3 compares with a canonical `GET`. This covers a custom action only when it returns the resource. It does not cover `202`.
 4. Any response that returns an `ADS-0004` `Operation`.
 
-If the first two return a list envelope, the kind is `collection`.
+5. The `200` response of a `GET` that returns a list: a list envelope whose array is named `items`, that has pagination fields, or whose items have an `id`. On the paths of 1 and 2, any list envelope counts. The kind is `collection`.
 
 ## Examples
 
@@ -919,7 +919,7 @@ The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS
 | `photon-ads/ads-0007-no-polymorphic-expand` | `error` | Rejects any `anyOf` or `oneOf` that combines a string branch (including a string array) with a branch embedding a schema that declares canonical `x-photon-resource: { type }` or `{ role: "slice" }`, directly or through `$ref`, `allOf`, or array `items` (§7.2). `string | null` and unions with unannotated objects are allowed. |
 | `photon-ads/ads-0007-canonical-resource-annotated` | `error` | Requires every addressable single-resource `GET 200` (paths ending in `{<param>}`, including per-service `Operation` resources) and mutable singleton `GET 200` (static-ending paths that also define `PATCH`, `PUT`, or `DELETE`, excluding query/utility segments) JSON response to reference a named component schema under `#/components/schemas/<Name>` declaring canonical `x-photon-resource: { type }` (or a `oneOf`/`anyOf` union whose non-null branches all reference such canonical component schemas). Exempts non-JSON responses, collection list envelopes, and read-only static `GET 200` endpoints. |
 | `photon-ads/ads-0007-success-response-body` | `error` | Requires every `200` and `201` response, and a `2XX` range that covers either, to declare `content`, and every JSON media type of a `2xx` response to declare a `schema`. Bodyless `202` and `204` responses and non-JSON media types without a schema are allowed. |
-| `photon-ads/ads-0007-response-classification` | `error` | Requires every `2xx` response with a JSON media type to declare `x-photon-response: { kind }` with exactly one key set to `resource`, `collection`, or `result`, and rejects the extension on any other response. For `resource`, requires a canonical or `slice` component, a union of them, a narrowed canonical component, or, on `POST 200`/`201` and `PUT 201`, a canonical component plus flat one-time secrets. For `collection`, requires a list envelope that does not declare `x-photon-resource`. For `result`, rejects a top-level `x-photon-resource` (including through `allOf`, `oneOf`, or `anyOf`), an `ADS-0004` `Operation`, a single-resource or mutable singleton `GET`, and a synchronous write that `photon-ads/ads-0007-response-representation-consistency` pairs with a canonical `GET`. |
+| `photon-ads/ads-0007-response-classification` | `error` | Requires every `2xx` response with a JSON media type to declare `x-photon-response: { kind }` with exactly one key set to `resource`, `collection`, or `result`, and rejects the extension on any other response and on any schema. For `resource`, requires a canonical or `slice` component, a union of them, a narrowed canonical component, or, on `POST 200`/`201` and `PUT 201`, a canonical component plus flat one-time secrets. For `collection`, requires a list envelope that does not declare `x-photon-resource`. For `result`, rejects a top-level `x-photon-resource` (including through `allOf`, `oneOf`, or `anyOf`), an `ADS-0004` `Operation`, a single-resource or mutable singleton `GET`, a `GET` that returns a list, and a synchronous write that `photon-ads/ads-0007-response-representation-consistency` pairs with a canonical `GET`. |
 
 Lint cannot tell whether a `result` on any other path is really a resource without its own `GET`. Reviewers check that.
 

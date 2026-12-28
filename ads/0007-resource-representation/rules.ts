@@ -2526,6 +2526,15 @@ interface ResourceSchemaContext {
   readonly rootSource: string | undefined;
 }
 
+/** A union that also says `type: object` has the same branches as one that does not. */
+function withoutObjectType(schema: unknown): unknown {
+  if (!isRecord(schema) || ![schema.type].flat().includes("object")) {
+    return schema;
+  }
+  const { type: _type, ...rest } = schema;
+  return rest;
+}
+
 /**
  * Follows references, single-member `allOf` wrappers, and unions from a response schema to the
  * component schemas it returns, and says what each one's `x-photon-resource` declares.
@@ -2569,7 +2578,7 @@ function collectResourceSchemaLeaves(
     }
     return [{ status: component.kind === "malformed" ? "unresolved" : "canonical" }];
   }
-  const union = extractPureUnionBranches(schema);
+  const union = extractPureUnionBranches(withoutObjectType(schema));
   if (union) {
     const branches = collectUnionNonNullBranches(union.branches, context.resolve, from);
     if (branches.length > 0) {
@@ -2829,19 +2838,24 @@ export const ads0007ResponseClassification: RedoclyOas3Rule = createRootRule(
           `${label} declares kind "result", but ${reason} (ADS-0007).`,
         );
       };
-      const isItem = isParamSegment(entry.segments[entry.segments.length - 1] ?? "");
-      if (
-        method === "get" &&
-        SYNC_SUCCESS_STATUS_SET.has(statusCode) &&
-        (isItem || isMutableSingletonPath(entry))
-      ) {
-        const isCollection =
+      if (method === "get" && SYNC_SUCCESS_STATUS_SET.has(statusCode)) {
+        const isItem = isParamSegment(entry.segments[entry.segments.length - 1] ?? "");
+        const readsResource = isItem || isMutableSingletonPath(entry);
+        if (
           resp.schema !== undefined &&
-          isStrictCollectionEnvelopeSchema(resp.schema, resp.schemaLocation, ctx.resolve);
-        reportResult(
-          `${isItem ? "a GET on a single-resource path" : "a GET on a path that also defines PATCH, PUT, or DELETE"} returns ${isCollection ? 'a list envelope. Declare kind "collection"' : `the resource itself. Declare kind "resource" and return the schema that declares "${PHOTON_RESOURCE_EXTENSION}"`}`,
-        );
-        return;
+          isStrictCollectionEnvelopeSchema(resp.schema, resp.schemaLocation, ctx.resolve, {
+            requireCollectionSignal: !readsResource,
+          })
+        ) {
+          reportResult('this GET returns a list envelope. Declare kind "collection"');
+          return;
+        }
+        if (readsResource) {
+          reportResult(
+            `a GET on a ${isItem ? "single-resource path" : "path that also defines PATCH, PUT, or DELETE"} returns the resource itself. Declare kind "resource" and return the schema that declares "${PHOTON_RESOURCE_EXTENSION}"`,
+          );
+          return;
+        }
       }
       if (paired) {
         const canonicalPaths = [
@@ -2882,6 +2896,19 @@ export const ads0007ResponseClassification: RedoclyOas3Rule = createRootRule(
         );
       }
     };
+
+    forEachDocumentSchema(root, ctx, (node, loc, componentSchemaName) => {
+      if (
+        Object.hasOwn(node, PHOTON_RESPONSE_EXTENSION) &&
+        !isPointerContextIgnored(ignoreMatcher, extractPointerContext(loc.pointer))
+      ) {
+        report(
+          "classification-on-schema",
+          loc.child([PHOTON_RESPONSE_EXTENSION]).key(),
+          `${schemaLabel(loc, componentSchemaName)} must not declare "${PHOTON_RESPONSE_EXTENSION}". Declare it on the Response Object that returns the schema (ADS-0007).`,
+        );
+      }
+    });
 
     forEachOperationResponse(entries, ctx.resolve, ignoreMatcher, (response) => {
       const { entry, method, statusCode, label, usageLocation, usageKeyLocation, jsonEntries } =

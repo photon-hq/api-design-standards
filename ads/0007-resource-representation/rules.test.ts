@@ -3785,6 +3785,8 @@ describe("ADS-0007 x-photon-response rules", () => {
       { "x-photon-resource": { type: "billing.bank-account" } },
     ),
     PaymentMethod: { oneOf: [ref("Card"), ref("BankAccount")] },
+    TypedPaymentMethod: { type: "object", oneOf: [ref("Card"), ref("BankAccount")] },
+    TypedPartialPaymentMethod: { type: "object", anyOf: [ref("Card"), ref("PendingCard")] },
     PartialPaymentMethod: { oneOf: [ref("Card"), ref("PendingCard")] },
     PendingCard: object({ status: text }),
     Destination: {
@@ -3948,6 +3950,20 @@ describe("ADS-0007 x-photon-response rules", () => {
             jsonResponse({ anyOf: [ref("PaymentMethod"), { type: "null" }] }),
           ),
         }),
+      },
+      "/v1/payment-method": {
+        get: operation({ "200": classified("resource", jsonResponse(ref("TypedPaymentMethod"))) }),
+      },
+      "/v1/blockers": {
+        get: operation({
+          "200": classified(
+            "result",
+            jsonResponse(object({ blockers: { type: "array", items: text } })),
+          ),
+        }),
+      },
+      "/v1/project-imports": {
+        post: operation({ "200": classified("result", jsonResponse(ref("ProjectPage"))) }),
       },
       "/v1/reports": {
         post: operation({ "202": classified("resource", jsonResponse(ref("Operation"))) }),
@@ -4129,6 +4145,9 @@ describe("ADS-0007 x-photon-response rules", () => {
       },
       "/v1/input-role": { get: operation({ "200": resource("CreateProjectRequest") }) },
       "/v1/partial-union": { post: operation({ "202": resource("PartialPaymentMethod") }) },
+      "/v1/typed-partial-union": {
+        get: operation({ "200": resource("TypedPartialPaymentMethod") }),
+      },
       "/v1/list": { get: operation({ "200": resource("ProjectPage") }) },
       "/v1/secret-on-read": { get: operation({ "200": resource("CreatedApiKey") }) },
       "/v1/extra-field": { post: operation({ "201": resource("ApiKeyWithExtraField") }) },
@@ -4151,6 +4170,7 @@ describe("ADS-0007 x-photon-response rules", () => {
       ['GET "/v1/inline" (200)', "an inline schema"],
       ['GET "/v1/input-role" (200)', '"create" request schema'],
       ['POST "/v1/partial-union" (202)', unannotated("PendingCard")],
+      ['GET "/v1/typed-partial-union" (200)', unannotated("PendingCard")],
       ['GET "/v1/list" (200)', unannotated("ProjectPage")],
       ['GET "/v1/secret-on-read" (200)', unannotated("CreatedApiKey")],
       ['POST "/v1/extra-field" (201)', unannotated("ApiKeyWithExtraField")],
@@ -4231,6 +4251,7 @@ describe("ADS-0007 x-photon-response rules", () => {
         put: operation({ "204": { description: "Set" } }),
       },
       "/v1/read-only-usage": { get: operation({ "200": result("ProjectCount") }) },
+      "/v1/pages": { get: operation({ "200": result("ProjectPage") }) },
       "/v1/direct": { get: operation({ "200": result("Project") }) },
       "/v1/slice": { get: operation({ "200": result("ProjectSummary") }) },
       "/v1/composed": { get: operation({ "200": result("ExtendedProject") }) },
@@ -4246,6 +4267,7 @@ describe("ADS-0007 x-photon-response rules", () => {
       ['PUT "/v1/projects/{projectId}" (200)', "synchronous write"],
       ['GET "/v1/traces/{traceId}" (2XX)', "single-resource path returns the resource itself"],
       ['GET "/v1/batches/{batchId}" (200)', 'returns a list envelope. Declare kind "collection"'],
+      ['GET "/v1/pages" (200)', 'returns a list envelope. Declare kind "collection"'],
       ['GET "/v1/settings" (200)', "also defines PATCH, PUT, or DELETE returns the resource"],
       ['GET "/v1/direct" (200)', topLevel],
       ['GET "/v1/slice" (200)', topLevel],
@@ -4253,6 +4275,29 @@ describe("ADS-0007 x-photon-response rules", () => {
       ['POST "/v1/mixed-union" (202)', topLevel],
       ['POST "/v1/builds" (202)', "returns an Operation"],
     ]);
+  });
+
+  it("rejects the classification on component and inline schemas", async () => {
+    const marked = {
+      ...object({ count: { type: "integer" } }),
+      "x-photon-response": { kind: "result" },
+    };
+    const actual = await findings(
+      {
+        "/v1/component": {
+          get: operation({ "200": classified("result", jsonResponse(ref("Marked"))) }),
+        },
+        "/v1/inline": {
+          get: operation({ "200": classified("result", jsonResponse(structuredClone(marked))) }),
+        },
+      },
+      { components: { schemas: { ...schemas, Marked: marked } } },
+    );
+    expect(actual).toHaveLength(2);
+    expect(actual.join("\n")).toContain(
+      'Component schema "Marked" must not declare "x-photon-response"',
+    );
+    expect(actual.join("\n")).toMatch(/Schema at "[^"]*inline[^"]*" must not declare/);
   });
 
   it("applies the write guardrail to hoisted reads and to actions that return the resource", async () => {
