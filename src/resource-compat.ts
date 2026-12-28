@@ -1353,10 +1353,20 @@ function isObjectOnlyOrUnconstrainedTypeConstraint(tc: TypeConstraint): boolean 
   return true;
 }
 
+export interface CollectionSignalOptions {
+  /** Accept an envelope only if something besides its single array says that it is a list. */
+  readonly requireCollectionSignal?: boolean;
+  /** The metadata keys that count as that signal. Defaults to every collection metadata key. */
+  readonly signalKeys?: ReadonlySet<string>;
+}
+
 function isStrictCollectionEnvelopeVariant(
   variant: FlattenedObjectVariant,
   resolve: ResolverFn,
-  requireCollectionSignal = false,
+  {
+    requireCollectionSignal = false,
+    signalKeys = COLLECTION_METADATA_KEYS,
+  }: CollectionSignalOptions,
 ): boolean {
   if (isArrayOnlyTypeConstraint(variant.typeConstraint)) {
     return true;
@@ -1370,10 +1380,10 @@ function isStrictCollectionEnvelopeVariant(
     return false;
   }
   let arrayPropName: string | null = null;
-  let hasMetadataKey = false;
+  let hasSignalKey = false;
   for (const [propName, prop] of variant.properties.entries()) {
     if (COLLECTION_METADATA_KEYS.has(propName)) {
-      hasMetadataKey = true;
+      hasSignalKey ||= signalKeys.has(propName);
       continue;
     }
     if (!isArrayOnlyTypeConstraint(propertyTypeConstraint(prop, resolve))) {
@@ -1392,7 +1402,7 @@ function isStrictCollectionEnvelopeVariant(
   }
   return (
     arrayPropName === "items" ||
-    hasMetadataKey ||
+    hasSignalKey ||
     extractAddressableCollection(variant, resolve) !== null
   );
 }
@@ -1401,9 +1411,8 @@ function classifyStrictCollectionEnvelopeSchema(
   schema: unknown,
   schemaLocation: RedoclyLocation,
   resolve: ResolverFn,
-  options?: { readonly requireCollectionSignal?: boolean },
+  options: CollectionSignalOptions = {},
 ): { readonly isCollection: boolean; readonly isAddressableCollection: boolean } {
-  const requireCollectionSignal = options?.requireCollectionSignal ?? false;
   const collected = collectFlattenedObjectVariants(
     schema,
     resolve,
@@ -1414,7 +1423,7 @@ function classifyStrictCollectionEnvelopeSchema(
   if (
     collected.truncated ||
     nonNull.length === 0 ||
-    !nonNull.every((v) => isStrictCollectionEnvelopeVariant(v, resolve, requireCollectionSignal))
+    !nonNull.every((v) => isStrictCollectionEnvelopeVariant(v, resolve, options))
   ) {
     return { isCollection: false, isAddressableCollection: false };
   }
@@ -1428,7 +1437,7 @@ export function isStrictCollectionEnvelopeSchema(
   schema: unknown,
   schemaLocation: RedoclyLocation,
   resolve: ResolverFn,
-  options?: { readonly requireCollectionSignal?: boolean },
+  options?: CollectionSignalOptions,
 ): boolean {
   return classifyStrictCollectionEnvelopeSchema(schema, schemaLocation, resolve, options)
     .isCollection;

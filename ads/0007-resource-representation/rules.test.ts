@@ -3821,6 +3821,19 @@ describe("ADS-0007 x-photon-response rules", () => {
     ExtendedProject: { allOf: [ref("Project"), object({ badge: text })] },
     ProjectPage: listOf(ref("ProjectSummary"), { nextPageToken: text }),
     UsageRows: object({ rows: { type: "array", items: object({ day: text }) }, timeZone: text }),
+    TokenRows: object({
+      rows: { type: "array", items: object({ day: text }) },
+      nextPageToken: text,
+    }),
+    LegacyRows: object({
+      rows: { type: "array", items: object({ day: text }) },
+      hasMore: { type: "boolean" },
+    }),
+    CountedItems: object({ count: { type: "integer" }, items: { type: "array", items: text } }),
+    CountedProjects: object({
+      count: { type: "integer" },
+      projects: { type: "array", items: ref("ProjectSummary") },
+    }),
     AnnotatedList: listOf(ref("Project"), {}),
     Settings: object({ theme: text }, { "x-photon-resource": { type: "projects.settings" } }),
   };
@@ -3959,6 +3972,26 @@ describe("ADS-0007 x-photon-response rules", () => {
           "200": classified(
             "result",
             jsonResponse(object({ blockers: { type: "array", items: text } })),
+          ),
+        }),
+      },
+      "/v1/projects/validate": {
+        get: operation({
+          "200": classified(
+            "result",
+            jsonResponse(
+              object({ count: { type: "integer" }, failures: { type: "array", items: text } }),
+            ),
+          ),
+        }),
+      },
+      "/v1/projects/health-report": {
+        get: operation({
+          "200": classified(
+            "result",
+            jsonResponse(
+              object({ meta: { type: "object" }, warnings: { type: "array", items: text } }),
+            ),
           ),
         }),
       },
@@ -4252,6 +4285,10 @@ describe("ADS-0007 x-photon-response rules", () => {
       },
       "/v1/read-only-usage": { get: operation({ "200": result("ProjectCount") }) },
       "/v1/pages": { get: operation({ "200": result("ProjectPage") }) },
+      "/v1/token-rows": { get: operation({ "200": result("TokenRows") }) },
+      "/v1/legacy-rows": { get: operation({ "200": result("LegacyRows") }) },
+      "/v1/counted-items": { get: operation({ "200": result("CountedItems") }) },
+      "/v1/counted-projects": { get: operation({ "200": result("CountedProjects") }) },
       "/v1/direct": { get: operation({ "200": result("Project") }) },
       "/v1/slice": { get: operation({ "200": result("ProjectSummary") }) },
       "/v1/composed": { get: operation({ "200": result("ExtendedProject") }) },
@@ -4267,7 +4304,12 @@ describe("ADS-0007 x-photon-response rules", () => {
       ['PUT "/v1/projects/{projectId}" (200)', "synchronous write"],
       ['GET "/v1/traces/{traceId}" (2XX)', "single-resource path returns the resource itself"],
       ['GET "/v1/batches/{batchId}" (200)', 'returns a list envelope. Declare kind "collection"'],
-      ['GET "/v1/pages" (200)', 'returns a list envelope. Declare kind "collection"'],
+      ...["pages", "token-rows", "legacy-rows", "counted-items", "counted-projects"].map(
+        (path): readonly [string, string] => [
+          `GET "/v1/${path}" (200)`,
+          'returns a list envelope. Declare kind "collection"',
+        ],
+      ),
       ['GET "/v1/settings" (200)', "also defines PATCH, PUT, or DELETE returns the resource"],
       ['GET "/v1/direct" (200)', topLevel],
       ['GET "/v1/slice" (200)', topLevel],
@@ -4275,6 +4317,79 @@ describe("ADS-0007 x-photon-response rules", () => {
       ['POST "/v1/mixed-union" (202)', topLevel],
       ['POST "/v1/builds" (202)', "returns an Operation"],
     ]);
+  });
+
+  it("accepts a creation union whose branches are flat copies of a canonical union plus a secret", async () => {
+    const closed = (properties: Record<string, unknown>) => ({
+      type: "object",
+      properties,
+      required: Object.keys(properties),
+      additionalProperties: false,
+    });
+    const http = { id: text, type: { type: "string", const: "http" }, url: text };
+    const socket = { id: text, type: { type: "string", const: "websocket" }, protocol: text };
+    const union = (httpName: string, socketName: string, extra: Record<string, unknown> = {}) => ({
+      oneOf: [ref(httpName), ref(socketName)],
+      discriminator: {
+        propertyName: "type",
+        mapping: { http: ref(httpName).$ref, websocket: ref(socketName).$ref },
+      },
+      ...extra,
+    });
+    const lintCreation = (
+      created: Record<string, unknown>,
+      paths: Record<string, Record<string, unknown>> = {
+        "/v1/webhooks/{webhookId}": {
+          get: operation({ "200": classified("resource", jsonResponse(ref("Webhook"))) }),
+        },
+      },
+    ) =>
+      findings(
+        {
+          "/v1/webhooks": {
+            post: operation({
+              "200": classified("resource", jsonResponse(ref("ReplayedWebhook"))),
+              "201": classified("resource", jsonResponse(ref("CreatedWebhook"))),
+            }),
+          },
+          ...paths,
+        },
+        {
+          components: {
+            schemas: {
+              ...schemas,
+              Webhook: union("HttpWebhook", "SocketWebhook", {
+                "x-photon-resource": { type: "webhooks.webhook" },
+              }),
+              HttpWebhook: closed(http),
+              SocketWebhook: closed(socket),
+              CreatedWebhook: union("HttpWebhookWithSecret", "SocketWebhookWithSecret"),
+              HttpWebhookWithSecret: closed({ ...http, signingSecret: text }),
+              SocketWebhookWithSecret: closed({ ...socket, signingSecret: text }),
+              ReplayedWebhook: union("ReplayedHttpWebhook", "ReplayedSocketWebhook"),
+              ReplayedHttpWebhook: closed({ ...http, signingSecret: { type: "null" } }),
+              ReplayedSocketWebhook: closed({ ...socket, signingSecret: { type: "null" } }),
+              ...created,
+            },
+          },
+        },
+      );
+
+    expect(await lintCreation({})).toEqual([]);
+
+    const label = 'POST "/v1/webhooks" (201)';
+    const subject = 'component schema "SocketWebhookWithSecret" without "x-photon-resource"';
+    for (const properties of [
+      { ...socket, signingSecret: text, badge: text },
+      { ...socket, url: text, signingSecret: text },
+      { id: text, type: socket.type, signingSecret: text },
+      socket,
+    ]) {
+      expectFindings(await lintCreation({ SocketWebhookWithSecret: closed(properties) }), [
+        [label, subject],
+      ]);
+    }
+    expect(await lintCreation({}, {})).toHaveLength(4);
   });
 
   it("rejects the classification on component and inline schemas", async () => {

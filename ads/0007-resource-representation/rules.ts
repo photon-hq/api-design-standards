@@ -77,6 +77,7 @@ import type {
   RedoclyUserContext,
 } from "../../src/types.js";
 import { PLUGIN_ID } from "../0001-resource-identifiers/rules.js";
+import { BANNED_PAGINATION_RESPONSE_PROPERTIES } from "../0006-list-pagination/rules.js";
 
 export { PHOTON_RESOURCE_EXTENSION };
 
@@ -2526,6 +2527,15 @@ interface ResourceSchemaContext {
   readonly rootSource: string | undefined;
 }
 
+/**
+ * The pagination fields of ADS-0006. Keys such as `count` and `meta` are not among them, because a
+ * result can report them beside an array that is not a list of resources.
+ */
+const PAGINATION_RESPONSE_KEYS: ReadonlySet<string> = new Set([
+  "nextPageToken",
+  ...BANNED_PAGINATION_RESPONSE_PROPERTIES,
+]);
+
 /** A union that also says `type: object` has the same branches as one that does not. */
 function withoutObjectType(schema: unknown): unknown {
   if (!isRecord(schema) || ![schema.type].flat().includes("object")) {
@@ -2845,6 +2855,7 @@ export const ads0007ResponseClassification: RedoclyOas3Rule = createRootRule(
           resp.schema !== undefined &&
           isStrictCollectionEnvelopeSchema(resp.schema, resp.schemaLocation, ctx.resolve, {
             requireCollectionSignal: !readsResource,
+            signalKeys: PAGINATION_RESPONSE_KEYS,
           })
         ) {
           reportResult('this GET returns a list envelope. Declare kind "collection"');

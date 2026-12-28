@@ -182,7 +182,7 @@ A `2xx` JSON response whose schema has no `x-photon-resource` can mean two thing
 
 #### Response bodies
 
-- A `200` or `201` response **MUST** declare `content`. An operation that returns no body **MUST** use `204` instead. A bodyless `202` stays allowed (`ADS-0004`).
+- A `200` or `201` response, except to `HEAD`, **MUST** declare `content`. An operation that returns no body **MUST** use `204` instead. A bodyless `202` stays allowed (`ADS-0004`).
 - A `2XX` range covers `200` and `201`, so it **MUST** declare `content` too, unless the operation also declares both exact codes.
 - Every JSON media type of a `2xx` response **MUST** declare a `schema`. JSON media types are `application/json` and types ending in `+json`, except `application/problem+json`. Other media types, such as `application/pdf`, `text/csv`, and `text/event-stream`, are allowed without one.
 
@@ -226,7 +226,7 @@ x-photon-response:
 3. The `200` or `201` response of a `POST`, `PATCH`, or `PUT` that §3 compares with a canonical `GET`. This covers a custom action only when it returns the resource. It does not cover `202`.
 4. Any response that returns an `ADS-0004` `Operation`.
 
-5. The `200` response of a `GET` that returns a list: a list envelope whose array is named `items`, that has pagination fields, or whose items have an `id`. On the paths of 1 and 2, any list envelope counts. The kind is `collection`.
+5. The `200` response of a `GET` that returns a list: a list envelope whose array is named `items`, that has an `ADS-0006` pagination field such as `nextPageToken`, or whose items have an `id`. A field such as `count` or `meta` doesn't make a body a list, so `{ count, failures }` can be a `result`. On the paths of 1 and 2, any list envelope counts. The kind is `collection`.
 
 ## Examples
 
@@ -906,7 +906,7 @@ The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS
 
 - **Tier 1 (zero-annotation structural rules)**: `photon-ads/ads-0007-response-representation-consistency`, `photon-ads/ads-0007-collection-slice-subset`, and `photon-ads/ads-0007-mutation-input-symmetry` operate automatically on OpenAPI path topology without requiring `x-photon-resource`. Direct child routes (`.../{resourceId}`) and hoisted canonical routes (stripping one or more leading `/<scope>/{<scopeParam>}` pairs after any version prefix and confirming schema overlap) are resolved automatically.
 - **Tier 2 (`x-photon-resource` rules)**: `photon-ads/ads-0007-canonical-resource-annotated`, `photon-ads/ads-0007-resource-annotation-valid`, `photon-ads/ads-0007-derived-schema-compatibility`, and `photon-ads/ads-0007-no-polymorphic-expand` require canonical `x-photon-resource: { type }` annotations on addressable single-resource and mutable singleton `GET 200` component schemas, validate every `x-photon-resource` annotation, enforce strict role contracts (`slice`, `create`, `patch`, `replace`) against the referenced canonical component schema, and reject `string | Object` expand unions over annotated resources.
-- **Response rules (§8)**: `photon-ads/ads-0007-success-response-body` and `photon-ads/ads-0007-response-classification` check the responses of every operation under `paths`, following `$ref`s to path items, responses, and schemas. They skip `HEAD`, whose responses have no body, and every operation marked `"x-photon-documented": false`, which `photon-ads/ads-0012-surface-boundaries` reports. They don't check webhooks or callbacks, whose responses the receiver returns.
+- **Response rules (§8)**: `photon-ads/ads-0007-success-response-body` and `photon-ads/ads-0007-response-classification` check the responses of every operation under `paths`, following `$ref`s to path items, responses, and schemas. They skip `HEAD`, whose responses have no body, and every operation marked `"x-photon-documented": false`, which `photon-ads/ads-0012-surface-boundaries` reports outside `/v1/internal/` when origins are configured. They don't check webhooks or callbacks, whose responses the receiver returns.
 - **Embedded resources (§7)**: The embedded-resource checks in the Tier 1 and Tier 2 rules recognize an embedded resource only when its target schema declares `x-photon-resource`, so unannotated owned value objects never trigger them.
 
 | Rule ID | Default Severity | What it enforces |
