@@ -788,6 +788,7 @@ export interface ComponentRefIdentity {
   readonly name: string;
   readonly resolvedKey?: string;
   readonly resolvedNode?: unknown;
+  readonly resolvedSource?: string;
 }
 
 export function hasSiblingSchemaConstraints(node: UnknownRecord): boolean {
@@ -821,8 +822,10 @@ export function extractSingleComponentRef(
     }
     const resolved = safeResolveSchema(resolve, schema, from);
     const resolvedKey = resolved?.location ? locationKey(resolved.location) : undefined;
+    const resolvedSource = resolved?.location?.source?.absoluteRef;
     return {
       name,
+      ...(resolvedSource !== undefined ? { resolvedSource } : {}),
       ...(resolvedKey !== undefined ? { resolvedKey } : {}),
       ...(resolved?.node !== undefined ? { resolvedNode: resolved.node } : {}),
     };

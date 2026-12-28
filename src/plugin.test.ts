@@ -18,7 +18,7 @@ describe("photon-ads Redocly plugin exports", () => {
   it("exports plugin metadata, catalog helpers, ignore types, and Redocly plugin factory", () => {
     expect(PLUGIN_ID).toBe("photon-ads");
     expect(ADS_STANDARDS).toHaveLength(16);
-    expect(ADS_RULES).toHaveLength(64);
+    expect(ADS_RULES).toHaveLength(66);
 
     expect(getStandardByNumber("0001")?.folder).toBe("0001-resource-identifiers");
     expect(getStandardByNumber("0002")?.folder).toBe("0002-top-level-json-response");
@@ -67,6 +67,8 @@ describe("photon-ads Redocly plugin exports", () => {
     expect(getRuleById("photon-ads/ads-0007-derived-schema-compatibility")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0007-no-polymorphic-expand")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0007-canonical-resource-annotated")?.severity).toBe("error");
+    expect(getRuleById("photon-ads/ads-0007-success-response-body")?.severity).toBe("error");
+    expect(getRuleById("photon-ads/ads-0007-response-classification")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0008-parameter-description")?.severity).toBe("error");
     expect(getRuleById("photon-ads/ads-0008-request-body-property-description")?.severity).toBe(
       "error",
@@ -137,6 +139,8 @@ describe("photon-ads Redocly plugin exports", () => {
       "photon-ads/ads-0007-derived-schema-compatibility": "error",
       "photon-ads/ads-0007-no-polymorphic-expand": "error",
       "photon-ads/ads-0007-canonical-resource-annotated": "error",
+      "photon-ads/ads-0007-success-response-body": "error",
+      "photon-ads/ads-0007-response-classification": "error",
       "photon-ads/ads-0008-parameter-description": "error",
       "photon-ads/ads-0008-request-body-property-description": "error",
       "photon-ads/ads-0009-behavior-declared": "error",
@@ -234,7 +238,9 @@ describe("photon-ads Redocly plugin exports", () => {
       "ads-0007-mutation-input-symmetry",
       "ads-0007-no-polymorphic-expand",
       "ads-0007-resource-annotation-valid",
+      "ads-0007-response-classification",
       "ads-0007-response-representation-consistency",
+      "ads-0007-success-response-body",
       "ads-0008-parameter-description",
       "ads-0008-request-body-property-description",
       "ads-0009-behavior-declared",

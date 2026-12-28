@@ -9,6 +9,8 @@ import {
   ADS_0007_METADATA,
   isValidCanonicalResourceType,
   isValidDerivedResourceRole,
+  RESPONSE_KINDS,
+  validateResponseExtension,
 } from "./rules.js";
 
 const REPO_ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
@@ -148,6 +150,13 @@ function jsonResponse(
   };
 }
 
+function classified(
+  kind: "resource" | "collection" | "result",
+  response: Record<string, unknown>,
+): Record<string, unknown> {
+  return { ...response, "x-photon-response": { kind } };
+}
+
 function jsonRequestBody(schema: Record<string, unknown>): Record<string, unknown> {
   return {
     required: true,
@@ -178,7 +187,7 @@ afterAll(async () => {
 });
 
 describe("ADS-0007 unit helpers", () => {
-  it("exports metadata for all seven error-level ADS-0007 rules", () => {
+  it("exports metadata for all nine error-level ADS-0007 rules", () => {
     expect(ADS_0007_METADATA.ads).toBe("0007");
     expect(ADS_0007_METADATA.slug).toBe("ads-0007");
     expect(ADS_0007_METADATA.folder).toBe("0007-resource-representation");
@@ -190,6 +199,8 @@ describe("ADS-0007 unit helpers", () => {
       "photon-ads/ads-0007-derived-schema-compatibility",
       "photon-ads/ads-0007-no-polymorphic-expand",
       "photon-ads/ads-0007-canonical-resource-annotated",
+      "photon-ads/ads-0007-success-response-body",
+      "photon-ads/ads-0007-response-classification",
     ]);
     expect(ADS_0007_METADATA.rules.every((r) => r.severity === "error")).toBe(true);
   });
@@ -234,20 +245,31 @@ describe("ADS-0007 Redocly rules", () => {
             operationId: "listOrgProjects",
             summary: "List projects via slice paired with hoisted GET /v1/projects/{projectId}",
             responses: {
-              "200": jsonResponse({
-                type: "object",
-                required: ["items"],
-                properties: {
-                  items: { type: "array", items: { $ref: "#/components/schemas/ProjectSummary" } },
-                },
-              }),
+              "200": classified(
+                "collection",
+                jsonResponse({
+                  type: "object",
+                  required: ["items"],
+                  properties: {
+                    items: {
+                      type: "array",
+                      items: { $ref: "#/components/schemas/ProjectSummary" },
+                    },
+                  },
+                }),
+              ),
             },
           },
           post: {
             operationId: "createOrgProject",
             summary: "Create project returning canonical Project",
             requestBody: jsonRequestBody({ $ref: "#/components/schemas/CreateProjectRequest" }),
-            responses: { "201": jsonResponse({ $ref: "#/components/schemas/Project" }, "Created") },
+            responses: {
+              "201": classified(
+                "resource",
+                jsonResponse({ $ref: "#/components/schemas/Project" }, "Created"),
+              ),
+            },
           },
         },
         "/v1/projects/{projectId}": {
@@ -255,13 +277,17 @@ describe("ADS-0007 Redocly rules", () => {
           get: {
             operationId: "getProject",
             summary: "Hoisted canonical GET",
-            responses: { "200": jsonResponse({ $ref: "#/components/schemas/Project" }) },
+            responses: {
+              "200": classified("resource", jsonResponse({ $ref: "#/components/schemas/Project" })),
+            },
           },
           patch: {
             operationId: "patchProject",
             summary: "RFC 7396 merge patch returning canonical Project",
             requestBody: jsonRequestBody({ $ref: "#/components/schemas/PatchProjectRequest" }),
-            responses: { "200": jsonResponse({ $ref: "#/components/schemas/Project" }) },
+            responses: {
+              "200": classified("resource", jsonResponse({ $ref: "#/components/schemas/Project" })),
+            },
           },
         },
         // Creation with flat sibling secret (normative ADS-0002 §3)
@@ -271,13 +297,16 @@ describe("ADS-0007 Redocly rules", () => {
             operationId: "listApiKeys",
             summary: "List API keys",
             responses: {
-              "200": jsonResponse({
-                type: "object",
-                required: ["items"],
-                properties: {
-                  items: { type: "array", items: { $ref: "#/components/schemas/ApiKey" } },
-                },
-              }),
+              "200": classified(
+                "collection",
+                jsonResponse({
+                  type: "object",
+                  required: ["items"],
+                  properties: {
+                    items: { type: "array", items: { $ref: "#/components/schemas/ApiKey" } },
+                  },
+                }),
+              ),
             },
           },
           post: {
@@ -289,7 +318,10 @@ describe("ADS-0007 Redocly rules", () => {
               properties: { name: { type: "string" } },
             }),
             responses: {
-              "201": jsonResponse({ $ref: "#/components/schemas/CreatedApiKeyFlat" }, "Created"),
+              "201": classified(
+                "resource",
+                jsonResponse({ $ref: "#/components/schemas/CreatedApiKeyFlat" }, "Created"),
+              ),
             },
           },
         },
@@ -298,7 +330,9 @@ describe("ADS-0007 Redocly rules", () => {
           get: {
             operationId: "getApiKey",
             summary: "Get API key",
-            responses: { "200": jsonResponse({ $ref: "#/components/schemas/ApiKey" }) },
+            responses: {
+              "200": classified("resource", jsonResponse({ $ref: "#/components/schemas/ApiKey" })),
+            },
           },
         },
         // Per-service Operation canonical resource (billing.operation)
@@ -308,16 +342,19 @@ describe("ADS-0007 Redocly rules", () => {
             operationId: "listBillingOperations",
             summary: "List billing operations via slice",
             responses: {
-              "200": jsonResponse({
-                type: "object",
-                required: ["items"],
-                properties: {
-                  items: {
-                    type: "array",
-                    items: { $ref: "#/components/schemas/BillingOperationSummary" },
+              "200": classified(
+                "collection",
+                jsonResponse({
+                  type: "object",
+                  required: ["items"],
+                  properties: {
+                    items: {
+                      type: "array",
+                      items: { $ref: "#/components/schemas/BillingOperationSummary" },
+                    },
                   },
-                },
-              }),
+                }),
+              ),
             },
           },
         },
@@ -326,7 +363,12 @@ describe("ADS-0007 Redocly rules", () => {
           get: {
             operationId: "getBillingOperation",
             summary: "Get billing operation",
-            responses: { "200": jsonResponse({ $ref: "#/components/schemas/BillingOperation" }) },
+            responses: {
+              "200": classified(
+                "resource",
+                jsonResponse({ $ref: "#/components/schemas/BillingOperation" }),
+              ),
+            },
           },
         },
       },
@@ -1042,6 +1084,10 @@ describe("ADS-0007 Redocly rules", () => {
         severity: "error",
         ignore: [{ schema: "IgnoredBadSlice", reason: "Legacy slice" }],
       },
+      "photon-ads/ads-0007-response-classification": {
+        severity: "error",
+        ignore: [{ path: "/v1/projects/{projectId}", method: "patch", reason: "Legacy response" }],
+      },
     });
 
     const doc = baseOpenApi({
@@ -1051,19 +1097,22 @@ describe("ADS-0007 Redocly rules", () => {
             operationId: "listLegacyProjects",
             summary: "Ignored list",
             responses: {
-              "200": jsonResponse({
-                type: "object",
-                required: ["items"],
-                properties: {
-                  items: {
-                    type: "array",
+              "200": classified(
+                "collection",
+                jsonResponse({
+                  type: "object",
+                  required: ["items"],
+                  properties: {
                     items: {
-                      type: "object",
-                      properties: { id: { type: "string" }, legacyExtra: { type: "string" } },
+                      type: "array",
+                      items: {
+                        type: "object",
+                        properties: { id: { type: "string" }, legacyExtra: { type: "string" } },
+                      },
                     },
                   },
-                },
-              }),
+                }),
+              ),
             },
           },
         },
@@ -1072,7 +1121,9 @@ describe("ADS-0007 Redocly rules", () => {
           get: {
             operationId: "getProject",
             summary: "Canonical GET",
-            responses: { "200": jsonResponse({ $ref: "#/components/schemas/Project" }) },
+            responses: {
+              "200": classified("resource", jsonResponse({ $ref: "#/components/schemas/Project" })),
+            },
           },
           patch: {
             operationId: "patchLegacyProject",
@@ -1083,10 +1134,13 @@ describe("ADS-0007 Redocly rules", () => {
               properties: { id: { type: "string" } },
             }),
             responses: {
-              "200": jsonResponse({
-                type: "object",
-                properties: { different: { type: "string" } },
-              }),
+              "200": classified(
+                "resource",
+                jsonResponse({
+                  type: "object",
+                  properties: { different: { type: "string" } },
+                }),
+              ),
             },
           },
         },
@@ -1898,7 +1952,10 @@ describe("ADS-0007 Redocly rules", () => {
             operationId: "getProjectSubscription",
             summary: "Singleton subscription",
             responses: {
-              "200": jsonResponse({ $ref: "#/components/schemas/ProjectSubscription" }),
+              "200": classified(
+                "resource",
+                jsonResponse({ $ref: "#/components/schemas/ProjectSubscription" }),
+              ),
             },
           },
           patch: {
@@ -1910,7 +1967,10 @@ describe("ADS-0007 Redocly rules", () => {
               properties: { planId: { type: "string" }, autoRenew: { type: "boolean" } },
             }),
             responses: {
-              "200": jsonResponse({ $ref: "#/components/schemas/ProjectSubscription" }),
+              "200": classified(
+                "resource",
+                jsonResponse({ $ref: "#/components/schemas/ProjectSubscription" }),
+              ),
             },
           },
           put: {
@@ -1921,7 +1981,10 @@ describe("ADS-0007 Redocly rules", () => {
               properties: { planId: { type: "string" }, autoRenew: { type: "boolean" } },
             }),
             responses: {
-              "200": jsonResponse({ $ref: "#/components/schemas/ProjectSubscription" }),
+              "200": classified(
+                "resource",
+                jsonResponse({ $ref: "#/components/schemas/ProjectSubscription" }),
+              ),
             },
           },
         },
@@ -3670,5 +3733,624 @@ describe("ADS-0007 Redocly rules", () => {
     ).toBe(true);
     expect(messages.some((m) => m.includes("/v1/projects/{projectId}/webhooks"))).toBe(false);
     expect(messages.some((m) => m.includes("/v1/projects/{projectId}/bulk-webhooks"))).toBe(false);
+  });
+});
+
+describe("ADS-0007 x-photon-response rules", () => {
+  const BODY_RULE = "ads-0007-success-response-body";
+  const CLASSIFICATION_RULE = "ads-0007-response-classification";
+  const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+  const object = (properties: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+    type: "object",
+    required: Object.keys(properties),
+    properties,
+    ...extra,
+  });
+  const text = { type: "string" };
+  const listOf = (items: unknown, extra: Record<string, unknown> = {}) =>
+    object({ items: { type: "array", items }, ...extra });
+
+  const operationFields = {
+    id: text,
+    type: { type: "string", const: "report.build" },
+    status: { type: "string", enum: ["pending", "succeeded"] },
+    createdAt: { type: "string", format: "date-time" },
+    updatedAt: { type: "string", format: "date-time" },
+    completedAt: { type: ["string", "null"], format: "date-time" },
+    response: { type: ["object", "null"] },
+    error: { type: ["object", "null"] },
+  };
+
+  const schemas = {
+    Project: object(
+      { id: text, name: text },
+      { "x-photon-resource": { type: "projects.project" } },
+    ),
+    ProjectSummary: object(
+      { id: text },
+      { "x-photon-resource": { role: "slice", canonical: "#/components/schemas/Project" } },
+    ),
+    CreateProjectRequest: object(
+      { name: text },
+      { "x-photon-resource": { role: "create", canonical: "#/components/schemas/Project" } },
+    ),
+    ApiKey: object({ id: text, name: text }, { "x-photon-resource": { type: "projects.api-key" } }),
+    CreatedApiKey: { allOf: [ref("ApiKey"), object({ secret: text })] },
+    FlatCreatedApiKey: object({ id: text, name: text, secret: text }),
+    ApiKeyCopy: object({ id: text, name: text }),
+    ApiKeyWithExtraField: { allOf: [ref("ApiKey"), object({ badge: text })] },
+    Card: object({ id: text, brand: text }, { "x-photon-resource": { type: "billing.card" } }),
+    BankAccount: object(
+      { id: text, bank: text },
+      { "x-photon-resource": { type: "billing.bank-account" } },
+    ),
+    PaymentMethod: { oneOf: [ref("Card"), ref("BankAccount")] },
+    PartialPaymentMethod: { oneOf: [ref("Card"), ref("PendingCard")] },
+    PendingCard: object({ status: text }),
+    Destination: {
+      "x-photon-resource": { type: "webhooks.destination" },
+      oneOf: [ref("EnabledDestination"), ref("DisabledDestination")],
+    },
+    EnabledDestination: object({ id: text, state: { type: "string", const: "enabled" } }),
+    DisabledDestination: object({
+      id: text,
+      state: { type: "string", const: "disabled" },
+      reason: text,
+    }),
+    CreatedDestination: {
+      oneOf: [ref("EnabledDestinationWithSecret"), ref("DisabledDestinationWithSecret")],
+    },
+    EnabledDestinationWithSecret: {
+      allOf: [ref("EnabledDestination"), object({ signingSecret: text })],
+    },
+    DisabledDestinationWithSecret: {
+      allOf: [ref("DisabledDestination"), object({ signingSecret: text })],
+    },
+    Operation: object(operationFields, { "x-photon-resource": { type: "projects.operation" } }),
+    PendingOperation: {
+      allOf: [
+        ref("Operation"),
+        { type: "object", properties: { status: { type: "string", const: "pending" } } },
+      ],
+    },
+    UnmarkedOperation: object(operationFields),
+    ProjectCount: object({ count: { type: "integer" } }),
+    UploadTicket: object({ uploadUrl: text, project: ref("Project") }),
+    ExtendedProject: { allOf: [ref("Project"), object({ badge: text })] },
+    ProjectPage: listOf(ref("ProjectSummary"), { nextPageToken: text }),
+    UsageRows: object({ rows: { type: "array", items: object({ day: text }) }, timeZone: text }),
+    AnnotatedList: listOf(ref("Project"), {}),
+    Settings: object({ theme: text }, { "x-photon-resource": { type: "projects.settings" } }),
+  };
+  schemas.AnnotatedList = {
+    ...schemas.AnnotatedList,
+    "x-photon-resource": { type: "projects.list" },
+  } as typeof schemas.AnnotatedList;
+
+  function operation(responses: Record<string, unknown>, extra: Record<string, unknown> = {}) {
+    return { summary: "Test operation", responses, ...extra };
+  }
+
+  function pathItem(path: string, operations: Record<string, unknown>): Record<string, unknown> {
+    const params = [...path.matchAll(/\{([^}]+)\}/g)].map((match) => pathParam(match[1] ?? ""));
+    return params.length > 0 ? { parameters: params, ...operations } : operations;
+  }
+
+  async function findings(
+    paths: Record<string, Record<string, unknown>>,
+    extra: Record<string, unknown> = {},
+  ): Promise<string[]> {
+    const { components, ...rest } = extra;
+    const { report } = await lintOpenApi({
+      ...baseOpenApi({
+        paths: Object.fromEntries(
+          Object.entries(paths).map(([path, operations]) => [path, pathItem(path, operations)]),
+        ),
+        components: { schemas, ...(components as Record<string, unknown> | undefined) },
+      }),
+      ...rest,
+    });
+    return [BODY_RULE, CLASSIFICATION_RULE].flatMap((rule) =>
+      ads0007ProblemsFor(report, rule).map(
+        (problem) =>
+          `${rule === BODY_RULE ? "body" : "kind"} ${problem.location?.[0]?.pointer?.replace("#/paths/", "")} | ${problem.message}`,
+      ),
+    );
+  }
+
+  /** Asserts that each expected `[start, part]` pair matches exactly one finding, and no others exist. */
+  function expectFindings(actual: string[], expected: Array<readonly [string, string]>): void {
+    const unmatched = [...actual];
+    for (const [label, part] of expected) {
+      const index = unmatched.findIndex(
+        (finding) => finding.includes(`| ${label} `) && finding.includes(part),
+      );
+      expect(index, `${label}: ${part}\n${unmatched.join("\n")}`).toBeGreaterThanOrEqual(0);
+      unmatched.splice(index, 1);
+    }
+    expect(unmatched).toEqual([]);
+    for (const finding of actual) {
+      expect(finding).toContain("(ADS-0007)");
+      expect(finding).not.toMatch(/\bignore\b/i);
+    }
+  }
+
+  it("validates the x-photon-response object", () => {
+    for (const kind of RESPONSE_KINDS) {
+      expect(validateResponseExtension({ kind })).toEqual({ valid: true, kind });
+    }
+    const errorsOf = (value: unknown) => {
+      const result = validateResponseExtension(value);
+      return result.valid ? [] : result.errors.join("; ");
+    };
+    for (const value of [undefined, null, "resource", ["resource"], true]) {
+      expect(errorsOf(value)).toContain('must be an object with one "kind" key');
+    }
+    expect(errorsOf({})).toContain('must declare "kind"');
+    expect(errorsOf({ kind: "aggregate" })).toContain('not "aggregate"');
+    expect(errorsOf({ kind: "Resource" })).toContain('not "Resource"');
+    expect(errorsOf({ kind: ["result"] })).toContain('"kind" must be one of');
+    expect(errorsOf({ kind: "result", type: "count", note: "x" })).toContain(
+      'unsupported key(s) "note", "type"',
+    );
+  });
+
+  it("accepts every kind, one-time secrets, Operations, unions, and responses without JSON", async () => {
+    const actual = await findings({
+      "/v1/projects": {
+        get: operation({ "200": classified("collection", jsonResponse(ref("ProjectPage"))) }),
+        post: operation({ "201": classified("resource", jsonResponse(ref("Project"))) }),
+      },
+      "/v1/projects/{projectId}": {
+        get: operation({
+          "200": classified("resource", jsonResponse(ref("Project"))),
+          "304": { description: "Not modified" },
+          default: { description: "Error" },
+        }),
+        head: operation({ "200": { description: "Exists" } }),
+        patch: operation({ "200": classified("resource", jsonResponse(ref("Project"))) }),
+        delete: operation({ "204": { description: "Deleted" } }),
+      },
+      "/v1/projects/{projectId}/summary-card": {
+        get: operation({ "200": classified("resource", jsonResponse(ref("ProjectSummary"))) }),
+      },
+      "/v1/projects/count": {
+        get: operation({ "200": classified("result", jsonResponse(ref("ProjectCount"))) }),
+      },
+      "/v1/projects/{projectId}/uploads": {
+        post: operation({ "201": classified("result", jsonResponse(ref("UploadTicket"))) }),
+      },
+      "/v1/projects/{projectId}/api-keys": {
+        post: operation({
+          "200": classified("resource", jsonResponse(ref("FlatCreatedApiKey"))),
+          "201": classified("resource", jsonResponse(ref("CreatedApiKey"))),
+        }),
+      },
+      "/v1/projects/{projectId}/api-keys/{apiKeyId}": {
+        get: operation({ "200": classified("resource", jsonResponse(ref("ApiKey"))) }),
+        put: operation({ "201": classified("resource", jsonResponse(ref("CreatedApiKey"))) }),
+      },
+      "/v1/api-key-grants": {
+        post: operation({ "201": classified("resource", jsonResponse(ref("CreatedApiKey"))) }),
+      },
+      "/v1/destinations": {
+        post: operation({
+          "201": classified("resource", jsonResponse(ref("CreatedDestination"))),
+        }),
+      },
+      "/v1/destinations/{destinationId}": {
+        get: operation({ "200": classified("resource", jsonResponse(ref("Destination"))) }),
+      },
+      "/v1/default-payment-method": {
+        get: operation({
+          "200": classified(
+            "resource",
+            jsonResponse({ anyOf: [ref("PaymentMethod"), { type: "null" }] }),
+          ),
+        }),
+      },
+      "/v1/reports": {
+        post: operation({ "202": classified("resource", jsonResponse(ref("Operation"))) }),
+      },
+      "/v1/archives": {
+        post: operation({ "202": classified("resource", jsonResponse(ref("PendingOperation"))) }),
+      },
+      "/v1/typing": { post: operation({ "202": { description: "Accepted" } }) },
+      "/v1/notices": {
+        post: operation({
+          "202": classified("result", jsonResponse(object({ accepted: { type: "boolean" } }))),
+        }),
+      },
+      "/v1/usage": {
+        get: operation({ "200": classified("collection", jsonResponse(ref("UsageRows"))) }),
+      },
+      "/v1/invoice-pdf": {
+        get: operation({
+          "200": { description: "PDF", content: { "application/pdf": {} } },
+        }),
+      },
+      "/v1/event-stream": {
+        get: operation({
+          "200": { description: "SSE", content: { "text/event-stream": { schema: text } } },
+        }),
+      },
+      "/v1/export-table": {
+        get: operation({
+          "200": {
+            ...classified("collection", jsonResponse(ref("UsageRows"))),
+            content: {
+              "application/json": { schema: ref("UsageRows") },
+              "text/csv": { schema: text },
+            },
+          },
+        }),
+      },
+      "/v1/event-schema": {
+        get: operation({
+          "200": classified("result", {
+            description: "JSON Schema",
+            content: { "application/schema+json": { schema: { type: "object" } } },
+          }),
+        }),
+      },
+    });
+    expect(actual).toEqual([]);
+  });
+
+  it("requires a body on 200, 201, and 2XX and a schema on every 2xx JSON media type", async () => {
+    const actual = await findings(
+      {
+        "/v1/a": {
+          get: operation({ "200": { description: "No content" } }),
+          post: operation({ "201": { description: "Empty content", content: {} } }),
+          put: operation({ "2XX": { description: "Range" } }),
+          delete: operation({ "200": { description: "Deleted" } }),
+        },
+        "/v1/b": {
+          post: operation({
+            "202": classified("result", {
+              description: "JSON without a schema",
+              content: { "application/json": {} },
+            }),
+          }),
+        },
+        "/v1/c": {
+          post: operation({
+            "200": classified("result", jsonResponse(ref("ProjectCount"))),
+            "201": classified("result", jsonResponse(ref("ProjectCount"))),
+            "2XX": { description: "Only the other statuses" },
+          }),
+        },
+        "/v1/d": { get: operation({ "200": { $ref: "#/components/responses/Empty" } }) },
+      },
+      { components: { responses: { Empty: { description: "Empty" } } } },
+    );
+    expectFindings(actual, [
+      ['GET "/v1/a" (200)', 'must declare "content"'],
+      ['POST "/v1/a" (201)', 'declare "204" instead'],
+      ['PUT "/v1/a" (2XX)', 'must declare "content"'],
+      ['DELETE "/v1/a" (200)', 'must declare "content"'],
+      ['POST "/v1/b" (202)', 'must declare a "schema"'],
+      ['GET "/v1/d" (200)', 'must declare "content"'],
+    ]);
+  });
+
+  it("reports a missing, invalid, conflicting, or misplaced classification", async () => {
+    const count = jsonResponse(ref("ProjectCount"));
+    const actual = await findings(
+      {
+        "/v1/missing": { get: operation({ "200": count }) },
+        "/v1/missing-range": { get: operation({ "2XX": count }) },
+        "/v1/missing-accepted": { post: operation({ "202": count }) },
+        "/v1/missing-ref": {
+          get: operation({ "200": { $ref: "#/components/responses/Unclassified" } }),
+        },
+        "/v1/unknown-kind": {
+          get: operation({ "200": { ...count, "x-photon-response": { kind: "aggregate" } } }),
+        },
+        "/v1/extra-key": {
+          get: operation({
+            "200": { ...count, "x-photon-response": { kind: "result", reason: "count" } },
+          }),
+        },
+        "/v1/not-an-object": {
+          get: operation({ "200": { ...count, "x-photon-response": "result" } }),
+        },
+        "/v1/invalid-ref": {
+          get: operation({ "200": { $ref: "#/components/responses/Invalid" } }),
+        },
+        "/v1/valid-ref": { get: operation({ "200": { $ref: "#/components/responses/Count" } }) },
+        "/v1/conflict": {
+          get: operation({
+            "200": {
+              $ref: "#/components/responses/Count",
+              "x-photon-response": { kind: "collection" },
+            },
+          }),
+        },
+        "/v1/misplaced": {
+          get: operation({
+            "302": { description: "Redirect", "x-photon-response": { kind: "result" } },
+            "404": classified("result", count),
+            "5XX": classified("result", count),
+            default: classified("result", count),
+          }),
+          post: operation({ "204": classified("result", { description: "None" }) }),
+          put: operation({ "202": classified("result", { description: "Accepted" }) }),
+          patch: operation({
+            "200": classified("result", {
+              description: "PDF",
+              content: { "application/pdf": { schema: text } },
+            }),
+          }),
+        },
+      },
+      {
+        components: {
+          responses: {
+            Unclassified: count,
+            Count: classified("result", count),
+            Invalid: { ...count, "x-photon-response": {} },
+          },
+        },
+      },
+    );
+    expectFindings(actual, [
+      ['GET "/v1/missing" (200)', 'must declare "x-photon-response: { kind }"'],
+      ['GET "/v1/missing-range" (2XX)', 'must declare "x-photon-response: { kind }"'],
+      ['POST "/v1/missing-accepted" (202)', 'must declare "x-photon-response: { kind }"'],
+      ['GET "/v1/missing-ref" (200)', 'must declare "x-photon-response: { kind }"'],
+      ['GET "/v1/unknown-kind" (200)', 'not "aggregate"'],
+      ['GET "/v1/extra-key" (200)', 'unsupported key(s) "reason"'],
+      ['GET "/v1/not-an-object" (200)', "must be an object"],
+      ['GET "/v1/invalid-ref" (200)', 'must declare "kind"'],
+      ['GET "/v1/conflict" (200)', "declares different"],
+      ['GET "/v1/misplaced" (302)', "only 2xx JSON responses"],
+      ['GET "/v1/misplaced" (404)', "only 2xx JSON responses"],
+      ['GET "/v1/misplaced" (5XX)', "only 2xx JSON responses"],
+      ['GET "/v1/misplaced" (default)', "only 2xx JSON responses"],
+      ['POST "/v1/misplaced" (204)', "no JSON content"],
+      ['PUT "/v1/misplaced" (202)', "no JSON content"],
+      ['PATCH "/v1/misplaced" (200)', "no JSON content"],
+    ]);
+  });
+
+  it("requires kind resource to return annotated components, narrowed ones, or creation secrets", async () => {
+    const resource = (name: string) => classified("resource", jsonResponse(ref(name)));
+    const actual = await findings({
+      "/v1/unannotated": { get: operation({ "200": resource("ProjectCount") }) },
+      "/v1/inline": {
+        get: operation({
+          "200": classified(
+            "resource",
+            jsonResponse({ ...schemas.Project, "x-photon-resource": { type: "projects.inline" } }),
+          ),
+        }),
+      },
+      "/v1/input-role": { get: operation({ "200": resource("CreateProjectRequest") }) },
+      "/v1/partial-union": { post: operation({ "202": resource("PartialPaymentMethod") }) },
+      "/v1/list": { get: operation({ "200": resource("ProjectPage") }) },
+      "/v1/secret-on-read": { get: operation({ "200": resource("CreatedApiKey") }) },
+      "/v1/extra-field": { post: operation({ "201": resource("ApiKeyWithExtraField") }) },
+      "/v1/api-keys": {
+        post: operation({
+          "200": resource("ApiKeyCopy"),
+          "201": resource("FlatCreatedApiKey"),
+        }),
+      },
+      "/v1/api-keys/{apiKeyId}": {
+        get: operation({ "200": resource("ApiKey") }),
+        patch: operation({ "200": resource("FlatCreatedApiKey") }),
+        put: operation({ "200": resource("CreatedApiKey"), "201": resource("CreatedApiKey") }),
+      },
+      "/v1/orphan-secrets": { post: operation({ "201": resource("FlatCreatedApiKey") }) },
+    });
+    const unannotated = (name: string) => `component schema "${name}" without "x-photon-resource"`;
+    expectFindings(actual, [
+      ['GET "/v1/unannotated" (200)', unannotated("ProjectCount")],
+      ['GET "/v1/inline" (200)', "an inline schema"],
+      ['GET "/v1/input-role" (200)', '"create" request schema'],
+      ['POST "/v1/partial-union" (202)', unannotated("PendingCard")],
+      ['GET "/v1/list" (200)', unannotated("ProjectPage")],
+      ['GET "/v1/secret-on-read" (200)', unannotated("CreatedApiKey")],
+      ['POST "/v1/extra-field" (201)', unannotated("ApiKeyWithExtraField")],
+      ['POST "/v1/api-keys" (200)', unannotated("ApiKeyCopy")],
+      ['PATCH "/v1/api-keys/{apiKeyId}" (200)', unannotated("FlatCreatedApiKey")],
+      ['PUT "/v1/api-keys/{apiKeyId}" (200)', unannotated("CreatedApiKey")],
+      ['POST "/v1/orphan-secrets" (201)', unannotated("FlatCreatedApiKey")],
+    ]);
+  });
+
+  it("requires kind collection to return a list envelope", async () => {
+    const collection = (schema: Record<string, unknown>) =>
+      classified("collection", jsonResponse(schema));
+    const actual = await findings({
+      "/v1/flat": { get: operation({ "200": collection(ref("ProjectCount")) }) },
+      "/v1/with-id": {
+        get: operation({
+          "200": collection(listOf(ref("ProjectSummary"), { id: text })),
+        }),
+      },
+      "/v1/two-parts": {
+        get: operation({
+          "200": collection(listOf(ref("ProjectSummary"), { owner: object({ name: text }) })),
+        }),
+      },
+      "/v1/single": { get: operation({ "200": collection(ref("Project")) }) },
+      "/v1/annotated-list": { get: operation({ "200": collection(ref("AnnotatedList")) }) },
+      "/v1/domain-named": {
+        get: operation({
+          "200": collection(object({ projects: { type: "array", items: ref("Project") } })),
+        }),
+      },
+      "/v1/names": {
+        get: operation({
+          "200": collection(object({ names: { type: "array", items: text } })),
+        }),
+      },
+      "/v1/nullable": {
+        get: operation({
+          "200": collection({ oneOf: [ref("ProjectPage"), ref("UsageRows")] }),
+        }),
+      },
+    });
+    expectFindings(actual, [
+      ['GET "/v1/flat" (200)', "not a list envelope"],
+      ['GET "/v1/with-id" (200)', "not a list envelope"],
+      ['GET "/v1/two-parts" (200)', "not a list envelope"],
+      ['GET "/v1/single" (200)', "marks a single resource"],
+      ['GET "/v1/annotated-list" (200)', "marks a single resource"],
+    ]);
+  });
+
+  it("rejects kind result on resource reads, resource writes, resource schemas, and Operations", async () => {
+    const result = (name: string) => classified("result", jsonResponse(ref(name)));
+    const actual = await findings({
+      "/v1/projects": { post: operation({ "201": result("ProjectCount") }) },
+      "/v1/projects/{projectId}": {
+        get: operation({ "200": result("ProjectCount") }),
+        patch: operation({ "200": result("ProjectCount") }),
+        put: operation({ "200": result("ProjectCount"), "202": result("ProjectCount") }),
+        delete: operation({ "200": result("ProjectCount") }),
+      },
+      "/v1/projects/{projectId}/rename": { post: operation({ "200": result("ApiKeyCopy") }) },
+      "/v1/projects/{projectId}/ping": { post: operation({ "200": result("PendingCard") }) },
+      "/v1/projects/search": { post: operation({ "200": result("ProjectCount") }) },
+      "/v1/traces/{traceId}": { get: operation({ "2XX": result("UsageRows") }) },
+      "/v1/batches/{batchId}": {
+        get: operation({
+          "200": classified("result", jsonResponse(listOf(object({ day: text })))),
+        }),
+      },
+      "/v1/settings": {
+        get: operation({ "200": result("ProjectCount") }),
+        delete: operation({ "204": { description: "Reset" } }),
+      },
+      "/v1/health/status": {
+        get: operation({ "200": result("ProjectCount") }),
+        put: operation({ "204": { description: "Set" } }),
+      },
+      "/v1/read-only-usage": { get: operation({ "200": result("ProjectCount") }) },
+      "/v1/direct": { get: operation({ "200": result("Project") }) },
+      "/v1/slice": { get: operation({ "200": result("ProjectSummary") }) },
+      "/v1/composed": { get: operation({ "200": result("ExtendedProject") }) },
+      "/v1/mixed-union": { post: operation({ "202": result("PartialPaymentMethod") }) },
+      "/v1/nested": { get: operation({ "200": result("UploadTicket") }) },
+      "/v1/builds": { post: operation({ "202": result("UnmarkedOperation") }) },
+    });
+    const topLevel = 'declares "x-photon-resource"';
+    expectFindings(actual, [
+      ['POST "/v1/projects" (201)', 'GET "/v1/projects/{projectId}" reads'],
+      ['GET "/v1/projects/{projectId}" (200)', "single-resource path returns the resource itself"],
+      ['PATCH "/v1/projects/{projectId}" (200)', "synchronous write"],
+      ['PUT "/v1/projects/{projectId}" (200)', "synchronous write"],
+      ['GET "/v1/traces/{traceId}" (2XX)', "single-resource path returns the resource itself"],
+      ['GET "/v1/batches/{batchId}" (200)', 'returns a list envelope. Declare kind "collection"'],
+      ['GET "/v1/settings" (200)', "also defines PATCH, PUT, or DELETE returns the resource"],
+      ['GET "/v1/direct" (200)', topLevel],
+      ['GET "/v1/slice" (200)', topLevel],
+      ['GET "/v1/composed" (200)', topLevel],
+      ['POST "/v1/mixed-union" (202)', topLevel],
+      ['POST "/v1/builds" (202)', "returns an Operation"],
+    ]);
+  });
+
+  it("applies the write guardrail to hoisted reads and to actions that return the resource", async () => {
+    const actual = await findings(
+      {
+        "/v1/organizations/{organizationId}/projects": {
+          get: operation({ "200": classified("collection", jsonResponse(ref("ProjectPage"))) }),
+          post: operation({ "201": classified("result", jsonResponse(ref("ProjectCopy"))) }),
+        },
+        "/v1/projects/{projectId}": {
+          get: operation({ "200": classified("resource", jsonResponse(ref("Project"))) }),
+        },
+        "/v1/projects/{projectId}/activate": {
+          post: operation({ "200": classified("result", jsonResponse(ref("ProjectCopy"))) }),
+        },
+        "/v1/projects/{projectId}/verify": {
+          post: operation({ "200": classified("result", jsonResponse(ref("ProjectCount"))) }),
+        },
+      },
+      { components: { schemas: { ...schemas, ProjectCopy: object({ id: text, name: text }) } } },
+    );
+    expectFindings(actual, [
+      ['POST "/v1/organizations/{organizationId}/projects" (201)', "synchronous write"],
+      ['POST "/v1/projects/{projectId}/activate" (200)', "synchronous write"],
+    ]);
+  });
+
+  it("skips undocumented stubs, webhooks, callbacks, and HEAD, and reports $ref paths at their use", async () => {
+    const count = jsonResponse(ref("ProjectCount"));
+    const stub = operation(
+      { "200": { description: "Stub" }, "201": count },
+      { "x-photon-documented": false },
+    );
+    const actual = await findings(
+      {
+        "/v1/internal/provider/events": { post: stub },
+        "/v1/unpublished": { post: stub, get: operation({ "200": count }) },
+        "/v1/subscribe": {
+          post: operation(
+            { "201": classified("result", count) },
+            {
+              callbacks: {
+                onEvent: {
+                  "{$request.body#/url}": { post: operation({ "200": { description: "OK" } }) },
+                },
+              },
+            },
+          ),
+        },
+        "/v1/shared": { $ref: "#/components/pathItems/Shared" },
+      },
+      {
+        webhooks: { event: { post: operation({ "200": count, "201": { description: "OK" } }) } },
+        components: {
+          pathItems: { Shared: { get: operation({ "200": count }) } },
+        },
+      },
+    );
+    expectFindings(actual, [
+      ['GET "/v1/unpublished" (200)', 'must declare "x-photon-response: { kind }"'],
+      ['GET "/v1/shared" (200)', 'must declare "x-photon-response: { kind }"'],
+    ]);
+    expect(actual.find((finding) => finding.includes("/v1/shared"))).toMatch(
+      /^kind ~1v1~1shared \|/,
+    );
+  });
+
+  it("follows OpenAPI 3.0 documents and schemas in other files", async () => {
+    await writeFile(
+      join(tempDir, "shared-schemas.yaml"),
+      stringifyYaml({
+        components: {
+          schemas: {
+            Widget: object({ id: text }, { "x-photon-resource": { type: "widgets.widget" } }),
+            WidgetOrNull: { oneOf: [{ $ref: "#/components/schemas/Widget" }] },
+          },
+        },
+      }),
+      "utf8",
+    );
+    const external = (name: string) => ({
+      $ref: `./shared-schemas.yaml#/components/schemas/${name}`,
+    });
+    const actual = await findings(
+      {
+        "/v1/widget": {
+          get: operation({ "200": classified("resource", jsonResponse(external("WidgetOrNull"))) }),
+        },
+        "/v1/widget-result": {
+          get: operation({ "200": classified("result", jsonResponse(external("WidgetOrNull"))) }),
+        },
+        "/v1/unclassified": { get: operation({ "200": jsonResponse(external("Widget")) }) },
+      },
+      { openapi: "3.0.3" },
+    );
+    expectFindings(actual, [
+      ['GET "/v1/widget-result" (200)', 'declares "x-photon-resource"'],
+      ['GET "/v1/unclassified" (200)', 'must declare "x-photon-response: { kind }"'],
+    ]);
   });
 });

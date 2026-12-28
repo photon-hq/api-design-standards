@@ -822,6 +822,38 @@ export function extractOperationJsonResponseSchemas(
   return results;
 }
 
+export interface ResponseRefLayer {
+  readonly node: UnknownRecord;
+  readonly fromRef: boolean;
+}
+
+/**
+ * The response object as written, each `$ref` it goes through, and the response it resolves to. A
+ * specification extension can sit on any of them.
+ */
+export function collectResponseRefLayers(
+  rawResponse: unknown,
+  usageLocation: RedoclyLocation,
+  resolve: ResolverFn,
+): { readonly layers: readonly ResponseRefLayer[]; readonly resolvedOk: boolean } | null {
+  if (!isRecord(rawResponse)) {
+    return null;
+  }
+  const layers: ResponseRefLayer[] = [{ node: rawResponse, fromRef: false }];
+  if (typeof rawResponse.$ref !== "string") {
+    return { layers, resolvedOk: true };
+  }
+  const resolved = safeResolveRecord(resolve, rawResponse, usageLocation.source?.absoluteRef);
+  if (!resolved?.node) {
+    return { layers, resolvedOk: false };
+  }
+  for (const hop of getRefIntermediateHops(rawResponse, resolved, { reverse: false })) {
+    layers.push({ node: hop.node, fromRef: true });
+  }
+  layers.push({ node: resolved.node, fromRef: true });
+  return { layers, resolvedOk: true };
+}
+
 export interface RequestBodyMediaSchemaEntry {
   readonly mediaType: string;
   readonly isJson: boolean;

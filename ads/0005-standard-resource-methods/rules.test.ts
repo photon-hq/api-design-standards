@@ -448,6 +448,7 @@ describe("ADS-0005 Redocly CLI end-to-end linting", () => {
           "photon-ads/ads-0006-page-size-bounds": "off",
           "photon-ads/ads-0006-pagination-response-shape": "off",
           "photon-ads/ads-0007-canonical-resource-annotated": "off",
+          "photon-ads/ads-0007-response-classification": "off",
           "photon-ads/ads-0009-behavior-review": "off",
         }),
       ),
@@ -1964,6 +1965,7 @@ describe("ADS-0005 Redocly CLI end-to-end linting", () => {
           "photon-ads/ads-0006-page-size-bounds": "off",
           "photon-ads/ads-0006-pagination-response-shape": "off",
           "photon-ads/ads-0007-canonical-resource-annotated": "off",
+          "photon-ads/ads-0007-response-classification": "off",
         }),
       ),
     );

@@ -14,7 +14,7 @@ Each standard in **Photon API Design Standards (ADS)** defines a service-agnosti
 | [ADS-0004](./ads/0004-long-running-operations/index.md) | Long-Running Operations | `photon-ads/ads-0004-operation-resource-shape`, `photon-ads/ads-0004-operation-status-invariants`, `photon-ads/ads-0004-accepted-operation-headers`, `photon-ads/ads-0004-accepted-location`, `photon-ads/ads-0004-operation-cancel-method` |
 | [ADS-0005](./ads/0005-standard-resource-methods/index.md) | Standard Resource Methods and Lifecycle | `photon-ads/ads-0005-addressable-resource-read`, `photon-ads/ads-0005-standard-http-methods`, `photon-ads/ads-0005-standard-status-codes`, `photon-ads/ads-0005-url-path-naming`, `photon-ads/ads-0005-patch-merge-semantics` |
 | [ADS-0006](./ads/0006-list-pagination/index.md) | List Pagination | `photon-ads/ads-0006-standard-pagination-params`, `photon-ads/ads-0006-page-size-bounds`, `photon-ads/ads-0006-pagination-response-shape` |
-| [ADS-0007](./ads/0007-resource-representation/index.md) | Resource Representation Consistency | `photon-ads/ads-0007-response-representation-consistency`, `photon-ads/ads-0007-collection-slice-subset`, `photon-ads/ads-0007-mutation-input-symmetry`, `photon-ads/ads-0007-resource-annotation-valid`, `photon-ads/ads-0007-derived-schema-compatibility`, `photon-ads/ads-0007-no-polymorphic-expand`, `photon-ads/ads-0007-canonical-resource-annotated` |
+| [ADS-0007](./ads/0007-resource-representation/index.md) | Resource Representation Consistency | `photon-ads/ads-0007-response-representation-consistency`, `photon-ads/ads-0007-collection-slice-subset`, `photon-ads/ads-0007-mutation-input-symmetry`, `photon-ads/ads-0007-resource-annotation-valid`, `photon-ads/ads-0007-derived-schema-compatibility`, `photon-ads/ads-0007-no-polymorphic-expand`, `photon-ads/ads-0007-canonical-resource-annotated`, `photon-ads/ads-0007-success-response-body`, `photon-ads/ads-0007-response-classification` |
 | [ADS-0008](./ads/0008-field-descriptions/index.md) | Parameter and Request Field Descriptions | `photon-ads/ads-0008-parameter-description`, `photon-ads/ads-0008-request-body-property-description` |
 | [ADS-0009](./ads/0009-operation-behavior/index.md) | Operation Behavior Marks | `photon-ads/ads-0009-behavior-declared`, `photon-ads/ads-0009-mcp-extension`, `photon-ads/ads-0009-behavior-method`, `photon-ads/ads-0009-behavior-review` |
 | [ADS-0010](./ads/0010-error-reasons/index.md) | Error Reasons | `photon-ads/ads-0010-problem-reason`, `photon-ads/ads-0010-reason-shape` |
@@ -102,6 +102,8 @@ rules:
   photon-ads/ads-0007-derived-schema-compatibility: error
   photon-ads/ads-0007-no-polymorphic-expand: error
   photon-ads/ads-0007-canonical-resource-annotated: error
+  photon-ads/ads-0007-success-response-body: error
+  photon-ads/ads-0007-response-classification: error
   photon-ads/ads-0008-parameter-description: error
   photon-ads/ads-0008-request-body-property-description: error
   photon-ads/ads-0009-behavior-declared: error

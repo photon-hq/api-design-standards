@@ -1,5 +1,6 @@
 import { createRuleIgnoreMatcher, HTTP_METHODS, type RuleIgnoreMatcher } from "../../src/ignore.js";
 import {
+  collectResponseRefLayers,
   createRootRule,
   extractOperationJsonResponseSchemas,
   extractResponseJsonSchemas,
@@ -16,7 +17,6 @@ import {
   extractComponentSchemaName,
   foldSchemaFragments,
   formatAllowedTypes,
-  getRefIntermediateHops,
   isNonNullObjectConstraint,
   isNonNullStringConstraint,
   isRecord,
@@ -28,7 +28,6 @@ import {
   propertyTypeConstraint,
   type ResolverFn,
   type SchemaFragment,
-  safeResolveRecord,
   safeResolveSchema,
   selectPropertyReportLocation,
   someSchemaBranch,
@@ -2741,26 +2740,11 @@ function inspectResponseForAsyncAndLocation(
   pathUsageLocation: RedoclyLocation,
   resolve: ResolverFn,
 ): InspectedResponse | null {
-  if (!isRecord(rawResponse)) {
+  const collected = collectResponseRefLayers(rawResponse, usageLocation, resolve);
+  if (!collected) {
     return null;
   }
-
-  const layers: Array<{ readonly node: UnknownRecord; readonly fromRef: boolean }> = [
-    { node: rawResponse, fromRef: false },
-  ];
-
-  let resolvedOk = true;
-  if (typeof rawResponse.$ref === "string") {
-    const resolved = safeResolveRecord(resolve, rawResponse, usageLocation.source?.absoluteRef);
-    if (!resolved?.node) {
-      resolvedOk = false;
-    } else {
-      for (const hop of getRefIntermediateHops(rawResponse, resolved, { reverse: false })) {
-        layers.push({ node: hop.node, fromRef: true });
-      }
-      layers.push({ node: resolved.node, fromRef: true });
-    }
-  }
+  const { layers, resolvedOk } = collected;
 
   let hasLocation = false;
   const asyncDeclarations: AsyncDeclaration[] = [];
