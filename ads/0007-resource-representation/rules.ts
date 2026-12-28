@@ -1,16 +1,21 @@
 import {
   extractPointerContext,
   HTTP_METHODS,
+  type HttpMethod,
   isPointerContextIgnored,
   type RuleIgnoreMatcher,
 } from "../../src/ignore.js";
 import {
   collectInternalOnlyComponentPathItems,
+  collectResponseRefLayers,
   createRootRule,
   extractOperationJsonResponseSchemas,
   extractRequestBodyMediaSchemas,
+  extractResponseJsonSchemas,
+  inspectResponseContent,
   isSyntheticInternalOperation,
   isSyntheticInternalPathItem,
+  isUndocumentedOperation,
   type ResponseJsonSchemaEntry,
   resolvePathItemWithLocation,
 } from "../../src/openapi-utils.js";
@@ -22,6 +27,7 @@ import {
   checkResponseVariantsCompatibleWithCanonical,
   checkVariantAgainstCanonicalVariants,
   collectActiveObjectVariants,
+  collectEmbeddedResourceAnnotations,
   collectIndexedPaths,
   collectNestedOpenPatchObjectPaths,
   extractCollectionInfo,
@@ -71,6 +77,7 @@ import type {
   RedoclyUserContext,
 } from "../../src/types.js";
 import { PLUGIN_ID } from "../0001-resource-identifiers/rules.js";
+import { BANNED_PAGINATION_RESPONSE_PROPERTIES } from "../0006-list-pagination/rules.js";
 
 export { PHOTON_RESOURCE_EXTENSION };
 
@@ -79,6 +86,14 @@ export const CANONICAL_RESOURCE_TYPE_RE = /^[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*$/;
 export const DERIVED_RESOURCE_ROLES = ["slice", "create", "patch", "replace"] as const;
 export type DerivedResourceRole = (typeof DERIVED_RESOURCE_ROLES)[number];
 
+export const PHOTON_RESPONSE_EXTENSION = "x-photon-response";
+
+export const RESPONSE_KINDS = ["resource", "collection", "result"] as const;
+export type ResponseKind = (typeof RESPONSE_KINDS)[number];
+
+const RESPONSE_KIND_SET = new Set<string>(RESPONSE_KINDS);
+const SUCCESS_STATUS_RE = /^2(?:\d\d|XX)$/i;
+const SYNC_SUCCESS_STATUS_SET = new Set<string>(["200", "201", "2XX"]);
 const DERIVED_ROLE_SET = new Set<string>(DERIVED_RESOURCE_ROLES);
 const ALLOWED_EXTENSION_KEYS = new Set<string>(["type", "role", "canonical", "nonResourceInputs"]);
 const LOCAL_COMPONENT_SCHEMA_REF_RE = /^#\/components\/schemas\/([^/]+)$/;
@@ -167,6 +182,20 @@ export const ADS_0007_METADATA: AdsStandardMetadata = {
       severity: "error",
       summary:
         "Addressable single-resource GET 200 and mutable singleton GET 200 JSON responses must reference a named component schema under #/components/schemas/<Name> declaring canonical x-photon-resource: { type } (or a oneOf/anyOf union of such canonical component schemas).",
+    },
+    {
+      name: "ads-0007-success-response-body",
+      id: `${PLUGIN_ID}/ads-0007-success-response-body`,
+      severity: "error",
+      summary:
+        "200 and 201 responses must declare content, and every JSON media type of a 2xx response must declare a schema.",
+    },
+    {
+      name: "ads-0007-response-classification",
+      id: `${PLUGIN_ID}/ads-0007-response-classification`,
+      severity: "error",
+      summary:
+        "Every 2xx JSON response must declare x-photon-response: { kind } as resource, collection, or result, and its schema and operation must satisfy that kind.",
     },
   ],
 };
@@ -674,142 +703,249 @@ function forEachMutationRoute(
   }
 }
 
+interface CanonicalPairedResponse {
+  readonly entry: IndexedPathEntry;
+  readonly method: "patch" | "put" | "post";
+  readonly response: ResponseJsonSchemaEntry;
+  readonly statusCode: string;
+  readonly topRef: ComponentRefIdentity | null;
+  readonly activeVariants: readonly FlattenedObjectVariant[];
+  readonly canonicals: readonly CanonicalGetSchemaInfo[];
+  readonly allowCreationSecret: boolean;
+}
+
+function forEachCanonicalPairedResponse(
+  entries: readonly IndexedPathEntry[],
+  byStructuralKey: ReadonlyMap<string, readonly IndexedPathEntry[]>,
+  resolve: ResolverFn,
+  ignoreMatcher: RuleIgnoreMatcher,
+  visit: (paired: CanonicalPairedResponse) => void,
+): void {
+  const pairResponsesWithCanonicals = (
+    entry: IndexedPathEntry,
+    method: "patch" | "put" | "post",
+    op: UnknownRecord,
+    responses: readonly ResponseJsonSchemaEntry[],
+    canonicals: readonly CanonicalGetSchemaInfo[],
+    isDirect: boolean,
+    allowHoistedPairingFilter: boolean,
+    options?: {
+      readonly allowCreationSecretOverride?: boolean;
+      readonly customActionPairing?: boolean;
+    },
+  ): void => {
+    const op202Targets: Array<{
+      readonly ref: ComponentRefIdentity | null;
+      readonly objVariants: readonly FlattenedObjectVariant[];
+    }> = [];
+    if (isRecord(op.responses) && op.responses["202"] !== undefined) {
+      const schemas202 = extractOperationJsonResponseSchemas(
+        op,
+        entry.operationLocation(method),
+        resolve,
+        ["202"],
+        { firstMatchingOnly: false },
+      );
+      for (const s202 of schemas202) {
+        const collected202 = collectFlattenedObjectVariants(
+          s202.schema,
+          resolve,
+          s202.schemaLocation,
+          COMPAT_VARIANT_OPTIONS,
+        );
+        const objVariants202 = collected202.variants.filter(
+          (v) =>
+            v.typeConstraint.allowed.has("object") && !isStrictlyNullConstraint(v.typeConstraint),
+        );
+        if (!collected202.truncated && isOperationResponseVariants(objVariants202, resolve)) {
+          op202Targets.push({
+            ref: extractSingleComponentRef(
+              s202.schema,
+              resolve,
+              s202.schemaLocation.source?.absoluteRef,
+            ),
+            objVariants: objVariants202,
+          });
+        }
+      }
+    }
+
+    for (const resp of responses) {
+      const statusCode = resp.statusCode ?? "200";
+      const topRef = extractSingleComponentRef(
+        resp.schema,
+        resolve,
+        resp.schemaLocation.source?.absoluteRef,
+      );
+      if (
+        topRef &&
+        ignoreMatcher.isIgnored({ path: entry.pathTemplate, method, schema: topRef.name })
+      ) {
+        continue;
+      }
+
+      const respCollected = collectFlattenedObjectVariants(
+        resp.schema,
+        resolve,
+        resp.schemaLocation,
+        COMPAT_VARIANT_OPTIONS,
+      );
+      const respNonNull = respCollected.variants.filter(
+        (v) => !isStrictlyNullConstraint(v.typeConstraint),
+      );
+      if (respNonNull.length === 0) {
+        continue;
+      }
+      const respActive = respNonNull.filter(
+        (v) =>
+          !isSchemaOrVariantIgnored(ignoreMatcher, entry.pathTemplate, method, v, topRef?.name),
+      );
+      if (respActive.length === 0) {
+        continue;
+      }
+
+      // Only exempt an ADS-0004 Operation replay on synchronous 2xx responses when the operation
+      // declares a 202 Accepted Operation response that matches this synchronous response schema.
+      const respIsAsyncOpReplay =
+        op202Targets.length > 0 &&
+        !respCollected.truncated &&
+        isOperationResponseVariants(respActive, resolve) &&
+        op202Targets.some(
+          (target202) =>
+            areComponentRefsSame(topRef, target202.ref) ||
+            checkResponseVariantsCompatibleWithCanonical(
+              respActive,
+              target202.objVariants,
+              resolve,
+              { allowCreationSecret: false },
+            ).length === 0,
+        );
+      const activeCanonicals = canonicals.filter((c) => !(respIsAsyncOpReplay && !c.isOperation));
+      if (activeCanonicals.length === 0) {
+        continue;
+      }
+
+      const targetCanonicals =
+        isDirect || !allowHoistedPairingFilter
+          ? activeCanonicals
+          : activeCanonicals.filter((c) =>
+              options?.customActionPairing
+                ? actionResponseTargetsParentResource(
+                    resp.schema,
+                    resp.schemaLocation,
+                    respActive,
+                    c,
+                    resolve,
+                  )
+                : schemaPairsWithCanonicalGet(
+                    resp.schema,
+                    resp.schemaLocation,
+                    respActive,
+                    c,
+                    resolve,
+                  ),
+            );
+      if (targetCanonicals.length === 0) {
+        continue;
+      }
+
+      const allowCreationSecret =
+        options?.allowCreationSecretOverride ??
+        (method === "post" || (method === "put" && statusCode === "201"));
+      visit({
+        entry,
+        method,
+        response: resp,
+        statusCode,
+        topRef,
+        activeVariants: respActive,
+        canonicals: targetCanonicals,
+        allowCreationSecret,
+      });
+    }
+  };
+
+  forEachMutationRoute(entries, byStructuralKey, resolve, ignoreMatcher, {
+    onItemMutation(entry, method, op, itemGetInfo) {
+      const statusCodes = method === "patch" ? ["200", "2XX"] : ["200", "201", "2XX"];
+      const responses = extractOperationJsonResponseSchemas(
+        op,
+        entry.operationLocation(method),
+        resolve,
+        statusCodes,
+        { firstMatchingOnly: false },
+      );
+      pairResponsesWithCanonicals(
+        entry,
+        method,
+        op,
+        responses,
+        itemGetInfo.canonicals,
+        itemGetInfo.isDirect,
+        !itemGetInfo.isDirect,
+      );
+    },
+    onCollectionPost(entry, postOp, colGets) {
+      const responses = extractOperationJsonResponseSchemas(
+        postOp,
+        entry.operationLocation("post"),
+        resolve,
+        ["201", "200", "2XX"],
+        { firstMatchingOnly: false },
+      );
+      if (responses.length === 0) {
+        return;
+      }
+      const hasPairedHoisted = !colGets.isDirect && colGets.pairedHoisted.length > 0;
+      pairResponsesWithCanonicals(
+        entry,
+        "post",
+        postOp,
+        responses,
+        hasPairedHoisted ? colGets.pairedHoisted : colGets.canonicals,
+        colGets.isDirect || hasPairedHoisted,
+        !colGets.isDirect && !hasPairedHoisted,
+      );
+    },
+    onCustomActionPost(entry, postOp, parentCanonicals) {
+      const responses = extractOperationJsonResponseSchemas(
+        postOp,
+        entry.operationLocation("post"),
+        resolve,
+        ["200", "201", "2XX"],
+        { firstMatchingOnly: false },
+      );
+      if (responses.length === 0) {
+        return;
+      }
+      pairResponsesWithCanonicals(entry, "post", postOp, responses, parentCanonicals, false, true, {
+        allowCreationSecretOverride: false,
+        customActionPairing: true,
+      });
+    },
+  });
+}
+
 export const ads0007ResponseRepresentationConsistency: RedoclyOas3Rule = createRootRule(
   ({ root, ctx, ignoreMatcher, reportOnce: report }) => {
     const { entries, byStructuralKey } = collectIndexedPaths(root, ctx);
 
-    const checkResponsesAgainstCanonicals = (
-      entry: IndexedPathEntry,
-      method: "patch" | "put" | "post",
-      op: UnknownRecord,
-      responses: readonly ResponseJsonSchemaEntry[],
-      canonicals: readonly CanonicalGetSchemaInfo[],
-      isDirect: boolean,
-      allowHoistedPairingFilter: boolean,
-      options?: {
-        readonly allowCreationSecretOverride?: boolean;
-        readonly customActionPairing?: boolean;
-      },
-    ): void => {
-      const op202Targets: Array<{
-        readonly ref: ComponentRefIdentity | null;
-        readonly objVariants: readonly FlattenedObjectVariant[];
-      }> = [];
-      if (isRecord(op.responses) && op.responses["202"] !== undefined) {
-        const schemas202 = extractOperationJsonResponseSchemas(
-          op,
-          entry.operationLocation(method),
-          ctx.resolve,
-          ["202"],
-          { firstMatchingOnly: false },
-        );
-        for (const s202 of schemas202) {
-          const collected202 = collectFlattenedObjectVariants(
-            s202.schema,
-            ctx.resolve,
-            s202.schemaLocation,
-            COMPAT_VARIANT_OPTIONS,
-          );
-          const objVariants202 = collected202.variants.filter(
-            (v) =>
-              v.typeConstraint.allowed.has("object") && !isStrictlyNullConstraint(v.typeConstraint),
-          );
-          if (!collected202.truncated && isOperationResponseVariants(objVariants202, ctx.resolve)) {
-            op202Targets.push({
-              ref: extractSingleComponentRef(
-                s202.schema,
-                ctx.resolve,
-                s202.schemaLocation.source?.absoluteRef,
-              ),
-              objVariants: objVariants202,
-            });
-          }
-        }
-      }
-
-      for (const resp of responses) {
-        const statusCode = resp.statusCode ?? "200";
+    forEachCanonicalPairedResponse(
+      entries,
+      byStructuralKey,
+      ctx.resolve,
+      ignoreMatcher,
+      ({
+        entry,
+        method,
+        response: resp,
+        statusCode,
+        topRef,
+        activeVariants: respActive,
+        canonicals: targetCanonicals,
+        allowCreationSecret,
+      }) => {
         const reportLoc = responseReportLocation(entry, method, resp);
-        const topRef = extractSingleComponentRef(
-          resp.schema,
-          ctx.resolve,
-          resp.schemaLocation.source?.absoluteRef,
-        );
-        if (
-          topRef &&
-          ignoreMatcher.isIgnored({ path: entry.pathTemplate, method, schema: topRef.name })
-        ) {
-          continue;
-        }
-
-        const respCollected = collectFlattenedObjectVariants(
-          resp.schema,
-          ctx.resolve,
-          resp.schemaLocation,
-          COMPAT_VARIANT_OPTIONS,
-        );
-        const respNonNull = respCollected.variants.filter(
-          (v) => !isStrictlyNullConstraint(v.typeConstraint),
-        );
-        if (respNonNull.length === 0) {
-          continue;
-        }
-        const respActive = respNonNull.filter(
-          (v) =>
-            !isSchemaOrVariantIgnored(ignoreMatcher, entry.pathTemplate, method, v, topRef?.name),
-        );
-        if (respActive.length === 0) {
-          continue;
-        }
-
-        // Only exempt an ADS-0004 Operation replay on synchronous 2xx responses when the operation
-        // declares a 202 Accepted Operation response that matches this synchronous response schema.
-        const respIsAsyncOpReplay =
-          op202Targets.length > 0 &&
-          !respCollected.truncated &&
-          isOperationResponseVariants(respActive, ctx.resolve) &&
-          op202Targets.some(
-            (target202) =>
-              areComponentRefsSame(topRef, target202.ref) ||
-              checkResponseVariantsCompatibleWithCanonical(
-                respActive,
-                target202.objVariants,
-                ctx.resolve,
-                { allowCreationSecret: false },
-              ).length === 0,
-          );
-        const activeCanonicals = canonicals.filter((c) => !(respIsAsyncOpReplay && !c.isOperation));
-        if (activeCanonicals.length === 0) {
-          continue;
-        }
-
-        const targetCanonicals =
-          isDirect || !allowHoistedPairingFilter
-            ? activeCanonicals
-            : activeCanonicals.filter((c) =>
-                options?.customActionPairing
-                  ? actionResponseTargetsParentResource(
-                      resp.schema,
-                      resp.schemaLocation,
-                      respActive,
-                      c,
-                      ctx.resolve,
-                    )
-                  : schemaPairsWithCanonicalGet(
-                      resp.schema,
-                      resp.schemaLocation,
-                      respActive,
-                      c,
-                      ctx.resolve,
-                    ),
-              );
-        if (targetCanonicals.length === 0) {
-          continue;
-        }
-
-        const allowCreationSecret =
-          options?.allowCreationSecretOverride ??
-          (method === "post" || (method === "put" && statusCode === "201"));
         let matchedAny = false;
         let bestFailure: {
           canonPath: string;
@@ -857,74 +993,8 @@ export const ads0007ResponseRepresentationConsistency: RedoclyOas3Rule = createR
             );
           }
         }
-      }
-    };
-
-    forEachMutationRoute(entries, byStructuralKey, ctx.resolve, ignoreMatcher, {
-      onItemMutation(entry, method, op, itemGetInfo) {
-        const statusCodes = method === "patch" ? ["200", "2XX"] : ["200", "201", "2XX"];
-        const responses = extractOperationJsonResponseSchemas(
-          op,
-          entry.operationLocation(method),
-          ctx.resolve,
-          statusCodes,
-          { firstMatchingOnly: false },
-        );
-        checkResponsesAgainstCanonicals(
-          entry,
-          method,
-          op,
-          responses,
-          itemGetInfo.canonicals,
-          itemGetInfo.isDirect,
-          !itemGetInfo.isDirect,
-        );
       },
-      onCollectionPost(entry, postOp, colGets) {
-        const responses = extractOperationJsonResponseSchemas(
-          postOp,
-          entry.operationLocation("post"),
-          ctx.resolve,
-          ["201", "200", "2XX"],
-          { firstMatchingOnly: false },
-        );
-        if (responses.length === 0) {
-          return;
-        }
-        const hasPairedHoisted = !colGets.isDirect && colGets.pairedHoisted.length > 0;
-        checkResponsesAgainstCanonicals(
-          entry,
-          "post",
-          postOp,
-          responses,
-          hasPairedHoisted ? colGets.pairedHoisted : colGets.canonicals,
-          colGets.isDirect || hasPairedHoisted,
-          !colGets.isDirect && !hasPairedHoisted,
-        );
-      },
-      onCustomActionPost(entry, postOp, parentCanonicals) {
-        const responses = extractOperationJsonResponseSchemas(
-          postOp,
-          entry.operationLocation("post"),
-          ctx.resolve,
-          ["200", "201", "2XX"],
-          { firstMatchingOnly: false },
-        );
-        if (responses.length === 0) {
-          return;
-        }
-        checkResponsesAgainstCanonicals(
-          entry,
-          "post",
-          postOp,
-          responses,
-          parentCanonicals,
-          false,
-          true,
-          { allowCreationSecretOverride: false, customActionPairing: true },
-        );
-      },
-    });
+    );
   },
 );
 
@@ -2178,10 +2248,7 @@ export const ads0007CanonicalResourceAnnotated: RedoclyOas3Rule = createRootRule
       const lastSegment = segments[segments.length - 1] ?? "";
       const isAddressableItem = isParamSegment(lastSegment);
       const hasPatchOrPut = isRecord(pathItem.patch) || isRecord(pathItem.put);
-      const isMutableSingleton =
-        !isAddressableItem &&
-        !QUERY_OR_ACTION_POST_SEGMENTS.has(lastSegment.toLowerCase()) &&
-        (hasPatchOrPut || isRecord(pathItem.delete));
+      const isMutableSingleton = isMutableSingletonPath(entry);
       if (!isAddressableItem && !isMutableSingleton) {
         continue;
       }
@@ -2305,6 +2372,653 @@ export const ads0007CanonicalResourceAnnotated: RedoclyOas3Rule = createRootRule
   },
 );
 
+export type ResponseExtensionValidationResult =
+  | { readonly valid: true; readonly kind: ResponseKind }
+  | { readonly valid: false; readonly errors: readonly string[] };
+
+export function isResponseKind(value: unknown): value is ResponseKind {
+  return typeof value === "string" && RESPONSE_KIND_SET.has(value);
+}
+
+export function validateResponseExtension(value: unknown): ResponseExtensionValidationResult {
+  const kinds = RESPONSE_KINDS.map((kind) => `"${kind}"`).join(", ");
+  if (!isRecord(value)) {
+    return {
+      valid: false,
+      errors: [`must be an object with one "kind" key set to one of ${kinds}`],
+    };
+  }
+  const errors: string[] = [];
+  const { kind } = value;
+  if (!isResponseKind(kind)) {
+    errors.push(
+      kind === undefined
+        ? `must declare "kind" as one of ${kinds}`
+        : `"kind" must be one of ${kinds}, not ${JSON.stringify(kind)}`,
+    );
+  }
+  const extraKeys = Object.keys(value)
+    .filter((key) => key !== "kind")
+    .sort();
+  if (extraKeys.length > 0) {
+    errors.push(
+      `contains unsupported key(s) ${extraKeys.map((key) => `"${key}"`).join(", ")}; only "kind" is allowed`,
+    );
+  }
+  return isResponseKind(kind) && errors.length === 0
+    ? { valid: true, kind }
+    : { valid: false, errors };
+}
+
+interface OperationResponse {
+  readonly entry: IndexedPathEntry;
+  readonly method: HttpMethod;
+  readonly statusCode: string;
+  readonly responses: UnknownRecord;
+  readonly rawResponse: unknown;
+  readonly usageLocation: RedoclyLocation;
+  readonly usageKeyLocation: RedoclyLocation;
+  readonly label: string;
+  readonly jsonEntries: readonly ResponseJsonSchemaEntry[];
+}
+
+function forEachOperationResponse(
+  entries: readonly IndexedPathEntry[],
+  resolve: ResolverFn,
+  ignoreMatcher: RuleIgnoreMatcher,
+  visit: (response: OperationResponse) => void,
+): void {
+  for (const entry of entries) {
+    for (const method of HTTP_METHODS) {
+      const op = entry.pathItem[method];
+      // A HEAD response never carries a body, so there is nothing to declare or classify.
+      if (
+        method === "head" ||
+        !isRecord(op) ||
+        !isRecord(op.responses) ||
+        isUndocumentedOperation(op) ||
+        ignoreMatcher.isIgnored({ path: entry.pathTemplate, method })
+      ) {
+        continue;
+      }
+      const opLocation = entry.operationLocation(method);
+      for (const [statusCode, rawResponse] of Object.entries(op.responses)) {
+        if (statusCode.toLowerCase().startsWith("x-")) {
+          continue;
+        }
+        const usageLocation = opLocation.child(["responses", statusCode]);
+        visit({
+          entry,
+          method,
+          statusCode,
+          responses: op.responses,
+          rawResponse,
+          usageLocation,
+          usageKeyLocation: entry.isOperationFromRef(method)
+            ? entry.operationReportLocation(method)
+            : usageLocation.key(),
+          label: `${method.toUpperCase()} "${entry.pathTemplate}" (${statusCode})`,
+          jsonEntries: extractResponseJsonSchemas(rawResponse, usageLocation, resolve, statusCode, {
+            includeMissingSchema: true,
+          }),
+        });
+      }
+    }
+  }
+}
+
+export const ads0007SuccessResponseBody: RedoclyOas3Rule = createRootRule(
+  ({ root, ctx, ignoreMatcher, reportOnce: report }) => {
+    const { entries } = collectIndexedPaths(root, ctx);
+    forEachOperationResponse(entries, ctx.resolve, ignoreMatcher, (response) => {
+      const { statusCode, responses, label, usageKeyLocation } = response;
+      if (!SUCCESS_STATUS_RE.test(statusCode)) {
+        return;
+      }
+      const inspected = inspectResponseContent(
+        response.rawResponse,
+        response.usageLocation,
+        ctx.resolve,
+      );
+      if (!inspected) {
+        return;
+      }
+      if (!inspected.hasContent) {
+        const coversBodyStatus =
+          statusCode === "200" ||
+          statusCode === "201" ||
+          (statusCode.toUpperCase() === "2XX" &&
+            (responses["200"] === undefined || responses["201"] === undefined));
+        if (coversBodyStatus) {
+          report(
+            `success-body-missing:${label}`,
+            usageKeyLocation,
+            `${label} response must declare "content" with the schema of its body. If the operation returns no body, declare "204" instead (ADS-0007).`,
+          );
+        }
+        return;
+      }
+      for (const jsonEntry of response.jsonEntries) {
+        if (jsonEntry.schema === undefined || jsonEntry.schema === null) {
+          report(
+            `success-body-schema:${label}:${jsonEntry.mediaType}`,
+            usageKeyLocation,
+            `${label} "${jsonEntry.mediaType}" content must declare a "schema" that describes the response body (ADS-0007).`,
+          );
+        }
+      }
+    });
+  },
+);
+
+type ResourceSchemaLeaf =
+  | { readonly status: "canonical" | "slice" | "unresolved" }
+  | { readonly status: "input"; readonly name: string; readonly role: DerivedResourceRole }
+  | {
+      readonly status: "unannotated";
+      readonly name: string | undefined;
+      readonly schema: unknown;
+      readonly from: string | undefined;
+    };
+
+interface ResourceSchemaContext {
+  readonly root: UnknownRecord;
+  readonly resolve: ResolverFn;
+  readonly rootSource: string | undefined;
+}
+
+/**
+ * The pagination fields of ADS-0006. Keys such as `count` and `meta` are not among them, because a
+ * result can report them beside an array that is not a list of resources.
+ */
+const PAGINATION_RESPONSE_KEYS: ReadonlySet<string> = new Set([
+  "nextPageToken",
+  ...BANNED_PAGINATION_RESPONSE_PROPERTIES,
+]);
+
+/** A union that also says `type: object` has the same branches as one that does not. */
+function withoutObjectType(schema: unknown): unknown {
+  if (!isRecord(schema) || ![schema.type].flat().includes("object")) {
+    return schema;
+  }
+  const { type: _type, ...rest } = schema;
+  return rest;
+}
+
+/**
+ * Follows references, single-member `allOf` wrappers, and unions from a response schema to the
+ * component schemas it returns, and says what each one's `x-photon-resource` declares.
+ */
+function collectResourceSchemaLeaves(
+  schema: unknown,
+  from: string | undefined,
+  context: ResourceSchemaContext,
+  name?: string,
+  seen: ReadonlySet<unknown> = new Set(),
+): ResourceSchemaLeaf[] {
+  if (seen.has(schema)) {
+    return [];
+  }
+  const nextSeen = new Set(seen).add(schema);
+  const target = resolveComponentRefTarget(
+    schema,
+    context.root,
+    context.resolve,
+    from,
+    context.rootSource,
+  );
+  if (target) {
+    if (!target.targetNode) {
+      return [{ status: "unresolved" }];
+    }
+    const component = classifyComponentCanonicalExtension(target.targetNode);
+    if (component.kind === "missing") {
+      return collectResourceSchemaLeaves(
+        target.targetNode,
+        target.ref.resolvedSource ?? from,
+        context,
+        target.ref.name,
+        nextSeen,
+      );
+    }
+    if (component.kind === "derived") {
+      return component.role === "slice"
+        ? [{ status: "slice" }]
+        : [{ status: "input", name: target.ref.name, role: component.role }];
+    }
+    return [{ status: component.kind === "malformed" ? "unresolved" : "canonical" }];
+  }
+  const union = extractPureUnionBranches(withoutObjectType(schema));
+  if (union) {
+    const branches = collectUnionNonNullBranches(union.branches, context.resolve, from);
+    if (branches.length > 0) {
+      return branches.flatMap((branch) =>
+        collectResourceSchemaLeaves(branch, from, context, undefined, nextSeen),
+      );
+    }
+  }
+  return [{ status: "unannotated", name, schema, from }];
+}
+
+interface SchemaWithSource {
+  readonly schema: unknown;
+  readonly from: string | undefined;
+}
+
+/** The canonical resource schemas that a schema extends through `allOf` or beside a `$ref`. */
+function collectExtendedCanonicalSchemas(
+  schema: unknown,
+  from: string | undefined,
+  context: ResourceSchemaContext,
+  seen: ReadonlySet<unknown> = new Set(),
+): SchemaWithSource[] {
+  if (!isRecord(schema) || seen.has(schema)) {
+    return [];
+  }
+  const nextSeen = new Set(seen).add(schema);
+  const members = [
+    ...(typeof schema.$ref === "string" ? [{ $ref: schema.$ref }] : []),
+    ...(Array.isArray(schema.allOf) ? schema.allOf : []),
+  ];
+  return members.flatMap((member): SchemaWithSource[] => {
+    const leaves = collectResourceSchemaLeaves(member, from, context);
+    if (leaves.length > 0 && leaves.every((leaf) => leaf.status === "canonical")) {
+      return [{ schema: member, from }];
+    }
+    if (isRecord(member) && typeof member.$ref === "string") {
+      const resolved = safeResolveSchema(context.resolve, member, from);
+      return collectExtendedCanonicalSchemas(
+        resolved?.node,
+        resolved?.location?.source?.absoluteRef ?? from,
+        context,
+        nextSeen,
+      );
+    }
+    return collectExtendedCanonicalSchemas(member, from, context, nextSeen);
+  });
+}
+
+function collectNonNullVariants(
+  { schema, from }: SchemaWithSource,
+  resolve: ResolverFn,
+): FlattenedObjectVariant[] {
+  return collectFlattenedObjectVariants(
+    schema,
+    resolve,
+    undefined,
+    COMPAT_VARIANT_OPTIONS,
+    from,
+  ).variants.filter((variant) => !isStrictlyNullConstraint(variant.typeConstraint));
+}
+
+/** Whether a schema is a canonical resource, or a narrower form of it, plus any allowed flat secrets. */
+function matchesCanonicalSchema(
+  schema: SchemaWithSource,
+  canonical: SchemaWithSource,
+  resolve: ResolverFn,
+  options: { readonly allowCreationSecret: boolean; readonly requireAddedField: boolean },
+): boolean {
+  const variants = collectNonNullVariants(schema, resolve);
+  const canonicalVariants = collectNonNullVariants(canonical, resolve).filter((variant) =>
+    variant.typeConstraint.allowed.has("object"),
+  );
+  if (variants.length === 0 || canonicalVariants.length === 0) {
+    return false;
+  }
+  const addsField = variants.some((variant) =>
+    [...variant.properties.keys()].some((key) =>
+      canonicalVariants.every((candidate) => !candidate.properties.has(key)),
+    ),
+  );
+  return (
+    (addsField || !options.requireAddedField) &&
+    checkResponseVariantsCompatibleWithCanonical(variants, canonicalVariants, resolve, {
+      allowCreationSecret: options.allowCreationSecret,
+    }).length === 0
+  );
+}
+
+function isCollectionResponseSchema(
+  schema: unknown,
+  schemaLocation: RedoclyLocation,
+  resolve: ResolverFn,
+): boolean {
+  if (isStrictCollectionEnvelopeSchema(schema, schemaLocation, resolve)) {
+    return true;
+  }
+  const variants = collectNonNullVariants(
+    { schema, from: schemaLocation.source?.absoluteRef },
+    resolve,
+  );
+  return (
+    variants.length > 0 &&
+    variants.every(
+      (variant) =>
+        extractCollectionInfo(variant, resolve, {
+          requireScalarId: false,
+          allowNonObjectMetadata: true,
+          variantOptions: COMPAT_VARIANT_OPTIONS,
+        }) !== null,
+    )
+  );
+}
+
+function isMutableSingletonPath(entry: IndexedPathEntry): boolean {
+  const lastSegment = entry.segments[entry.segments.length - 1];
+  return (
+    lastSegment !== undefined &&
+    !isParamSegment(lastSegment) &&
+    !QUERY_OR_ACTION_POST_SEGMENTS.has(lastSegment.toLowerCase()) &&
+    (["patch", "put", "delete"] as const).some((method) => isRecord(entry.pathItem[method]))
+  );
+}
+
+function pairedResponseKey(
+  entry: IndexedPathEntry,
+  method: string,
+  statusCode: string,
+  mediaType: string,
+): string {
+  return JSON.stringify([entry.pathTemplate, method, statusCode, mediaType]);
+}
+
+export const ads0007ResponseClassification: RedoclyOas3Rule = createRootRule(
+  ({ root, ctx, ignoreMatcher, reportOnce: report }) => {
+    const { entries, byStructuralKey } = collectIndexedPaths(root, ctx);
+    const context: ResourceSchemaContext = {
+      root,
+      resolve: ctx.resolve,
+      rootSource: ctx.location.source?.absoluteRef,
+    };
+    const pairedResponses = new Map<string, CanonicalPairedResponse>();
+    forEachCanonicalPairedResponse(
+      entries,
+      byStructuralKey,
+      ctx.resolve,
+      ignoreMatcher,
+      (paired) => {
+        const { entry, method, statusCode, response } = paired;
+        pairedResponses.set(
+          pairedResponseKey(entry, method, statusCode, response.mediaType),
+          paired,
+        );
+      },
+    );
+
+    const checkResource = (
+      { method, statusCode, label }: OperationResponse,
+      resp: ResponseJsonSchemaEntry,
+      reportLocation: RedoclyLocation,
+      paired: CanonicalPairedResponse | undefined,
+    ): void => {
+      const from = resp.schemaLocation.source?.absoluteRef;
+      const isCreation =
+        (method === "post" && SYNC_SUCCESS_STATUS_SET.has(statusCode)) ||
+        (method === "put" && statusCode === "201");
+      const pairedCanonicals: SchemaWithSource[] = paired?.allowCreationSecret
+        ? paired.canonicals
+            .map((canon) => ({
+              schema: canon.schema,
+              from: canon.schemaLocation.source?.absoluteRef,
+            }))
+            .filter((canon) =>
+              collectResourceSchemaLeaves(canon.schema, canon.from, context).every(
+                (leaf) => leaf.status === "canonical",
+              ),
+            )
+        : [];
+      for (const leaf of collectResourceSchemaLeaves(resp.schema, from, context)) {
+        if (leaf.status === "input") {
+          report(
+            `classification-resource-input:${label}:${resp.mediaType}:${leaf.name}`,
+            reportLocation,
+            `${label} declares kind "resource", but "${leaf.name}" is a "${leaf.role}" request schema. Return the canonical resource schema or a "slice" of it (ADS-0007).`,
+          );
+          continue;
+        }
+        if (leaf.status !== "unannotated") {
+          continue;
+        }
+        const extended = collectExtendedCanonicalSchemas(leaf.schema, leaf.from, context);
+        if (
+          extended.some((canonical) =>
+            matchesCanonicalSchema(leaf, canonical, ctx.resolve, {
+              allowCreationSecret: isCreation,
+              requireAddedField: false,
+            }),
+          ) ||
+          // A flat copy of the canonical fields is accepted only when a secret makes it differ.
+          pairedCanonicals.some((canonical) =>
+            matchesCanonicalSchema(leaf, canonical, ctx.resolve, {
+              allowCreationSecret: true,
+              requireAddedField: true,
+            }),
+          )
+        ) {
+          continue;
+        }
+        const subject = leaf.name ? `component schema "${leaf.name}"` : "an inline schema";
+        report(
+          `classification-resource-unannotated:${label}:${resp.mediaType}:${leaf.name ?? ""}`,
+          reportLocation,
+          `${label} declares kind "resource", but its body includes ${subject} without "${PHOTON_RESOURCE_EXTENSION}". Return the named component that declares it, or declare it on this resource's component${isCreation ? ". A creation response may add only flat one-time secret fields to that component" : ""}. If the body is not a single resource, declare kind "collection" or "result" (ADS-0007).`,
+        );
+      }
+    };
+
+    const checkCollection = (
+      { label }: OperationResponse,
+      resp: ResponseJsonSchemaEntry,
+      reportLocation: RedoclyLocation,
+    ): void => {
+      const leaves = collectResourceSchemaLeaves(
+        resp.schema,
+        resp.schemaLocation.source?.absoluteRef,
+        context,
+      );
+      if (leaves.some((leaf) => leaf.status === "unresolved")) {
+        return;
+      }
+      if (leaves.some((leaf) => leaf.status !== "unannotated")) {
+        report(
+          `classification-collection-resource:${label}:${resp.mediaType}`,
+          reportLocation,
+          `${label} declares kind "collection", but its schema declares "${PHOTON_RESOURCE_EXTENSION}", which marks a single resource. Declare kind "resource", or return a list envelope whose items are the resource (ADS-0007).`,
+        );
+      } else if (!isCollectionResponseSchema(resp.schema, resp.schemaLocation, ctx.resolve)) {
+        report(
+          `classification-collection-envelope:${label}:${resp.mediaType}`,
+          reportLocation,
+          `${label} declares kind "collection", but its schema is not a list envelope: an object without "id" that holds one array of items, such as "items", beside optional pagination or scalar fields. Declare kind "resource" or "result" (ADS-0007).`,
+        );
+      }
+    };
+
+    const checkResult = (
+      { entry, method, statusCode, label }: OperationResponse,
+      resp: ResponseJsonSchemaEntry,
+      reportLocation: RedoclyLocation,
+      kindLocation: RedoclyLocation,
+      paired: CanonicalPairedResponse | undefined,
+    ): void => {
+      const reportResult = (reason: string): void => {
+        report(
+          `classification-result:${label}`,
+          kindLocation,
+          `${label} declares kind "result", but ${reason} (ADS-0007).`,
+        );
+      };
+      if (method === "get" && SYNC_SUCCESS_STATUS_SET.has(statusCode)) {
+        const isItem = isParamSegment(entry.segments[entry.segments.length - 1] ?? "");
+        const readsResource = isItem || isMutableSingletonPath(entry);
+        if (
+          resp.schema !== undefined &&
+          isStrictCollectionEnvelopeSchema(resp.schema, resp.schemaLocation, ctx.resolve, {
+            requireCollectionSignal: !readsResource,
+            signalKeys: PAGINATION_RESPONSE_KEYS,
+          })
+        ) {
+          reportResult('this GET returns a list envelope. Declare kind "collection"');
+          return;
+        }
+        if (readsResource) {
+          reportResult(
+            `a GET on a ${isItem ? "single-resource path" : "path that also defines PATCH, PUT, or DELETE"} returns the resource itself. Declare kind "resource" and return the schema that declares "${PHOTON_RESOURCE_EXTENSION}"`,
+          );
+          return;
+        }
+      }
+      if (paired) {
+        const canonicalPaths = [
+          ...new Set(paired.canonicals.map((canon) => `"${canon.pathTemplate}"`)),
+        ].join(", ");
+        reportResult(
+          `it is a synchronous write to the resource that GET ${canonicalPaths} reads. Declare kind "resource" and return that resource`,
+        );
+        return;
+      }
+      if (resp.schema === undefined) {
+        return;
+      }
+      const from = resp.schemaLocation.source?.absoluteRef;
+      if (
+        collectResourceSchemaLeaves(resp.schema, from, context).some(
+          (leaf) => leaf.status !== "unannotated" && leaf.status !== "unresolved",
+        ) ||
+        collectEmbeddedResourceAnnotations(resp.schema, ctx.resolve, from).length > 0
+      ) {
+        report(
+          `classification-result-resource:${label}:${resp.mediaType}`,
+          reportLocation,
+          `${label} declares kind "result", but its top-level schema, or a schema it combines with "allOf", "oneOf", or "anyOf", declares "${PHOTON_RESOURCE_EXTENSION}". Declare kind "resource", or move the resource into a field of the result (ADS-0007).`,
+        );
+        return;
+      }
+      if (
+        isOperationResponseVariants(
+          collectNonNullVariants({ schema: resp.schema, from }, ctx.resolve),
+          ctx.resolve,
+        )
+      ) {
+        report(
+          `classification-result-operation:${label}:${resp.mediaType}`,
+          reportLocation,
+          `${label} declares kind "result", but it returns an Operation (ADS-0004), which is a resource. Declare kind "resource" and return the Operation schema that declares "${PHOTON_RESOURCE_EXTENSION}" (ADS-0007).`,
+        );
+      }
+    };
+
+    forEachDocumentSchema(root, ctx, (node, loc, componentSchemaName) => {
+      if (
+        Object.hasOwn(node, PHOTON_RESPONSE_EXTENSION) &&
+        !isPointerContextIgnored(ignoreMatcher, extractPointerContext(loc.pointer))
+      ) {
+        report(
+          "classification-on-schema",
+          loc.child([PHOTON_RESPONSE_EXTENSION]).key(),
+          `${schemaLabel(loc, componentSchemaName)} must not declare "${PHOTON_RESPONSE_EXTENSION}". Declare it on the Response Object that returns the schema (ADS-0007).`,
+        );
+      }
+    });
+
+    forEachOperationResponse(entries, ctx.resolve, ignoreMatcher, (response) => {
+      const { entry, method, statusCode, label, usageLocation, usageKeyLocation, jsonEntries } =
+        response;
+      const collected = collectResponseRefLayers(response.rawResponse, usageLocation, ctx.resolve);
+      if (!collected) {
+        return;
+      }
+      const declarations = collected.layers
+        .filter((layer) => Object.hasOwn(layer.node, PHOTON_RESPONSE_EXTENSION))
+        .map((layer) => ({
+          value: layer.node[PHOTON_RESPONSE_EXTENSION],
+          location:
+            layer.fromRef || entry.isOperationFromRef(method)
+              ? usageKeyLocation
+              : usageLocation.child([PHOTON_RESPONSE_EXTENSION]).key(),
+        }));
+      const [first] = declarations;
+
+      if (!SUCCESS_STATUS_RE.test(statusCode)) {
+        if (first) {
+          report(
+            `classification-non-2xx:${label}`,
+            first.location,
+            `${label} must not declare "${PHOTON_RESPONSE_EXTENSION}". It classifies only 2xx JSON responses, so remove it here (ADS-0007).`,
+          );
+        }
+        return;
+      }
+      if (!collected.resolvedOk) {
+        return;
+      }
+      if (jsonEntries.length === 0) {
+        if (first) {
+          report(
+            `classification-no-json:${label}`,
+            first.location,
+            `${label} must not declare "${PHOTON_RESPONSE_EXTENSION}", because the response declares no JSON content to classify. Remove it, or declare the JSON body under "content" (ADS-0007).`,
+          );
+        }
+        return;
+      }
+      if (!first) {
+        report(
+          `classification-missing:${label}`,
+          usageKeyLocation,
+          `${label} response must declare "${PHOTON_RESPONSE_EXTENSION}: { kind }" with kind "resource" (a single resource or Operation), "collection" (a list envelope), or "result" (any other outcome) (ADS-0007).`,
+        );
+        return;
+      }
+
+      const kinds = new Set<ResponseKind>();
+      let hasInvalid = false;
+      for (const declaration of declarations) {
+        const validation = validateResponseExtension(declaration.value);
+        if (validation.valid) {
+          kinds.add(validation.kind);
+          continue;
+        }
+        hasInvalid = true;
+        for (const error of validation.errors) {
+          report(
+            `classification-invalid:${label}:${error}`,
+            declaration.location,
+            `${label} has an invalid "${PHOTON_RESPONSE_EXTENSION}": ${error} (ADS-0007).`,
+          );
+        }
+      }
+      if (hasInvalid) {
+        return;
+      }
+      const [kind] = kinds;
+      if (kinds.size > 1 || kind === undefined) {
+        report(
+          `classification-conflict:${label}`,
+          first.location,
+          `${label} declares different "${PHOTON_RESPONSE_EXTENSION}" kinds beside its "$ref" and on the referenced response. Declare the kind once, on the referenced response (ADS-0007).`,
+        );
+        return;
+      }
+
+      for (const resp of jsonEntries) {
+        const paired = pairedResponses.get(
+          pairedResponseKey(entry, method, statusCode, resp.mediaType),
+        );
+        const reportLocation = responseReportLocation(entry, method, resp);
+        if (kind === "result") {
+          checkResult(response, resp, reportLocation, first.location, paired);
+        } else if (resp.schema === undefined) {
+        } else if (kind === "resource") {
+          checkResource(response, resp, reportLocation, paired);
+        } else {
+          checkCollection(response, resp, reportLocation);
+        }
+      }
+    });
+  },
+);
+
 export const ads0007Rules: Record<string, RedoclyOas3Rule> = {
   "ads-0007-response-representation-consistency": ads0007ResponseRepresentationConsistency,
   "ads-0007-collection-slice-subset": ads0007CollectionSliceSubset,
@@ -2313,4 +3027,6 @@ export const ads0007Rules: Record<string, RedoclyOas3Rule> = {
   "ads-0007-derived-schema-compatibility": ads0007DerivedSchemaCompatibility,
   "ads-0007-no-polymorphic-expand": ads0007NoPolymorphicExpand,
   "ads-0007-canonical-resource-annotated": ads0007CanonicalResourceAnnotated,
+  "ads-0007-success-response-body": ads0007SuccessResponseBody,
+  "ads-0007-response-classification": ads0007ResponseClassification,
 };

@@ -1457,7 +1457,11 @@ describe("ADS-0002 Redocly CLI end-to-end linting", () => {
       },
     });
 
-    const ads0002OnlyConfig = await writeRedoclyConfig(isolateFromAds0013(isolateFromAds0015()));
+    const ads0002OnlyConfig = await writeRedoclyConfig(
+      isolateFromAds0013(
+        isolateFromAds0015({ "photon-ads/ads-0007-response-classification": "off" }),
+      ),
+    );
     const { exitCode, report } = await lintOpenApi(doc, ads0002OnlyConfig);
     expect(exitCode).toBe(0);
     expect(adsProblems(report)).toEqual([]);

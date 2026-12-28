@@ -408,7 +408,7 @@ describe("docs-reference export", () => {
     expect(ads0007?.folder).toBe("0007-resource-representation");
     expect(ads0007?.title).toBe("ADS-0007: Resource Representation Consistency");
     expect(ads0007?.sidebarTitle).toBe("ADS-0007 · Resource Representation");
-    expect(ads0007?.updated).toBe("2026-12-08");
+    expect(ads0007?.updated).toBe("2026-12-28");
     expect(ads0007?.rules.map((rule) => rule.id)).toEqual([
       "photon-ads/ads-0007-response-representation-consistency",
       "photon-ads/ads-0007-collection-slice-subset",
@@ -417,6 +417,8 @@ describe("docs-reference export", () => {
       "photon-ads/ads-0007-derived-schema-compatibility",
       "photon-ads/ads-0007-no-polymorphic-expand",
       "photon-ads/ads-0007-canonical-resource-annotated",
+      "photon-ads/ads-0007-success-response-body",
+      "photon-ads/ads-0007-response-classification",
     ]);
     expect(ads0007?.rules.every((rule) => rule.severity === "error")).toBe(true);
     expect(ads0007?.body).not.toMatch(/^---/);
@@ -479,7 +481,7 @@ describe("docs-reference export", () => {
     expect(ads0012?.folder).toBe("0012-api-surface-boundaries");
     expect(ads0012?.title).toBe("ADS-0012: API-First Principle and HTTP Surface Boundaries");
     expect(ads0012?.sidebarTitle).toBe("ADS-0012 · API Surface Boundaries");
-    expect(ads0012?.updated).toBe("2026-12-08");
+    expect(ads0012?.updated).toBe("2026-12-28");
     expect(ads0012?.rules).toEqual([
       {
         id: "photon-ads/ads-0012-no-internal-paths",

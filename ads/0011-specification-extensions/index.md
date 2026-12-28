@@ -41,7 +41,7 @@ When OpenAPI has a field for a fact, the contract **MUST** state the fact in tha
 ### 2. Photon extensions start with `x-photon-` and are named for what they describe
 
 - An extension that Photon defines **MUST** start with `x-photon-`, in lowercase.
-- Its name **MUST** say what it describes, such as `x-photon-resource` (ADS-0007), `x-photon-behavior` (ADS-0009), and `x-photon-mcp`.
+- Its name **MUST** say what it describes, such as `x-photon-resource` and `x-photon-response` (ADS-0007), `x-photon-behavior` (ADS-0009), and `x-photon-mcp`.
 - It **MUST NOT** use a generic name that does not say what it describes, such as `x-photon-extension`, `x-photon-metadata`, or `x-photon-data`. The Lint Rules section lists the generic names that lint rejects.
 - The structure and meaning of each Photon extension **MUST** be defined in a standard.
 

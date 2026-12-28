@@ -95,7 +95,11 @@ async function lintOpenApi(doc: Record<string, unknown>, configPath?: string, cw
   let resolvedConfig = configPath;
   if (!resolvedConfig) {
     if (!defaultSyntheticConfig) {
-      defaultSyntheticConfig = await writeRedoclyConfig(isolateFromAds0013(isolateFromAds0015()));
+      defaultSyntheticConfig = await writeRedoclyConfig(
+        isolateFromAds0013(
+          isolateFromAds0015({ "photon-ads/ads-0007-response-classification": "off" }),
+        ),
+      );
     }
     resolvedConfig = defaultSyntheticConfig;
   }

@@ -777,6 +777,7 @@ describe("ADS-0012 unified Gate OpenAPI mode (parameterized origins & Tier 3 stu
             responses: {
               "200": {
                 description: "Project details.",
+                "x-photon-response": { kind: "resource" },
                 content: {
                   "application/json": {
                     schema: { $ref: "#/components/schemas/Project" },
@@ -801,6 +802,7 @@ describe("ADS-0012 unified Gate OpenAPI mode (parameterized origins & Tier 3 stu
             responses: {
               "201": {
                 description: "MFA enrollment created.",
+                "x-photon-response": { kind: "resource" },
                 content: {
                   "application/json": {
                     schema: { $ref: "#/components/schemas/MfaEnrollment" },
@@ -834,6 +836,7 @@ describe("ADS-0012 unified Gate OpenAPI mode (parameterized origins & Tier 3 stu
             responses: {
               "200": {
                 description: "MFA enrollment.",
+                "x-photon-response": { kind: "resource" },
                 content: {
                   "application/json": {
                     schema: { $ref: "#/components/schemas/MfaEnrollment" },

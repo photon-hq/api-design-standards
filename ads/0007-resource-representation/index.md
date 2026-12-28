@@ -1,14 +1,14 @@
 ---
 title: "ADS-0007: Resource Representation Consistency"
 sidebarTitle: "ADS-0007 · Resource Representation"
-description: "Single canonical resource schemas, per-service Operation resources, cross-method response consistency, strict collection slices, mutation input symmetry, sub-resources, and the x-photon-resource OpenAPI extension across Photon public HTTP APIs."
+description: "Single canonical resource schemas, per-service Operation resources, cross-method response consistency, strict collection slices, mutation input symmetry, sub-resources, and the x-photon-resource and x-photon-response OpenAPI extensions across Photon public HTTP APIs."
 ads: "0007"
-updated: "2026-12-08"
+updated: "2026-12-28"
 ---
 
 # ADS-0007: Resource Representation Consistency
 
-- **Updated**: 2026-12-08
+- **Updated**: 2026-12-28
 
 When a resource uses one canonical schema across reads, lists, and mutations, callers, generated SDKs, CLIs, dashboards, and automated agents can cache, diff, and update state without endpoint-specific field mappers or per-method type conversions. This standard is part of Photon API Design Standards and uses the keywords **MUST**, **MUST NOT**, **SHOULD**, and **MAY** as described in RFC 2119.
 
@@ -22,6 +22,7 @@ This standard governs schema consistency across every representation of a resour
 - Strict subset guarantees for collection `GET` item slices.
 - Field-name, type, and writability symmetry for `POST`, `PATCH`, and `PUT` request bodies.
 - Declarative schema roles through the `x-photon-resource` OpenAPI extension.
+- The kind of every `2xx` JSON response, a resource, a collection, or a result, through the `x-photon-response` OpenAPI extension.
 - Sub-resources: owned value objects, embedded resources and nested slices, and URL-nested collection and singleton sub-resources.
 
 Related concerns are governed by separate standards:
@@ -174,6 +175,58 @@ An independent canonical resource (`x-photon-resource: { type }`) **MAY** be mou
 - **Singleton sub-resources** (for example `/v1/projects/{projectId}/subscription`, `/v1/subscriptions/{subscriptionId}/usage`, or `/v1/projects/{projectId}/settings`) model a 0..1 or 1:1 sub-resource that warrants its own endpoint because it is heavy or computed, needs independent authorization, or has an independent mutation lifecycle. A singleton's `GET` defines its canonical schema `C`, and `PATCH` or `PUT` on the same path follow §3 and §5 like any other resource.
 
 `x-photon-resource` stays URL-agnostic. It declares only `type`, `role`, `canonical`, and `nonResourceInputs`, with no parent or singleton metadata. Route hierarchy is inferred from the OpenAPI `paths` and the canonical schemas those routes return.
+
+### 8. Response Bodies and the `x-photon-response` OpenAPI Extension
+
+A `2xx` JSON response whose schema has no `x-photon-resource` can mean two things: the body is deliberately not a resource, such as a count or an upload ticket, or the author forgot the annotation. `x-photon-response` makes the author say which, so tools and reviewers don't have to guess.
+
+#### Response bodies
+
+- A `200` or `201` response, except to `HEAD`, **MUST** declare `content`. An operation that returns no body **MUST** use `204` instead. A bodyless `202` stays allowed (`ADS-0004`).
+- A `2XX` range covers `200` and `201`, so it **MUST** declare `content` too, unless the operation also declares both exact codes.
+- Every JSON media type of a `2xx` response **MUST** declare a `schema`. JSON media types are `application/json` and types ending in `+json`, except `application/problem+json`. Other media types, such as `application/pdf`, `text/csv`, and `text/event-stream`, are allowed without one.
+
+#### Extension format
+
+```yaml
+x-photon-response:
+  kind: "resource" # one of: "resource", "collection", "result"
+```
+
+- Every `2xx` response that declares a JSON media type **MUST** declare `x-photon-response` on its Response Object, including a response that also offers non-JSON media types.
+- `kind` is required and **MUST** be `"resource"`, `"collection"`, or `"result"`. The object **MUST NOT** contain any other key.
+- `x-photon-response` **MUST NOT** appear on a `1xx`, `3xx`, `4xx`, `5xx`, or `default` response, on a response without a body (such as `204` or a bodyless `202`), or on a response that declares only non-JSON media types.
+- A response shared through `$ref` declares its kind once, on the referenced Response Object under `components.responses`.
+- `x-photon-response` describes a response and **MUST NOT** appear on a schema. `x-photon-resource` remains the only extension that describes a resource schema.
+
+#### Kinds
+
+| `kind` | Use it for | The response schema |
+| --- | --- | --- |
+| `resource` | A single domain resource or an `Operation`, including `202 Accepted` with an `Operation` and a create that returns the new resource | **MUST** resolve to a resource schema, as described below |
+| `collection` | A list, paginated or not | **MUST** be a list envelope and **MUST NOT** declare `x-photon-resource` itself |
+| `result` | The outcome of a query, check, preview, or action, or a one-time ticket or credential | **MUST NOT** declare or combine `x-photon-resource` at the top level |
+
+**`resource`**: The schema **MUST** resolve to one of the following:
+
+- A named component that declares canonical `x-photon-resource: { type }` or `x-photon-resource: { role: "slice", canonical }`. The `create`, `patch`, and `replace` roles describe request bodies and are not allowed. A `GET` that defines the canonical representation still needs the canonical form (§6).
+- A `oneOf` or `anyOf` union, with or without `type: object`, in which every non-null branch resolves to such a component.
+- An `allOf` that contains a canonical component and only narrows it, such as an `Operation` whose `status` is always `pending`.
+- For `POST 200`/`201` and `PUT 201` only, a canonical component plus flat one-time secret fields (§3). The schema with the secret **MUST NOT** declare `x-photon-resource`, because the secret is not a field of `C`. It either extends the canonical component with `allOf`, or repeats every field of `C` beside the secret on an endpoint that has a canonical `GET`. A union whose branches each add a secret to a variant of `C` is allowed. Secret fields are strings named `secret` or `token`, or with a name ending in `Secret` or `Token`, and may be null for a replayed request.
+
+**`collection`**: A list envelope is an object without `id` that holds one array of items, named `items` or after the domain, such as `projects`. Pagination fields (`ADS-0006`) may sit beside the array. If the items are objects, other scalar fields may too, such as `timeZone`.
+
+- Items **MAY** be a canonical resource, a slice, or rows that are not resources, such as usage per day.
+- When the items have a canonical single-resource `GET`, they **MUST** still be a strict slice of it (§4).
+
+**`result`**: Fields of a result **MAY** reference a canonical resource or a slice, such as an upload ticket with a `project` field. A result **MUST NOT** stand in for a resource whose annotation is missing, so `result` is not allowed on:
+
+1. The `200` response of a `GET` on a path that ends in `{<param>}`.
+2. The `200` response of a `GET` on a mutable singleton: a static-ending path that also defines `PATCH`, `PUT`, or `DELETE`, excluding query and utility segments such as `/status`.
+3. The `200` or `201` response of a `POST`, `PATCH`, or `PUT` that §3 compares with a canonical `GET`. This covers a custom action only when it returns the resource. It does not cover `202`.
+4. Any response that returns an `ADS-0004` `Operation`.
+
+5. The `200` response of a `GET` that returns a list: a list envelope whose array is named `items`, that has an `ADS-0006` pagination field such as `nextPageToken`, or whose items have an `id`. A field such as `count` or `meta` doesn't make a body a list, so `{ count, failures }` can be a `result`. On the paths of 1 and 2, any list envelope counts. The kind is `collection`.
 
 ## Examples
 
@@ -384,6 +437,8 @@ paths:
       responses:
         "200":
           description: Canonical project representation
+          x-photon-response:
+            kind: resource
           content:
             application/json:
               schema:
@@ -394,6 +449,8 @@ paths:
       responses:
         "200":
           description: Canonical API key representation (never includes secret)
+          x-photon-response:
+            kind: resource
           content:
             application/json:
               schema:
@@ -407,12 +464,16 @@ paths:
       responses:
         "201":
           description: Created API key with flat one-time secret
+          x-photon-response:
+            kind: resource
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/CreatedApiKey"
         "200":
           description: API key that an earlier request with the same `Idempotency-Key` created, with `secret` set to null
+          x-photon-response:
+            kind: resource
           content:
             application/json:
               schema:
@@ -585,6 +646,8 @@ paths:
     get:
       responses:
         "200":
+          x-photon-response:
+            kind: resource
           content:
             application/json:
               schema:
@@ -597,6 +660,8 @@ paths:
               $ref: "#/components/schemas/UpdateSubscriptionRequest"
       responses:
         "200":
+          x-photon-response:
+            kind: resource
           content:
             application/json:
               schema:
@@ -653,6 +718,142 @@ SubscriptionSummary:
       $ref: "#/components/schemas/InvoiceSummary"
 ```
 
+### Response classification
+
+**Good**: a list, an asynchronous create, a count, and an upload ticket that references a project. The `202` without a body and the PDF need no classification:
+
+```yaml
+paths:
+  /v1/projects:
+    get:
+      responses:
+        "200":
+          description: A page of projects.
+          x-photon-response:
+            kind: collection
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectPage"
+  /v1/projects/{projectId}/plan-changes:
+    post:
+      responses:
+        "202":
+          description: The plan change was accepted.
+          headers:
+            Location:
+              description: URL of the operation to poll.
+              schema:
+                type: string
+                format: uri
+          x-photon-response:
+            kind: resource
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillingOperation"
+  /v1/projects/count:
+    get:
+      responses:
+        "200":
+          description: Number of projects.
+          x-photon-response:
+            kind: result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectCount"
+  /v1/projects/{projectId}/icon-uploads:
+    post:
+      responses:
+        "201":
+          description: A one-time upload URL.
+          x-photon-response:
+            kind: result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IconUploadTicket"
+  /v1/projects/{projectId}/typing:
+    post:
+      responses:
+        "202":
+          description: The typing signal was accepted.
+          x-photon-async:
+            outcome: none
+  /v1/invoices/{invoiceId}/pdf:
+    get:
+      responses:
+        "200":
+          description: The invoice as a PDF.
+          content:
+            application/pdf: {}
+components:
+  schemas:
+    ProjectPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProjectSummary"
+        nextPageToken: { type: string, minLength: 1 }
+    ProjectCount:
+      type: object
+      required: [count]
+      properties:
+        count: { type: integer }
+    IconUploadTicket:
+      type: object
+      required: [uploadUrl, project]
+      properties:
+        uploadUrl: { type: string, format: uri }
+        project:
+          $ref: "#/components/schemas/ProjectSummary"
+```
+
+**Bad**: `result` on the read of a resource whose annotation is missing, a `200` without a body, an unknown kind with an extra key, and a classification on an error response:
+
+```yaml
+paths:
+  /v1/projects/{projectId}:
+    get:
+      responses:
+        "200":
+          description: The project.
+          x-photon-response:
+            kind: result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnannotatedProject"
+    delete:
+      responses:
+        "200":
+          description: The project was deleted.
+  /v1/projects/count:
+    get:
+      responses:
+        "200":
+          description: Number of projects.
+          x-photon-response:
+            kind: aggregate
+            unit: projects
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectCount"
+        "404":
+          description: The organization does not exist.
+          x-photon-response:
+            kind: result
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+```
+
 ### Non-conformant patterns
 
 **Bad** — list item with extra list-only property and type drift, `PATCH` accepting `readOnly` `createdAt` and missing `additionalProperties: false`, `PATCH 200` returning a mismatched shape, and invalid `x-photon-resource` pointers:
@@ -701,10 +902,11 @@ components:
 
 ## Lint Rules
 
-The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS-0007 using a two-tier model with seven deterministic OpenAPI 3 rules. All seven rules run at `error` severity in `photon-ads/recommended`.
+The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS-0007 with nine deterministic OpenAPI 3 rules in three groups. All nine rules run at `error` severity in `photon-ads/recommended`.
 
 - **Tier 1 (zero-annotation structural rules)**: `photon-ads/ads-0007-response-representation-consistency`, `photon-ads/ads-0007-collection-slice-subset`, and `photon-ads/ads-0007-mutation-input-symmetry` operate automatically on OpenAPI path topology without requiring `x-photon-resource`. Direct child routes (`.../{resourceId}`) and hoisted canonical routes (stripping one or more leading `/<scope>/{<scopeParam>}` pairs after any version prefix and confirming schema overlap) are resolved automatically.
 - **Tier 2 (`x-photon-resource` rules)**: `photon-ads/ads-0007-canonical-resource-annotated`, `photon-ads/ads-0007-resource-annotation-valid`, `photon-ads/ads-0007-derived-schema-compatibility`, and `photon-ads/ads-0007-no-polymorphic-expand` require canonical `x-photon-resource: { type }` annotations on addressable single-resource and mutable singleton `GET 200` component schemas, validate every `x-photon-resource` annotation, enforce strict role contracts (`slice`, `create`, `patch`, `replace`) against the referenced canonical component schema, and reject `string | Object` expand unions over annotated resources.
+- **Response rules (§8)**: `photon-ads/ads-0007-success-response-body` and `photon-ads/ads-0007-response-classification` check the responses of every operation under `paths`, following `$ref`s to path items, responses, and schemas. They skip `HEAD`, whose responses have no body, and every operation marked `"x-photon-documented": false`, which `photon-ads/ads-0012-surface-boundaries` reports outside `/v1/internal/` when origins are configured. They don't check webhooks or callbacks, whose responses the receiver returns.
 - **Embedded resources (§7)**: The embedded-resource checks in the Tier 1 and Tier 2 rules recognize an embedded resource only when its target schema declares `x-photon-resource`, so unannotated owned value objects never trigger them.
 
 | Rule ID | Default Severity | What it enforces |
@@ -716,9 +918,14 @@ The `@photon-hq/api-design-standards` Redocly plugin (`photon-ads`) enforces ADS
 | `photon-ads/ads-0007-derived-schema-compatibility` | `error` | Enforces strict role compatibility for every derived `x-photon-resource` schema against its canonical schema: property/type subsetting (excluding declared `nonResourceInputs` on `create`), `readOnly`/server-managed field and embedded canonical resource or slice rejection on `create`/`patch`/`replace`, nested-slice canonical-target integrity for embedded resources (§7.2), and RFC 7396 optional-fields plus `additionalProperties: false` (or `unevaluatedProperties: false`) checks on `patch`. |
 | `photon-ads/ads-0007-no-polymorphic-expand` | `error` | Rejects any `anyOf` or `oneOf` that combines a string branch (including a string array) with a branch embedding a schema that declares canonical `x-photon-resource: { type }` or `{ role: "slice" }`, directly or through `$ref`, `allOf`, or array `items` (§7.2). `string | null` and unions with unannotated objects are allowed. |
 | `photon-ads/ads-0007-canonical-resource-annotated` | `error` | Requires every addressable single-resource `GET 200` (paths ending in `{<param>}`, including per-service `Operation` resources) and mutable singleton `GET 200` (static-ending paths that also define `PATCH`, `PUT`, or `DELETE`, excluding query/utility segments) JSON response to reference a named component schema under `#/components/schemas/<Name>` declaring canonical `x-photon-resource: { type }` (or a `oneOf`/`anyOf` union whose non-null branches all reference such canonical component schemas). Exempts non-JSON responses, collection list envelopes, and read-only static `GET 200` endpoints. |
+| `photon-ads/ads-0007-success-response-body` | `error` | Requires every `200` and `201` response, and a `2XX` range that covers either, to declare `content`, and every JSON media type of a `2xx` response to declare a `schema`. Bodyless `202` and `204` responses and non-JSON media types without a schema are allowed. |
+| `photon-ads/ads-0007-response-classification` | `error` | Requires every `2xx` response with a JSON media type to declare `x-photon-response: { kind }` with exactly one key set to `resource`, `collection`, or `result`, and rejects the extension on any other response and on any schema. For `resource`, requires a canonical or `slice` component, a union of them, a narrowed canonical component, or, on `POST 200`/`201` and `PUT 201`, a canonical component plus flat one-time secrets. For `collection`, requires a list envelope that does not declare `x-photon-resource`. For `result`, rejects a top-level `x-photon-resource` (including through `allOf`, `oneOf`, or `anyOf`), an `ADS-0004` `Operation`, a single-resource or mutable singleton `GET`, a `GET` that returns a list, and a synchronous write that `photon-ads/ads-0007-response-representation-consistency` pairs with a canonical `GET`. |
+
+Lint cannot tell whether a `result` on any other path is really a resource without its own `GET`. Reviewers check that.
 
 ## Changelog
 
 - **2026-11-28**: Approved and published as `ADS-0007`, defining the canonical resource model, per-service `Operation` canonical resources, cross-method response consistency, collection slices, mutation input symmetry, the `x-photon-resource` OpenAPI extension, and sub-resource rules for owned value objects, embedded resources and nested slices, and URL-nested collection and singleton sub-resources.
 - **2026-12-01**: Required canonical `x-photon-resource: { type }` on named `components.schemas` entries referenced by addressable single-resource `GET 200` (including per-service `Operation` resources) and mutable singleton `GET 200` JSON responses in §1 and §6, while keeping derived `x-photon-resource: { role, canonical }` annotations optional and explicitly exempting non-JSON responses, collection list `GET 200` responses, and read-only static `GET 200` endpoints.
 - **2026-12-08**: The API key create in the canonical resource example declares `Idempotency-Key` and the idempotency problem responses, as `ADS-0003` recommends for create operations, and documents the same-key retry response with `secret` set to null that `ADS-0003` requires for one-time secrets.
+- **2026-12-28**: Added §8. Every `2xx` JSON response declares `x-photon-response: { kind }` as `resource`, `collection`, or `result`, and every `200` and `201` response declares a body. Two lint rules, `ads-0007-success-response-body` and `ads-0007-response-classification`, report violations as errors.
